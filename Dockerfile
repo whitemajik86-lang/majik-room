@@ -23,6 +23,7 @@ WORKDIR /build/app
 COPY app/package.json app/bun.lock app/bunfig.toml ./
 RUN bun install --frozen-lockfile
 COPY app/ ./
+COPY scripts/ /build/scripts/
 RUN bun run gen:fields && bun run build:client
 
 FROM node:22-slim AS runtime
