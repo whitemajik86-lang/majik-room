@@ -1,0 +1,19 @@
+# Build context exclusions — keeps the Docker image (and any repo) lean.
+# The image reinstalls deps and rebuilds the client itself.
+node_modules
+app/node_modules
+.bun-cache
+app/.bun-cache
+app/client/dist
+app/client/.tsbuildinfo.client
+app/server/.tsbuildinfo.server
+app/server/dist
+# Runtime working copies — regenerated from the seeds on first boot.
+data/majik-room.db
+data/majik-room.db-shm
+data/majik-room.db-wal
+data/media
+# Local-only files.
+.env
+*.log
+.git

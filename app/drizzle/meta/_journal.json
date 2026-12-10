@@ -1,0 +1,132 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796925325034,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796925325034,
+      "tag": "0002_platform_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796927426672,
+      "tag": "0003_add_host_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796928390502,
+      "tag": "0004_add_reports_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796928725171,
+      "tag": "0005_add_tip_platform_fee_split",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796929400759,
+      "tag": "0006_add_boosts_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796929791283,
+      "tag": "0007_add_host_boost_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796930371846,
+      "tag": "0008_add_profile_fields_and_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796930942546,
+      "tag": "0009_add_comments_reactions_follows",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796931509407,
+      "tag": "0010_add_shop_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796932153156,
+      "tag": "0011_add_live_streaming_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796932153156,
+      "tag": "0012_add_live_sessions_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796932153156,
+      "tag": "0013_add_live_chat_and_submissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796933155135,
+      "tag": "0014_add_playlists_and_library",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796933543722,
+      "tag": "0015_add_song_requests_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796934528584,
+      "tag": "0016_add_song_battles_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796936068579,
+      "tag": "0017_add_live_listeners_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796936590591,
+      "tag": "0018_add_auto_dj_to_live_sessions",
+      "breakpoints": true
+    }
+  ]
+}

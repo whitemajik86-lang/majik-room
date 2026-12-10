@@ -1,0 +1,3482 @@
+import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
+import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
+import * as schema from "./schema";
+
+const fileInput = z.object({
+  dataBase64: z.string().min(1).max(40_000_000),
+  mimeType: z.string().min(1).max(100),
+});
+
+const HOST_PRICE_CENTS = 299;
+const TIP_PLATFORM_PERCENT = 10;
+const BOOST_PLATFORM_PERCENT = 10;
+const SHOP_PLATFORM_PERCENT = 10;
+const SHOP_MIN_CENTS = 50; // $0.50
+const SHOP_MAX_CENTS = 50000; // $500
+// Battle of the Songs: first side to reach this many votes wins the matchup.
+const BATTLE_VOTE_GOAL = 1000;
+// Live presence: a tuned-in listener heartbeats every ~20s; a listener counts
+// as "listening now" while their last heartbeat is inside this window.
+const LIVE_LISTENER_WINDOW_MS = 90_000;
+
+const BOOST_TIERS = [
+  { name: "Spark", amountCents: 500, blurb: "Featured on the host's station board" },
+  { name: "Rising", amountCents: 1000, blurb: "Featured + pinned above regular tracks" },
+  { name: "Featured", amountCents: 2000, blurb: "Top of the boosted board on the station" },
+  { name: "Spotlight", amountCents: 3500, blurb: "Spotlight slot — first thing listeners see" },
+  { name: "Headliner", amountCents: 5000, blurb: "Headliner — the biggest feature the station has" },
+] as const;
+
+const BOOST_MIN_CENTS = 500;
+const BOOST_MAX_CENTS = 5000;
+// Hosts can set their own boost prices within these bounds.
+const HOST_BOOST_MIN_CENTS = 100; // $1
+const HOST_BOOST_MAX_CENTS = 20000; // $200
+const HOST_BOOST_MAX_TIERS = 8;
+
+function tierNameForAmount(amountCents: number): string {
+  let name: string = BOOST_TIERS[0].name;
+  for (const tier of BOOST_TIERS) {
+    if (amountCents >= tier.amountCents) name = tier.name;
+  }
+  return name;
+}
+function defaultBoostTiers(): { name: string; amountCents: number; blurb: string }[] {
+  return BOOST_TIERS.map((t) => ({ name: t.name, amountCents: t.amountCents, blurb: t.blurb }));
+}
+
+function splitBoost(amountCents: number): { platformFeeCents: number; hostShareCents: number } {
+  const platformFeeCents = Math.round(amountCents * (BOOST_PLATFORM_PERCENT / 100));
+  return { platformFeeCents, hostShareCents: amountCents - platformFeeCents };
+}
+
+function boostSplitForRow(row: { amountCents: number; platformFeeCents: number; hostShareCents: number }): {
+  platformFeeCents: number;
+  hostShareCents: number;
+} {
+  if (row.platformFeeCents === 0 && row.hostShareCents === 0 && row.amountCents > 0) {
+    return splitBoost(row.amountCents);
+  }
+  return { platformFeeCents: row.platformFeeCents, hostShareCents: row.hostShareCents };
+}
+
+function splitShop(amountCents: number): { platformFeeCents: number; artistShareCents: number } {
+  const platformFeeCents = Math.round(amountCents * (SHOP_PLATFORM_PERCENT / 100));
+  return { platformFeeCents, artistShareCents: amountCents - platformFeeCents };
+}
+
+function shopSplitForRow(row: { amountCents: number; platformFeeCents: number; artistShareCents: number }): {
+  platformFeeCents: number;
+  artistShareCents: number;
+} {
+  if (row.platformFeeCents === 0 && row.artistShareCents === 0 && row.amountCents > 0) {
+    return splitShop(row.amountCents);
+  }
+  return { platformFeeCents: row.platformFeeCents, artistShareCents: row.artistShareCents };
+}
+
+function splitTip(amountCents: number): { platformFeeCents: number; artistShareCents: number } {
+  const platformFeeCents = Math.round(amountCents * (TIP_PLATFORM_PERCENT / 100));
+  return { platformFeeCents, artistShareCents: amountCents - platformFeeCents };
+}
+
+function tipSplitForRow(row: { amountCents: number; platformFeeCents: number; artistShareCents: number }): {
+  platformFeeCents: number;
+  artistShareCents: number;
+} {
+  // Rows written before the split columns existed have 0s — derive from gross.
+  if (row.platformFeeCents === 0 && row.artistShareCents === 0 && row.amountCents > 0) {
+    return splitTip(row.amountCents);
+  }
+  return { platformFeeCents: row.platformFeeCents, artistShareCents: row.artistShareCents };
+}
+
+const REACTION_TYPES = ["fire", "love", "hype", "respect"] as const;
+type ReactionType = (typeof REACTION_TYPES)[number];
+
+const boostTierOut = z.object({
+  name: z.string(),
+  amountCents: z.number(),
+  blurb: z.string(),
+});
+
+const artistPhotoOut = z.object({
+  id: z.number(),
+  url: z.string(),
+  caption: z.string(),
+});
+
+const MAX_ARTIST_PHOTOS = 12;
+
+const reactionCountsOut = z.object({
+  fire: z.number(),
+  love: z.number(),
+  hype: z.number(),
+  respect: z.number(),
+  total: z.number(),
+});
+
+const commentOut = z.object({
+  id: z.number(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  authorName: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+
+const followOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  followerName: z.string(),
+  createdAt: z.string(),
+});
+
+// Badges & trophies — earned from real platform activity only, computed in
+// loadPlatform from the platform's own rows (battles, plays, tips, boosts,
+// follows, reactions, comments, shop sales, live tune-ins, listener actions).
+// kind "crown" = currently holding a Battle of the Songs crown in a genre;
+// kind "trophy" = a top-tier achievement (chart #1s, host earnings, play
+// milestones, battle wins); kind "badge" = an activity milestone.
+const badgeOut = z.object({
+  key: z.string(),
+  label: z.string(),
+  detail: z.string(),
+  kind: z.enum(["crown", "trophy", "badge"]),
+  icon: z.string(),
+});
+
+const crownOut = z.object({
+  genre: z.string(),
+  trackId: z.number(),
+  trackTitle: z.string(),
+  streak: z.number(),
+});
+
+const artistOut = z.object({
+  id: z.number(),
+  name: z.string(),
+  bio: z.string(),
+  location: z.string(),
+  tagline: z.string(),
+  genre: z.string(),
+  website: z.string(),
+  avatarUrl: z.string().nullable(),
+  bannerUrl: z.string().nullable(),
+  photos: z.array(artistPhotoOut),
+  isFounder: z.boolean(),
+  isHost: z.boolean(),
+  badges: z.array(badgeOut),
+  crowns: z.array(crownOut),
+  battleWins: z.number(),
+  stationName: z.string(),
+  twitchUrl: z.string(),
+  tiktokUrl: z.string(),
+  youtubeUrl: z.string(),
+  isLive: z.boolean(),
+  liveTitle: z.string(),
+  liveStartedAt: z.string().nullable(),
+  followerCount: z.number(),
+  followers: z.array(z.string()),
+  trackCount: z.number(),
+  totalPlays: z.number(),
+  tipsCents: z.number(),
+  tipsGrossCents: z.number(),
+  platformCutFromTipsCents: z.number(),
+  boostEarningsCents: z.number(),
+  boostsGrossCents: z.number(),
+  platformCutFromBoostsCents: z.number(),
+  boostCount: z.number(),
+  boostTiers: z.array(boostTierOut),
+  usesCustomBoostPricing: z.boolean(),
+  shopProductCount: z.number(),
+  shopSalesCount: z.number(),
+  shopGrossCents: z.number(),
+  shopEarningsCents: z.number(),
+  platformCutFromShopCents: z.number(),
+  createdAt: z.string(),
+});
+
+const hostSubscriptionOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  subscriberName: z.string(),
+  email: z.string(),
+  stationName: z.string(),
+  planName: z.string(),
+  priceCents: z.number(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
+const trackOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  title: z.string(),
+  genre: z.string(),
+  description: z.string(),
+  explicit: z.boolean(),
+  plays: z.number(),
+  likes: z.number(),
+  audioUrl: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  boostCount: z.number(),
+  boostTotalCents: z.number(),
+  commentCount: z.number(),
+  reactions: reactionCountsOut,
+  createdAt: z.string(),
+});
+
+const boostOut = z.object({
+  id: z.number(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  hostArtistId: z.number(),
+  hostName: z.string(),
+  stationName: z.string(),
+  boosterName: z.string(),
+  amountCents: z.number(),
+  platformFeeCents: z.number(),
+  hostShareCents: z.number(),
+  tierName: z.string(),
+  message: z.string(),
+  createdAt: z.string(),
+});
+
+const tipOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  trackId: z.number().nullable(),
+  trackTitle: z.string().nullable(),
+  tipperName: z.string(),
+  amountCents: z.number(),
+  platformFeeCents: z.number(),
+  artistShareCents: z.number(),
+  message: z.string(),
+  createdAt: z.string(),
+});
+
+const shopProductOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  trackId: z.number().nullable(),
+  trackTitle: z.string().nullable(),
+  kind: z.string(),
+  title: z.string(),
+  description: z.string(),
+  priceCents: z.number(),
+  imageUrl: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  active: z.boolean(),
+  salesCount: z.number(),
+  salesGrossCents: z.number(),
+  createdAt: z.string(),
+});
+
+const shopOrderOut = z.object({
+  id: z.number(),
+  productId: z.number(),
+  productTitle: z.string().nullable(),
+  productKind: z.string().nullable(),
+  artistId: z.number().nullable(),
+  artistName: z.string().nullable(),
+  buyerName: z.string(),
+  quantity: z.number(),
+  amountCents: z.number(),
+  platformFeeCents: z.number(),
+  artistShareCents: z.number(),
+  createdAt: z.string(),
+});
+
+const reportOut = z.object({
+  id: z.number(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  artistName: z.string().nullable(),
+  reporterName: z.string(),
+  reason: z.string(),
+  details: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
+const liveQueueItemOut = z.object({
+  id: z.number(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  played: z.boolean(),
+  isCurrent: z.boolean(),
+  submittedBy: z.string(),
+  isSubmission: z.boolean(),
+  boostTotalCents: z.number(),
+});
+
+const liveChatMessageOut = z.object({
+  id: z.number(),
+  authorName: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+
+const liveSessionOut = z.object({
+  id: z.number(),
+  hostArtistId: z.number(),
+  hostName: z.string(),
+  stationName: z.string(),
+  hostAvatarUrl: z.string().nullable(),
+  title: z.string(),
+  currentQueueItemId: z.number().nullable(),
+  currentStartedAt: z.string().nullable(),
+  tunedInCount: z.number(),
+  listeningNow: z.number(),
+  autoDj: z.boolean(),
+  queue: z.array(liveQueueItemOut),
+  chat: z.array(liveChatMessageOut),
+  createdAt: z.string(),
+});
+
+const songRequestOut = z.object({
+  id: z.number(),
+  hostArtistId: z.number(),
+  hostName: z.string(),
+  stationName: z.string(),
+  sessionId: z.number().nullable(),
+  trackId: z.number().nullable(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  requestedTitle: z.string(),
+  requestedArtist: z.string(),
+  requesterName: z.string(),
+  message: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
+const battleSideOut = z.object({
+  trackId: z.number(),
+  trackTitle: z.string(),
+  trackArtistName: z.string(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  genre: z.string(),
+  plays: z.number(),
+  votes: z.number(),
+});
+
+const battleVoteOut = z.object({
+  voterName: z.string(),
+  trackId: z.number(),
+});
+
+const battleOut = z.object({
+  id: z.number(),
+  genre: z.string(),
+  round: z.number(),
+  status: z.string(),
+  voteGoal: z.number(),
+  champion: battleSideOut.nullable(),
+  challenger: battleSideOut.nullable(),
+  championStreak: z.number(),
+  totalVotes: z.number(),
+  votes: z.array(battleVoteOut),
+  createdAt: z.string(),
+});
+
+const battleResultOut = z.object({
+  id: z.number(),
+  genre: z.string(),
+  winnerTrackId: z.number().nullable(),
+  loserTrackId: z.number().nullable(),
+  winnerTitle: z.string(),
+  winnerArtistName: z.string(),
+  loserTitle: z.string(),
+  loserArtistName: z.string(),
+  winnerVotes: z.number(),
+  loserVotes: z.number(),
+  createdAt: z.string(),
+});
+
+const playlistItemOut = z.object({
+  id: z.number(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  genre: z.string(),
+  plays: z.number(),
+});
+
+const playlistOut = z.object({
+  id: z.number(),
+  ownerName: z.string(),
+  title: z.string(),
+  description: z.string(),
+  trackCount: z.number(),
+  items: z.array(playlistItemOut),
+  createdAt: z.string(),
+});
+
+const librarySaveOut = z.object({
+  id: z.number(),
+  listenerName: z.string(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const queueItemOut = z.object({
+  id: z.number(),
+  listenerName: z.string(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  sortOrder: z.number(),
+  createdAt: z.string(),
+});
+
+const trackChartOut = z.object({
+  id: z.number(),
+  title: z.string(),
+  artistId: z.number(),
+  artistName: z.string(),
+  coverUrl: z.string().nullable(),
+  genre: z.string(),
+  plays: z.number(),
+  likes: z.number(),
+  reactionsTotal: z.number(),
+  commentCount: z.number(),
+  boostTotalCents: z.number(),
+  boostCount: z.number(),
+});
+
+const artistChartOut = z.object({
+  id: z.number(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  genre: z.string(),
+  totalPlays: z.number(),
+  followerCount: z.number(),
+  trackCount: z.number(),
+  totalLikes: z.number(),
+  totalReactions: z.number(),
+  totalComments: z.number(),
+  tipsGrossCents: z.number(),
+  tipsKeptCents: z.number(),
+  boostEarningsCents: z.number(),
+  boostsGrossCents: z.number(),
+  shopEarningsCents: z.number(),
+  shopGrossCents: z.number(),
+  totalEarningsCents: z.number(),
+});
+
+const hostChartOut = z.object({
+  id: z.number(),
+  name: z.string(),
+  stationName: z.string(),
+  avatarUrl: z.string().nullable(),
+  isLive: z.boolean(),
+  followerCount: z.number(),
+  totalPlays: z.number(),
+  trackCount: z.number(),
+  boostCount: z.number(),
+  boostsGrossCents: z.number(),
+  boostEarningsCents: z.number(),
+  tunedInCount: z.number(),
+  tipsKeptCents: z.number(),
+});
+
+const listenerChartOut = z.object({
+  name: z.string(),
+  displayName: z.string(),
+  score: z.number(),
+  tipsCount: z.number(),
+  tipsCents: z.number(),
+  boostsCount: z.number(),
+  boostsCents: z.number(),
+  commentsCount: z.number(),
+  reactionsCount: z.number(),
+  followsCount: z.number(),
+  savesCount: z.number(),
+  playlistsCount: z.number(),
+  requestsCount: z.number(),
+  purchasesCount: z.number(),
+  purchasesCents: z.number(),
+  battleVotesCount: z.number(),
+  badges: z.array(badgeOut),
+  totalSpendCents: z.number(),
+  totalActions: z.number(),
+});
+
+const genreChartOut = z.object({
+  genre: z.string(),
+  trackCount: z.number(),
+  artistCount: z.number(),
+  totalPlays: z.number(),
+  totalLikes: z.number(),
+  totalReactions: z.number(),
+});
+
+const chartsOut = z.object({
+  topTracksByPlays: z.array(trackChartOut),
+  topTracksByLikes: z.array(trackChartOut),
+  topTracksByReactions: z.array(trackChartOut),
+  topTracksByComments: z.array(trackChartOut),
+  topTracksByBoosts: z.array(trackChartOut),
+  topArtistsByPlays: z.array(artistChartOut),
+  topArtistsByFollowers: z.array(artistChartOut),
+  topArtistsByTips: z.array(artistChartOut),
+  topArtistsByEarnings: z.array(artistChartOut),
+  topArtistsByReactions: z.array(artistChartOut),
+  topHostsByBoostEarnings: z.array(hostChartOut),
+  topHostsByFollowers: z.array(hostChartOut),
+  topHostsByPlays: z.array(hostChartOut),
+  topHostsByTuneIns: z.array(hostChartOut),
+  topListenersOverall: z.array(listenerChartOut),
+  topListenersBySupport: z.array(listenerChartOut),
+  topListenersByTips: z.array(listenerChartOut),
+  topListenersByComments: z.array(listenerChartOut),
+  topListenersByReactions: z.array(listenerChartOut),
+  genreCharts: z.array(genreChartOut),
+});
+
+const platformResponse = z.object({
+  artists: z.array(artistOut),
+  tracks: z.array(trackOut),
+  charts: chartsOut,
+  liveSessions: z.array(liveSessionOut),
+  boosts: z.array(boostOut),
+  tips: z.array(tipOut),
+  reports: z.array(reportOut),
+  comments: z.array(commentOut),
+  follows: z.array(followOut),
+  shopProducts: z.array(shopProductOut),
+  shopOrders: z.array(shopOrderOut),
+  hostSubscriptions: z.array(hostSubscriptionOut),
+  playlists: z.array(playlistOut),
+  librarySaves: z.array(librarySaveOut),
+  queueItems: z.array(queueItemOut),
+  songRequests: z.array(songRequestOut),
+  battles: z.array(battleOut),
+  battleResults: z.array(battleResultOut),
+  battleVoteGoal: z.number(),
+  listenerProfiles: z.array(listenerChartOut),
+  hostPlan: z.object({
+    name: z.string(),
+    priceCents: z.number(),
+    interval: z.string(),
+  }),
+  tipSplit: z.object({
+    platformPercent: z.number(),
+    artistPercent: z.number(),
+  }),
+  boostTiers: z.array(
+    z.object({
+      name: z.string(),
+      amountCents: z.number(),
+      blurb: z.string(),
+    }),
+  ),
+  boostSplit: z.object({
+    platformPercent: z.number(),
+    hostPercent: z.number(),
+  }),
+  shopSplit: z.object({
+    platformPercent: z.number(),
+    artistPercent: z.number(),
+  }),
+  stats: z.object({
+    artistCount: z.number(),
+    trackCount: z.number(),
+    totalPlays: z.number(),
+    totalLikes: z.number(),
+    tipsCents: z.number(),
+    tipsGrossCents: z.number(),
+    platformCutCents: z.number(),
+    artistTipsCents: z.number(),
+    hostCount: z.number(),
+    hostMrrCents: z.number(),
+    liveNowCount: z.number(),
+    listeningNowCount: z.number(),
+    autoDjCount: z.number(),
+    pendingReports: z.number(),
+    boostCount: z.number(),
+    boostsGrossCents: z.number(),
+    boostPlatformCutCents: z.number(),
+    hostBoostEarningsCents: z.number(),
+    boostedTrackCount: z.number(),
+    commentCount: z.number(),
+    reactionCount: z.number(),
+    followCount: z.number(),
+    shopProductCount: z.number(),
+    shopOrderCount: z.number(),
+    shopGrossCents: z.number(),
+    shopPlatformCutCents: z.number(),
+    shopArtistEarningsCents: z.number(),
+    playlistCount: z.number(),
+    librarySaveCount: z.number(),
+    queueItemCount: z.number(),
+    songRequestCount: z.number(),
+    pendingSongRequestCount: z.number(),
+    activeBattleCount: z.number(),
+    battleVoteCount: z.number(),
+    battlesDecidedCount: z.number(),
+    crownsHeldCount: z.number(),
+    trophiesEarnedCount: z.number(),
+    badgesEarnedCount: z.number(),
+  }),
+});
+
+function decodeBase64(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+type Db = ReturnType<Ctx["db"]>;
+type TrackRow = typeof schema.tracks.$inferSelect;
+type BattleRow = typeof schema.battles.$inferSelect;
+type BattleResultRow = typeof schema.battleResults.$inferSelect;
+
+// Battle of the Songs — king of the hill, one battle per genre category.
+// The champion defends against a challenger; listeners vote, first side to
+// BATTLE_VOTE_GOAL wins, and the winner stays champion to face the next song.
+// The next challenger is the track in the category that has fought the fewest
+// battles (so every song gets its shot), then the most played, then oldest in.
+function pickBattleChallenger(
+  genreTracks: TrackRow[],
+  championTrackId: number,
+  results: BattleResultRow[],
+): TrackRow | null {
+  const candidates = genreTracks.filter((t) => t.id !== championTrackId);
+  if (candidates.length === 0) return null;
+  const appearances = new Map<number, number>();
+  for (const r of results) {
+    if (r.winnerTrackId != null) appearances.set(r.winnerTrackId, (appearances.get(r.winnerTrackId) ?? 0) + 1);
+    if (r.loserTrackId != null) appearances.set(r.loserTrackId, (appearances.get(r.loserTrackId) ?? 0) + 1);
+  }
+  const sorted = [...candidates].sort(
+    (a, b) =>
+      (appearances.get(a.id) ?? 0) - (appearances.get(b.id) ?? 0) ||
+      b.plays - a.plays ||
+      a.id - b.id,
+  );
+  return sorted[0] ?? null;
+}
+
+// Keeps every genre's battle in step with the tracks that actually exist:
+// creates a battle when a category reaches two songs, repairs one when its
+// champion or challenger was removed, and parks it as "waiting" when a
+// category drops below two songs. Runs inside loadPlatform so the Battles
+// tab is always showing a real, current matchup.
+async function syncBattles(db: Db, trackRows: TrackRow[], resultRows: BattleResultRow[]): Promise<BattleRow[]> {
+  const battleRows = await db.select().from(schema.battles).orderBy(asc(schema.battles.id));
+  const byGenre = new Map<string, BattleRow>();
+  for (const b of battleRows) byGenre.set(b.genre, b);
+
+  const genres = new Map<string, TrackRow[]>();
+  for (const t of trackRows) {
+    const g = t.genre || "Other";
+    const list = genres.get(g) ?? [];
+    list.push(t);
+    genres.set(g, list);
+  }
+
+  const out: BattleRow[] = [];
+  for (const [genre, genreTracks] of genres) {
+    const results = resultRows.filter((r) => r.genre === genre);
+    const ranked = [...genreTracks].sort((a, b) => b.plays - a.plays || a.id - b.id);
+    let battle = byGenre.get(genre) ?? null;
+
+    if (!battle) {
+      const champion = ranked[0];
+      if (!champion) continue;
+      const challenger = genreTracks.length >= 2 ? pickBattleChallenger(genreTracks, champion.id, results) : null;
+      const [row] = await db
+        .insert(schema.battles)
+        .values({
+          genre,
+          championTrackId: champion.id,
+          challengerTrackId: challenger ? challenger.id : null,
+          championVotes: 0,
+          challengerVotes: 0,
+          round: 1,
+          status: challenger ? "active" : "waiting",
+        })
+        .returning();
+      if (row) out.push(row);
+      continue;
+    }
+
+    const trackIds = new Set(genreTracks.map((t) => t.id));
+    let championId = battle.championTrackId != null && trackIds.has(battle.championTrackId) ? battle.championTrackId : null;
+    let challengerId = battle.challengerTrackId != null && trackIds.has(battle.challengerTrackId) ? battle.challengerTrackId : null;
+    if (challengerId != null && challengerId === championId) challengerId = null;
+    let resetVotes = false;
+    if (championId == null) {
+      // Champion is gone: the challenger takes the crown, else the top song.
+      championId = challengerId ?? ranked[0]?.id ?? null;
+      challengerId = null;
+      resetVotes = true;
+    }
+    if (championId != null && challengerId == null && genreTracks.length >= 2) {
+      const next = pickBattleChallenger(genreTracks, championId, results);
+      challengerId = next ? next.id : null;
+      if (challengerId != null && battle.status !== "active") resetVotes = true;
+    }
+    const status: "active" | "waiting" = championId != null && challengerId != null ? "active" : "waiting";
+    // Either side changing means a new matchup — the old votes don't carry over.
+    if (championId !== battle.championTrackId || challengerId !== battle.challengerTrackId) resetVotes = true;
+    const changed =
+      championId !== battle.championTrackId ||
+      challengerId !== battle.challengerTrackId ||
+      status !== battle.status ||
+      resetVotes;
+    if (changed) {
+      if (resetVotes) {
+        await db.delete(schema.battleVotes).where(eq(schema.battleVotes.battleId, battle.id));
+      }
+      await db
+        .update(schema.battles)
+        .set({
+          championTrackId: championId,
+          challengerTrackId: challengerId,
+          status,
+          ...(resetVotes ? { championVotes: 0, challengerVotes: 0 } : {}),
+        })
+        .where(eq(schema.battles.id, battle.id));
+      battle = {
+        ...battle,
+        championTrackId: championId,
+        challengerTrackId: challengerId,
+        status,
+        ...(resetVotes ? { championVotes: 0, challengerVotes: 0 } : {}),
+      };
+    }
+    out.push(battle);
+  }
+  return out;
+}
+
+async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>> {
+  const db = ctx.db<typeof schema>();
+  const artistRows = await db.select().from(schema.artists).orderBy(desc(schema.artists.isFounder), asc(schema.artists.id));
+  const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
+  const tipRows = await db.select().from(schema.tips).orderBy(desc(schema.tips.id)).limit(50);
+  const hostRows = await db.select().from(schema.hostSubscriptions).orderBy(desc(schema.hostSubscriptions.id)).limit(50);
+  const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id)).limit(100);
+  const boostRows = await db.select().from(schema.boosts).orderBy(desc(schema.boosts.id)).limit(100);
+  const allBoosts = await db.select().from(schema.boosts);
+  const hostTierRows = await db.select().from(schema.hostBoostTiers).orderBy(asc(schema.hostBoostTiers.sortOrder), asc(schema.hostBoostTiers.amountCents));
+  const photoRows = await db.select().from(schema.artistPhotos).orderBy(asc(schema.artistPhotos.sortOrder), asc(schema.artistPhotos.id));
+  const commentRows = await db.select().from(schema.comments).orderBy(desc(schema.comments.id)).limit(200);
+  const allComments = await db.select().from(schema.comments);
+  const reactionRows = await db.select().from(schema.trackReactions);
+  const followRows = await db.select().from(schema.follows).orderBy(desc(schema.follows.id)).limit(200);
+  const allFollows = await db.select().from(schema.follows);
+  const shopProductRows = await db.select().from(schema.shopProducts).orderBy(desc(schema.shopProducts.id));
+  const shopOrderRows = await db.select().from(schema.shopOrders).orderBy(desc(schema.shopOrders.id)).limit(100);
+  const allShopOrders = await db.select().from(schema.shopOrders);
+  const liveSessionRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.status, "live")).orderBy(desc(schema.liveSessions.id));
+  const liveListenerRows = await db
+    .select()
+    .from(schema.liveListeners)
+    .where(gte(schema.liveListeners.lastSeenAt, new Date(Date.now() - LIVE_LISTENER_WINDOW_MS)));
+  const listeningNowBySession = new Map<number, number>();
+  for (const row of liveListenerRows) {
+    listeningNowBySession.set(row.sessionId, (listeningNowBySession.get(row.sessionId) ?? 0) + 1);
+  }
+  const allLiveSessionRows = await db.select().from(schema.liveSessions);
+  const liveQueueRows = await db.select().from(schema.liveQueueItems).orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
+  const liveChatRows = await db.select().from(schema.liveChatMessages).orderBy(desc(schema.liveChatMessages.id)).limit(300);
+  const playlistRows = await db.select().from(schema.playlists).orderBy(desc(schema.playlists.id));
+  const playlistTrackRows = await db.select().from(schema.playlistTracks).orderBy(asc(schema.playlistTracks.sortOrder), asc(schema.playlistTracks.id));
+  const librarySaveRows = await db.select().from(schema.librarySaves).orderBy(desc(schema.librarySaves.id)).limit(500);
+  const allLibrarySaves = await db.select().from(schema.librarySaves);
+  const allPlaylistsForCharts = playlistRows;
+  const queueRows = await db.select().from(schema.listenerQueue).orderBy(asc(schema.listenerQueue.sortOrder), asc(schema.listenerQueue.id)).limit(500);
+  const songRequestRows = await db.select().from(schema.songRequests).orderBy(desc(schema.songRequests.id)).limit(200);
+  const allSongRequests = await db.select().from(schema.songRequests);
+  const allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
+  const battleRows = await syncBattles(db, trackRows, allBattleResults);
+  const allBattleVotes = await db.select().from(schema.battleVotes).orderBy(asc(schema.battleVotes.id));
+
+  const photosByArtist = new Map<number, z.infer<typeof artistPhotoOut>[]>();
+  for (const p of photoRows) {
+    const list = photosByArtist.get(p.artistId) ?? [];
+    list.push({ id: p.id, url: (await ctx.blobs.getUrl(p.blobKey)) ?? "", caption: p.caption });
+    photosByArtist.set(p.artistId, list);
+  }
+
+  const tiersByHost = new Map<number, { name: string; amountCents: number; blurb: string }[]>();
+  for (const row of hostTierRows) {
+    const list = tiersByHost.get(row.hostArtistId) ?? [];
+    list.push({ name: row.name, amountCents: row.amountCents, blurb: row.blurb });
+    tiersByHost.set(row.hostArtistId, list);
+  }
+
+  const artistName = new Map(artistRows.map((a) => [a.id, a.name]));
+  const trackTitle = new Map(trackRows.map((t) => [t.id, t.title]));
+  const trackArtistId = new Map(trackRows.map((t) => [t.id, t.artistId]));
+
+  const followersByArtist = new Map<number, string[]>();
+  for (const f of allFollows) {
+    const list = followersByArtist.get(f.artistId) ?? [];
+    list.push(f.followerName);
+    followersByArtist.set(f.artistId, list);
+  }
+  const reactionsByTrack = new Map<number, z.infer<typeof reactionCountsOut>>();
+  for (const t of trackRows) {
+    reactionsByTrack.set(t.id, { fire: 0, love: 0, hype: 0, respect: 0, total: 0 });
+  }
+  for (const r of reactionRows) {
+    const counts = reactionsByTrack.get(r.trackId);
+    if (!counts) continue;
+    const key = r.reactionType as ReactionType;
+    if (key === "fire" || key === "love" || key === "hype" || key === "respect") {
+      counts[key] += 1;
+      counts.total += 1;
+    }
+  }
+  const commentCountByTrack = new Map<number, number>();
+  for (const c of allComments) {
+    commentCountByTrack.set(c.trackId, (commentCountByTrack.get(c.trackId) ?? 0) + 1);
+  }
+
+  const artists: z.infer<typeof artistOut>[] = [];
+  for (const a of artistRows) {
+    const own = trackRows.filter((t) => t.artistId === a.id);
+    const customTiers = tiersByHost.get(a.id);
+    const hasCustom = !!(customTiers && customTiers.length > 0);
+    const followerNames = followersByArtist.get(a.id) ?? [];
+    artists.push({
+      id: a.id,
+      name: a.name,
+      bio: a.bio,
+      location: a.location,
+      tagline: a.tagline ?? "",
+      genre: a.genre ?? "",
+      website: a.website ?? "",
+      avatarUrl: a.avatarBlobKey ? await ctx.blobs.getUrl(a.avatarBlobKey) : null,
+      bannerUrl: a.bannerBlobKey ? await ctx.blobs.getUrl(a.bannerBlobKey) : null,
+      photos: photosByArtist.get(a.id) ?? [],
+      isFounder: a.isFounder === 1,
+      isHost: a.isHost === 1 || a.isFounder === 1,
+      badges: [],
+      crowns: [],
+      battleWins: 0,
+      stationName: a.stationName ?? "",
+      twitchUrl: a.twitchUrl ?? "",
+      tiktokUrl: a.tiktokUrl ?? "",
+      youtubeUrl: a.youtubeUrl ?? "",
+      isLive: a.isLive === 1,
+      liveTitle: a.liveTitle ?? "",
+      liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
+      followerCount: followerNames.length,
+      followers: followerNames.slice(0, 50),
+      trackCount: own.length,
+      totalPlays: own.reduce((sum, t) => sum + t.plays, 0),
+      tipsCents: 0,
+      tipsGrossCents: 0,
+      platformCutFromTipsCents: 0,
+      boostEarningsCents: 0,
+      boostsGrossCents: 0,
+      platformCutFromBoostsCents: 0,
+      boostCount: 0,
+      boostTiers: hasCustom ? customTiers! : defaultBoostTiers(),
+      usesCustomBoostPricing: hasCustom,
+      shopProductCount: 0,
+      shopSalesCount: 0,
+      shopGrossCents: 0,
+      shopEarningsCents: 0,
+      platformCutFromShopCents: 0,
+      createdAt: a.createdAt.toISOString(),
+    });
+  }
+
+  const tracks: z.infer<typeof trackOut>[] = [];
+  for (const t of trackRows) {
+    tracks.push({
+      id: t.id,
+      artistId: t.artistId,
+      artistName: artistName.get(t.artistId) ?? "Unknown artist",
+      title: t.title,
+      genre: t.genre,
+      description: t.description,
+      explicit: t.explicit === 1,
+      plays: t.plays,
+      likes: t.likes,
+      audioUrl: await ctx.blobs.getUrl(t.audioBlobKey),
+      coverUrl: t.coverBlobKey ? await ctx.blobs.getUrl(t.coverBlobKey) : null,
+      boostCount: allBoosts.filter((b) => b.trackId === t.id).length,
+      boostTotalCents: allBoosts.filter((b) => b.trackId === t.id).reduce((sum, b) => sum + b.amountCents, 0),
+      commentCount: commentCountByTrack.get(t.id) ?? 0,
+      reactions: reactionsByTrack.get(t.id) ?? { fire: 0, love: 0, hype: 0, respect: 0, total: 0 },
+      createdAt: t.createdAt.toISOString(),
+    });
+  }
+
+  // Battles: one king-of-the-hill matchup per genre. Champion win streak =
+  // consecutive wins at the top of that genre's result history.
+  const trackOutById = new Map(tracks.map((t) => [t.id, t]));
+  const battleSide = (trackId: number | null, votes: number): z.infer<typeof battleSideOut> | null => {
+    if (trackId == null) return null;
+    const t = trackOutById.get(trackId);
+    if (!t) return null;
+    return {
+      trackId: t.id,
+      trackTitle: t.title,
+      trackArtistName: t.artistName,
+      coverUrl: t.coverUrl,
+      audioUrl: t.audioUrl,
+      genre: t.genre,
+      plays: t.plays,
+      votes,
+    };
+  };
+  const battles: z.infer<typeof battleOut>[] = battleRows.map((b) => {
+    const genreResults = allBattleResults.filter((r) => r.genre === b.genre);
+    let streak = 0;
+    if (b.championTrackId != null) {
+      for (const r of genreResults) {
+        if (r.winnerTrackId === b.championTrackId) streak += 1;
+        else break;
+      }
+    }
+    const roundVotes = allBattleVotes.filter((v) => v.battleId === b.id && v.round === b.round);
+    return {
+      id: b.id,
+      genre: b.genre,
+      round: b.round,
+      status: b.status,
+      voteGoal: BATTLE_VOTE_GOAL,
+      champion: battleSide(b.championTrackId, b.championVotes),
+      challenger: battleSide(b.challengerTrackId, b.challengerVotes),
+      championStreak: streak,
+      totalVotes: b.championVotes + b.challengerVotes,
+      votes: roundVotes.map((v) => ({ voterName: v.voterName, trackId: v.trackId })),
+      createdAt: b.createdAt.toISOString(),
+    };
+  });
+  const battleResults: z.infer<typeof battleResultOut>[] = allBattleResults.slice(0, 30).map((r) => ({
+    id: r.id,
+    genre: r.genre,
+    winnerTrackId: r.winnerTrackId ?? null,
+    loserTrackId: r.loserTrackId ?? null,
+    winnerTitle: r.winnerTitle,
+    winnerArtistName: r.winnerArtistName,
+    loserTitle: r.loserTitle,
+    loserArtistName: r.loserArtistName,
+    winnerVotes: r.winnerVotes,
+    loserVotes: r.loserVotes,
+    createdAt: r.createdAt.toISOString(),
+  }));
+
+  // Tips totals: recompute from every tip row so headline numbers stay true.
+  // Platform takes 10% of each tip; artist keeps 90%.
+  const allTips = await db.select().from(schema.tips);
+  const tipsGrossTotal = allTips.reduce((sum, tip) => sum + tip.amountCents, 0);
+  let platformCutTotal = 0;
+  let artistTipsTotal = 0;
+  for (const tip of allTips) {
+    const split = tipSplitForRow(tip);
+    platformCutTotal += split.platformFeeCents;
+    artistTipsTotal += split.artistShareCents;
+  }
+  for (const a of artists) {
+    const ownTips = allTips.filter((tip) => tip.artistId === a.id);
+    const gross = ownTips.reduce((sum, tip) => sum + tip.amountCents, 0);
+    let cut = 0;
+    let share = 0;
+    for (const tip of ownTips) {
+      const split = tipSplitForRow(tip);
+      cut += split.platformFeeCents;
+      share += split.artistShareCents;
+    }
+    a.tipsGrossCents = gross;
+    a.platformCutFromTipsCents = cut;
+    // tipsCents is what the artist actually keeps (90%)
+    a.tipsCents = share;
+  }
+
+  // Boost totals: the host keeps 90% of every boost on their station, platform takes 10%.
+  const boostsGrossTotal = allBoosts.reduce((sum, b) => sum + b.amountCents, 0);
+  let boostPlatformCutTotal = 0;
+  let hostBoostEarningsTotal = 0;
+  for (const b of allBoosts) {
+    const split = boostSplitForRow(b);
+    boostPlatformCutTotal += split.platformFeeCents;
+    hostBoostEarningsTotal += split.hostShareCents;
+  }
+  const stationNameByArtist = new Map(artistRows.map((a) => [a.id, a.stationName ?? ""]));
+  for (const a of artists) {
+    const ownBoosts = allBoosts.filter((b) => b.hostArtistId === a.id);
+    let cut = 0;
+    let share = 0;
+    for (const b of ownBoosts) {
+      const split = boostSplitForRow(b);
+      cut += split.platformFeeCents;
+      share += split.hostShareCents;
+    }
+    a.boostsGrossCents = ownBoosts.reduce((sum, b) => sum + b.amountCents, 0);
+    a.platformCutFromBoostsCents = cut;
+    // boostEarningsCents is what the host actually keeps (90%)
+    a.boostEarningsCents = share;
+    a.boostCount = ownBoosts.length;
+  }
+  const boostedTrackCount = new Set(allBoosts.map((b) => b.trackId)).size;
+
+  // Shop totals: platform takes 10% of any sold music or merchandise, artist keeps 90%.
+  const productById = new Map(shopProductRows.map((p) => [p.id, p]));
+  const shopGrossTotal = allShopOrders.reduce((sum, o) => sum + o.amountCents, 0);
+  let shopPlatformCutTotal = 0;
+  let shopArtistEarningsTotal = 0;
+  for (const o of allShopOrders) {
+    const split = shopSplitForRow(o);
+    shopPlatformCutTotal += split.platformFeeCents;
+    shopArtistEarningsTotal += split.artistShareCents;
+  }
+  for (const a of artists) {
+    const ownProducts = shopProductRows.filter((p) => p.artistId === a.id);
+    const ownProductIds = new Set(ownProducts.map((p) => p.id));
+    const ownOrders = allShopOrders.filter((o) => ownProductIds.has(o.productId));
+    let cut = 0;
+    let share = 0;
+    for (const o of ownOrders) {
+      const split = shopSplitForRow(o);
+      cut += split.platformFeeCents;
+      share += split.artistShareCents;
+    }
+    a.shopProductCount = ownProducts.length;
+    a.shopSalesCount = ownOrders.reduce((sum, o) => sum + o.quantity, 0);
+    a.shopGrossCents = ownOrders.reduce((sum, o) => sum + o.amountCents, 0);
+    a.shopEarningsCents = share;
+    a.platformCutFromShopCents = cut;
+  }
+  const trackById = new Map(trackRows.map((t) => [t.id, t]));
+  const shopProducts: z.infer<typeof shopProductOut>[] = [];
+  for (const p of shopProductRows) {
+    const linkedTrack = p.trackId != null ? trackById.get(p.trackId) : undefined;
+    const ownOrders = allShopOrders.filter((o) => o.productId === p.id);
+    shopProducts.push({
+      id: p.id,
+      artistId: p.artistId,
+      artistName: artistName.get(p.artistId) ?? "Unknown artist",
+      trackId: p.trackId ?? null,
+      trackTitle: linkedTrack ? linkedTrack.title : null,
+      kind: p.kind,
+      title: p.title,
+      description: p.description,
+      priceCents: p.priceCents,
+      imageUrl: p.imageBlobKey ? await ctx.blobs.getUrl(p.imageBlobKey) : null,
+      coverUrl: linkedTrack?.coverBlobKey ? await ctx.blobs.getUrl(linkedTrack.coverBlobKey) : null,
+      audioUrl: linkedTrack ? await ctx.blobs.getUrl(linkedTrack.audioBlobKey) : null,
+      active: p.active === 1,
+      salesCount: ownOrders.reduce((sum, o) => sum + o.quantity, 0),
+      salesGrossCents: ownOrders.reduce((sum, o) => sum + o.amountCents, 0),
+      createdAt: p.createdAt.toISOString(),
+    });
+  }
+
+  // Live sessions happening on the platform itself right now, with their queues.
+  const artistById = new Map(artistRows.map((a) => [a.id, a]));
+  const liveSessions: z.infer<typeof liveSessionOut>[] = [];
+  for (const s of liveSessionRows) {
+    const host = artistById.get(s.hostArtistId);
+    const items = liveQueueRows.filter((q) => q.sessionId === s.id);
+    // Boosts paid to THIS station per track — Auto DJ plays boosted tracks
+    // first (guaranteed play), and the queue shows which tracks are boosted.
+    const stationBoostByTrack = new Map<number, number>();
+    for (const b of allBoosts) {
+      if (b.hostArtistId === s.hostArtistId) {
+        stationBoostByTrack.set(b.trackId, (stationBoostByTrack.get(b.trackId) ?? 0) + b.amountCents);
+      }
+    }
+    const queue: z.infer<typeof liveQueueItemOut>[] = [];
+    for (const q of items) {
+      const track = trackById.get(q.trackId);
+      queue.push({
+        id: q.id,
+        trackId: q.trackId,
+        trackTitle: track ? track.title : null,
+        trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
+        coverUrl: track?.coverBlobKey ? await ctx.blobs.getUrl(track.coverBlobKey) : null,
+        audioUrl: track ? await ctx.blobs.getUrl(track.audioBlobKey) : null,
+        played: q.played === 1,
+        isCurrent: s.currentQueueItemId === q.id,
+        submittedBy: q.submittedBy ?? "",
+        isSubmission: q.isSubmission === 1,
+        boostTotalCents: stationBoostByTrack.get(q.trackId) ?? 0,
+      });
+    }
+    const chat = liveChatRows
+      .filter((m) => m.sessionId === s.id)
+      .slice(0, 60)
+      .reverse()
+      .map((m) => ({ id: m.id, authorName: m.authorName, body: m.body, createdAt: m.createdAt.toISOString() }));
+    liveSessions.push({
+      id: s.id,
+      hostArtistId: s.hostArtistId,
+      hostName: host ? host.name : "Unknown host",
+      stationName: host ? (host.stationName ?? "") : "",
+      hostAvatarUrl: host?.avatarBlobKey ? await ctx.blobs.getUrl(host.avatarBlobKey) : null,
+      title: s.title,
+      currentQueueItemId: s.currentQueueItemId ?? null,
+      currentStartedAt: s.currentStartedAt ? s.currentStartedAt.toISOString() : null,
+      tunedInCount: s.tunedInCount,
+      listeningNow: listeningNowBySession.get(s.id) ?? 0,
+      autoDj: s.autoDj === 1,
+      queue,
+      chat,
+      createdAt: s.createdAt.toISOString(),
+    });
+  }
+
+  // Playlists & Library — listener-owned collections
+  const playlists: z.infer<typeof playlistOut>[] = [];
+  for (const pl of playlistRows) {
+    const itemsRaw = playlistTrackRows.filter((pt) => pt.playlistId === pl.id);
+    const items: z.infer<typeof playlistItemOut>[] = [];
+    for (const pt of itemsRaw) {
+      const track = trackById.get(pt.trackId);
+      items.push({
+        id: pt.id,
+        trackId: pt.trackId,
+        trackTitle: track ? track.title : null,
+        trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
+        coverUrl: track?.coverBlobKey ? await ctx.blobs.getUrl(track.coverBlobKey) : null,
+        audioUrl: track ? await ctx.blobs.getUrl(track.audioBlobKey) : null,
+        genre: track ? track.genre : "",
+        plays: track ? track.plays : 0,
+      });
+    }
+    playlists.push({
+      id: pl.id,
+      ownerName: pl.ownerName,
+      title: pl.title,
+      description: pl.description,
+      trackCount: items.length,
+      items,
+      createdAt: pl.createdAt.toISOString(),
+    });
+  }
+  const librarySaves: z.infer<typeof librarySaveOut>[] = [];
+  for (const s of librarySaveRows) {
+    const track = trackById.get(s.trackId);
+    librarySaves.push({
+      id: s.id,
+      listenerName: s.listenerName,
+      trackId: s.trackId,
+      trackTitle: track ? track.title : null,
+      trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
+      coverUrl: track?.coverBlobKey ? await ctx.blobs.getUrl(track.coverBlobKey) : null,
+      audioUrl: track ? await ctx.blobs.getUrl(track.audioBlobKey) : null,
+      createdAt: s.createdAt.toISOString(),
+    });
+  }
+  const queueItems: z.infer<typeof queueItemOut>[] = [];
+  for (const q of queueRows) {
+    const track = trackById.get(q.trackId);
+    queueItems.push({
+      id: q.id,
+      listenerName: q.listenerName,
+      trackId: q.trackId,
+      trackTitle: track ? track.title : null,
+      trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
+      coverUrl: track?.coverBlobKey ? await ctx.blobs.getUrl(track.coverBlobKey) : null,
+      audioUrl: track ? await ctx.blobs.getUrl(track.audioBlobKey) : null,
+      sortOrder: q.sortOrder,
+      createdAt: q.createdAt.toISOString(),
+    });
+  }
+
+  const songRequests: z.infer<typeof songRequestOut>[] = [];
+  for (const r of songRequestRows) {
+    const track = r.trackId != null ? trackById.get(r.trackId) : undefined;
+    const host = artistById.get(r.hostArtistId);
+    songRequests.push({
+      id: r.id,
+      hostArtistId: r.hostArtistId,
+      hostName: host ? host.name : "Unknown host",
+      stationName: host ? (host.stationName ?? "") : "",
+      sessionId: r.sessionId ?? null,
+      trackId: r.trackId ?? null,
+      trackTitle: track ? track.title : null,
+      trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
+      coverUrl: track?.coverBlobKey ? await ctx.blobs.getUrl(track.coverBlobKey) : null,
+      audioUrl: track ? await ctx.blobs.getUrl(track.audioBlobKey) : null,
+      requestedTitle: r.requestedTitle ?? "",
+      requestedArtist: r.requestedArtist ?? "",
+      requesterName: r.requesterName,
+      message: r.message,
+      status: r.status,
+      createdAt: r.createdAt.toISOString(),
+    });
+  }
+
+  const activeHosts = hostRows.filter((h) => h.status !== "cancelled");
+  // Founder counts as a host without a paid subscription row
+  const founderIsHost = artistRows.some((a) => a.isFounder === 1);
+  const paidHostIds = new Set(activeHosts.map((h) => h.artistId));
+  const hostArtistCount = artistRows.filter((a) => a.isHost === 1 || paidHostIds.has(a.id)).length;
+  const hostCount = Math.max(hostArtistCount, founderIsHost ? 1 : 0);
+  const hostMrrCents = activeHosts.reduce((sum, h) => sum + h.priceCents, 0);
+
+  // ---- Charts: top plays, top artists / hosts / listeners in every category, genre charts, all from real rows ----
+  const trackChartEntries: z.infer<typeof trackChartOut>[] = tracks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    artistId: t.artistId,
+    artistName: t.artistName,
+    coverUrl: t.coverUrl,
+    genre: t.genre,
+    plays: t.plays,
+    likes: t.likes,
+    reactionsTotal: t.reactions.total,
+    commentCount: t.commentCount,
+    boostTotalCents: t.boostTotalCents,
+    boostCount: t.boostCount,
+  }));
+  const byNum = <T,>(arr: T[], fn: (x: T) => number) => [...arr].sort((a, b) => fn(b) - fn(a)).slice(0, 20);
+  const topTracksByPlays = byNum(trackChartEntries, (t) => t.plays);
+  const topTracksByLikes = byNum(trackChartEntries, (t) => t.likes);
+  const topTracksByReactions = byNum(trackChartEntries, (t) => t.reactionsTotal);
+  const topTracksByComments = byNum(trackChartEntries, (t) => t.commentCount);
+  const topTracksByBoosts = byNum(trackChartEntries, (t) => t.boostTotalCents);
+
+  const artistChartEntries: z.infer<typeof artistChartOut>[] = artists.map((a) => {
+    const ownTracks = tracks.filter((t) => t.artistId === a.id);
+    const totalLikes = ownTracks.reduce((s, t) => s + t.likes, 0);
+    const totalReactions = ownTracks.reduce((s, t) => s + t.reactions.total, 0);
+    const totalComments = ownTracks.reduce((s, t) => s + t.commentCount, 0);
+    const totalEarningsCents = a.tipsCents + a.boostEarningsCents + a.shopEarningsCents;
+    return {
+      id: a.id,
+      name: a.name,
+      avatarUrl: a.avatarUrl,
+      genre: a.genre,
+      totalPlays: a.totalPlays,
+      followerCount: a.followerCount,
+      trackCount: a.trackCount,
+      totalLikes,
+      totalReactions,
+      totalComments,
+      tipsGrossCents: a.tipsGrossCents,
+      tipsKeptCents: a.tipsCents,
+      boostEarningsCents: a.boostEarningsCents,
+      boostsGrossCents: a.boostsGrossCents,
+      shopEarningsCents: a.shopEarningsCents,
+      shopGrossCents: a.shopGrossCents,
+      totalEarningsCents,
+    };
+  });
+  const topArtistsByPlays = byNum(artistChartEntries, (a) => a.totalPlays);
+  const topArtistsByFollowers = byNum(artistChartEntries, (a) => a.followerCount);
+  const topArtistsByTips = byNum(artistChartEntries, (a) => a.tipsGrossCents);
+  const topArtistsByEarnings = byNum(artistChartEntries, (a) => a.totalEarningsCents);
+  const topArtistsByReactions = byNum(artistChartEntries, (a) => a.totalReactions);
+
+  const tunedByHost = new Map<number, number>();
+  for (const s of allLiveSessionRows) tunedByHost.set(s.hostArtistId, (tunedByHost.get(s.hostArtistId) ?? 0) + s.tunedInCount);
+  const sessionsByHost = new Map<number, number>();
+  for (const s of allLiveSessionRows) sessionsByHost.set(s.hostArtistId, (sessionsByHost.get(s.hostArtistId) ?? 0) + 1);
+  const hostChartEntries: z.infer<typeof hostChartOut>[] = artists
+    .filter((a) => a.isHost)
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      stationName: a.stationName,
+      avatarUrl: a.avatarUrl,
+      isLive: a.isLive,
+      followerCount: a.followerCount,
+      totalPlays: a.totalPlays,
+      trackCount: a.trackCount,
+      boostCount: a.boostCount,
+      boostsGrossCents: a.boostsGrossCents,
+      boostEarningsCents: a.boostEarningsCents,
+      tunedInCount: tunedByHost.get(a.id) ?? 0,
+      tipsKeptCents: a.tipsCents,
+    }));
+  const topHostsByBoostEarnings = byNum(hostChartEntries, (h) => h.boostEarningsCents);
+  const topHostsByFollowers = byNum(hostChartEntries, (h) => h.followerCount);
+  const topHostsByPlays = byNum(hostChartEntries, (h) => h.totalPlays);
+  const topHostsByTuneIns = byNum(hostChartEntries, (h) => h.tunedInCount);
+
+  // Top listeners — identity is the display name used across tips/boosts/comments/reactions/follows/saves/playlists/requests/shop.
+  type ListenerMutable = z.infer<typeof listenerChartOut>;
+  const listenerMap = new Map<string, ListenerMutable>();
+  const ensureListener = (raw: string): ListenerMutable | null => {
+    const display = (raw ?? "").trim();
+    if (!display) return null;
+    const key = display.toLowerCase();
+    const existing = listenerMap.get(key);
+    if (existing) return existing;
+    const entry: ListenerMutable = {
+      name: key,
+      displayName: display,
+      score: 0,
+      tipsCount: 0,
+      tipsCents: 0,
+      boostsCount: 0,
+      boostsCents: 0,
+      commentsCount: 0,
+      reactionsCount: 0,
+      followsCount: 0,
+      savesCount: 0,
+      playlistsCount: 0,
+      requestsCount: 0,
+      purchasesCount: 0,
+      purchasesCents: 0,
+      battleVotesCount: 0,
+      badges: [],
+      totalSpendCents: 0,
+      totalActions: 0,
+    };
+    listenerMap.set(key, entry);
+    return entry;
+  };
+  for (const tip of allTips) { const e = ensureListener(tip.tipperName); if (e) { e.tipsCount += 1; e.tipsCents += tip.amountCents; } }
+  for (const b of allBoosts) { const e = ensureListener(b.boosterName); if (e) { e.boostsCount += 1; e.boostsCents += b.amountCents; } }
+  for (const c of allComments) { const e = ensureListener(c.authorName); if (e) e.commentsCount += 1; }
+  for (const r of reactionRows) { const e = ensureListener(r.reactorName); if (e) e.reactionsCount += 1; }
+  for (const f of allFollows) { const e = ensureListener(f.followerName); if (e) e.followsCount += 1; }
+  for (const s of allLibrarySaves) { const e = ensureListener(s.listenerName); if (e) e.savesCount += 1; }
+  for (const p of allPlaylistsForCharts) { const e = ensureListener(p.ownerName); if (e) e.playlistsCount += 1; }
+  for (const r of allSongRequests) { const e = ensureListener(r.requesterName); if (e) e.requestsCount += 1; }
+  for (const o of allShopOrders) { const e = ensureListener(o.buyerName); if (e) { e.purchasesCount += 1; e.purchasesCents += o.amountCents; } }
+  for (const v of allBattleVotes) { const e = ensureListener(v.voterName); if (e) e.battleVotesCount += 1; }
+  for (const e of listenerMap.values()) {
+    e.totalSpendCents = e.tipsCents + e.boostsCents + e.purchasesCents;
+    e.totalActions = e.tipsCount + e.boostsCount + e.commentsCount + e.reactionsCount + e.followsCount + e.savesCount + e.playlistsCount + e.requestsCount + e.purchasesCount + e.battleVotesCount;
+    // Score: support weighs heaviest, then community activity. $5 spent = 1 extra point.
+    e.score = e.tipsCount * 10 + e.boostsCount * 10 + e.purchasesCount * 8 + e.commentsCount * 3 + e.reactionsCount * 2 + e.followsCount * 4 + e.savesCount * 2 + e.playlistsCount * 5 + e.requestsCount * 3 + e.battleVotesCount * 2 + Math.floor(e.totalSpendCents / 500);
+  }
+  const allListeners = [...listenerMap.values()];
+  const topListenersOverall = byNum(allListeners, (l) => l.score);
+  const topListenersBySupport = byNum(allListeners, (l) => l.totalSpendCents);
+  const topListenersByTips = byNum(allListeners, (l) => l.tipsCents);
+  const topListenersByComments = byNum(allListeners, (l) => l.commentsCount);
+  const topListenersByReactions = byNum(allListeners, (l) => l.reactionsCount);
+
+  const genreMap = new Map<string, { genre: string; trackIds: Set<number>; artistIds: Set<number>; totalPlays: number; totalLikes: number; totalReactions: number }>();
+  for (const t of tracks) {
+    const g = t.genre || "Other";
+    const entry = genreMap.get(g) ?? { genre: g, trackIds: new Set<number>(), artistIds: new Set<number>(), totalPlays: 0, totalLikes: 0, totalReactions: 0 };
+    entry.trackIds.add(t.id);
+    entry.artistIds.add(t.artistId);
+    entry.totalPlays += t.plays;
+    entry.totalLikes += t.likes;
+    entry.totalReactions += t.reactions.total;
+    genreMap.set(g, entry);
+  }
+  const genreCharts: z.infer<typeof genreChartOut>[] = [...genreMap.values()]
+    .map((g) => ({ genre: g.genre, trackCount: g.trackIds.size, artistCount: g.artistIds.size, totalPlays: g.totalPlays, totalLikes: g.totalLikes, totalReactions: g.totalReactions }))
+    .sort((a, b) => b.totalPlays - a.totalPlays);
+
+  const charts: z.infer<typeof chartsOut> = {
+    topTracksByPlays,
+    topTracksByLikes,
+    topTracksByReactions,
+    topTracksByComments,
+    topTracksByBoosts,
+    topArtistsByPlays,
+    topArtistsByFollowers,
+    topArtistsByTips,
+    topArtistsByEarnings,
+    topArtistsByReactions,
+    topHostsByBoostEarnings,
+    topHostsByFollowers,
+    topHostsByPlays,
+    topHostsByTuneIns,
+    topListenersOverall,
+    topListenersBySupport,
+    topListenersByTips,
+    topListenersByComments,
+    topListenersByReactions,
+    genreCharts,
+  };
+
+  // ---- Badges & trophies: crowns for battle champions, trophies for hosts
+  // and chart-toppers, badges for listeners and artists — every one earned
+  // from the platform's real rows above. Nothing is granted by hand. ----
+  type Badge = z.infer<typeof badgeOut>;
+  const moneyShort = (cents: number) => `$${Math.floor(cents / 100)}`;
+
+  // Battle wins per artist (from decided battle history) and current crowns.
+  const battleWinsByArtist = new Map<number, number>();
+  for (const r of allBattleResults) {
+    if (r.winnerTrackId == null) continue;
+    const ownerId = trackArtistId.get(r.winnerTrackId);
+    if (ownerId != null) battleWinsByArtist.set(ownerId, (battleWinsByArtist.get(ownerId) ?? 0) + 1);
+  }
+  const artistChartById = new Map(artistChartEntries.map((a) => [a.id, a]));
+  const topTrack = topTracksByPlays[0];
+  const topArtistPlaysId = topArtistsByPlays[0]?.totalPlays ? topArtistsByPlays[0].id : null;
+  const topArtistFollowersId = topArtistsByFollowers[0]?.followerCount ? topArtistsByFollowers[0].id : null;
+  const topArtistEarningsId = topArtistsByEarnings[0]?.totalEarningsCents ? topArtistsByEarnings[0].id : null;
+  const topHostIds = new Set<number>();
+  for (const list of [topHostsByBoostEarnings, topHostsByFollowers, topHostsByPlays, topHostsByTuneIns]) {
+    const first = list[0];
+    if (first && (first.boostEarningsCents > 0 || first.followerCount > 0 || first.totalPlays > 0 || first.tunedInCount > 0)) topHostIds.add(first.id);
+  }
+
+  for (const a of artists) {
+    const badges: Badge[] = [];
+    const chart = artistChartById.get(a.id);
+    const totalReactions = chart?.totalReactions ?? 0;
+    const totalComments = chart?.totalComments ?? 0;
+    const totalEarningsCents = a.tipsCents + a.boostEarningsCents + a.shopEarningsCents;
+    const wins = battleWinsByArtist.get(a.id) ?? 0;
+    a.battleWins = wins;
+
+    // Crowns — this artist holds the crown in a genre right now.
+    for (const b of battles) {
+      if (!b.champion) continue;
+      if (trackArtistId.get(b.champion.trackId) !== a.id) continue;
+      a.crowns.push({ genre: b.genre, trackId: b.champion.trackId, trackTitle: b.champion.trackTitle, streak: b.championStreak });
+      badges.push({
+        key: `crown-${b.genre}`,
+        label: `${b.genre} Champion`,
+        detail: `“${b.champion.trackTitle}” holds the Battle of the Songs crown${b.championStreak >= 2 ? ` — ${b.championStreak} straight wins` : ""}`,
+        kind: "crown",
+        icon: "crown",
+      });
+    }
+    if (a.crowns.length >= 2) {
+      badges.push({ key: "multi-crown", label: "Multi-Crown Holder", detail: `Holding ${a.crowns.length} battle crowns at once`, kind: "trophy", icon: "crown" });
+    }
+    // Battle trophies & streaks.
+    if (wins >= 1) badges.push({ key: "battle-winner", label: `Battle Winner ×${wins}`, detail: `${wins} Battle of the Songs win${wins === 1 ? "" : "s"} — first to 1,000 votes takes it`, kind: "trophy", icon: "swords" });
+    const bestStreak = a.crowns.reduce((m, c) => Math.max(m, c.streak), 0);
+    if (bestStreak >= 3) badges.push({ key: "win-streak", label: `On Fire — ${bestStreak} Straight Wins`, detail: "Consecutive battle wins defending the crown", kind: "badge", icon: "flame" });
+    // Chart #1 trophies.
+    if (topTrack && topTrack.artistId === a.id && topTrack.plays > 0) badges.push({ key: "chart-topper", label: "Chart Topper — #1 Track", detail: `“${topTrack.title}” is the most played track on the platform`, kind: "trophy", icon: "trending" });
+    if (topArtistPlaysId === a.id) badges.push({ key: "most-played-artist", label: "Most Played Artist — #1", detail: `${a.totalPlays.toLocaleString()} total plays across the catalog`, kind: "trophy", icon: "play" });
+    if (topArtistFollowersId === a.id) badges.push({ key: "most-followed-artist", label: "Most Followed Artist — #1", detail: `${a.followerCount} followers — the biggest crowd on the platform`, kind: "trophy", icon: "users" });
+    if (topArtistEarningsId === a.id) badges.push({ key: "top-earner", label: "Top Earner — #1", detail: `${moneyShort(totalEarningsCents)}+ kept from tips, boosts and shop sales`, kind: "trophy", icon: "dollar" });
+    // Play milestones (highest tier only).
+    if (a.totalPlays >= 5000) badges.push({ key: "plays-5000", label: "5,000 Plays Club", detail: `${a.totalPlays.toLocaleString()} total plays`, kind: "trophy", icon: "play" });
+    else if (a.totalPlays >= 1000) badges.push({ key: "plays-1000", label: "1,000 Plays Club", detail: `${a.totalPlays.toLocaleString()} total plays`, kind: "trophy", icon: "play" });
+    else if (a.totalPlays >= 500) badges.push({ key: "plays-500", label: "500 Plays", detail: `${a.totalPlays.toLocaleString()} total plays`, kind: "badge", icon: "play" });
+    else if (a.totalPlays >= 100) badges.push({ key: "plays-100", label: "100 Plays Club", detail: `${a.totalPlays.toLocaleString()} total plays`, kind: "badge", icon: "play" });
+    // Followers (highest tier only).
+    if (a.followerCount >= 25) badges.push({ key: "followers-25", label: "Crowd Favorite — 25+ Followers", detail: `${a.followerCount} listeners following`, kind: "trophy", icon: "users" });
+    else if (a.followerCount >= 10) badges.push({ key: "followers-10", label: "Fan Favorite — 10+ Followers", detail: `${a.followerCount} listeners following`, kind: "badge", icon: "users" });
+    else if (a.followerCount >= 1) badges.push({ key: "followers-1", label: "First Fan", detail: "First listener followed this profile", kind: "badge", icon: "users" });
+    // Tips received (highest tier only).
+    if (a.tipsGrossCents >= 10000) badges.push({ key: "tips-100", label: "Tip Jar Star — $100+ Tipped", detail: `${moneyShort(a.tipsGrossCents)}+ tipped by listeners`, kind: "trophy", icon: "dollar" });
+    else if (a.tipsGrossCents >= 2500) badges.push({ key: "tips-25", label: "$25+ Tipped", detail: `${moneyShort(a.tipsGrossCents)}+ tipped by listeners`, kind: "badge", icon: "dollar" });
+    else if (a.tipsGrossCents > 0) badges.push({ key: "tips-first", label: "Tipped Artist", detail: "Listeners have tipped this artist", kind: "badge", icon: "dollar" });
+    // Catalog depth (highest tier only).
+    if (a.trackCount >= 10) badges.push({ key: "catalog-10", label: "Deep Vault — 10+ Tracks", detail: `${a.trackCount} tracks on the platform`, kind: "trophy", icon: "list" });
+    else if (a.trackCount >= 5) badges.push({ key: "catalog-5", label: "Catalog Builder — 5+ Tracks", detail: `${a.trackCount} tracks on the platform`, kind: "badge", icon: "list" });
+    else if (a.trackCount >= 1) badges.push({ key: "catalog-1", label: "On the Board", detail: "First track live on the platform", kind: "badge", icon: "list" });
+    // Crowd response.
+    if (totalReactions >= 50) badges.push({ key: "reactions-50", label: "Crowd Went Off — 50+ Reactions", detail: `${totalReactions} reactions across their tracks`, kind: "badge", icon: "flame" });
+    else if (totalReactions >= 10) badges.push({ key: "reactions-10", label: "Reacted — 10+ Reactions", detail: `${totalReactions} reactions across their tracks`, kind: "badge", icon: "flame" });
+    if (totalComments >= 10) badges.push({ key: "comments-10", label: "Talked About — 10+ Comments", detail: `${totalComments} comments on their tracks`, kind: "badge", icon: "message" });
+    // Shop sales (highest tier only).
+    if (a.shopSalesCount >= 10) badges.push({ key: "shop-10", label: "Shop Mover — 10+ Sold", detail: `${a.shopSalesCount} items sold in the Shop`, kind: "trophy", icon: "bag" });
+    else if (a.shopSalesCount >= 1) badges.push({ key: "shop-1", label: "Shop Seller", detail: "First sale in the Shop", kind: "badge", icon: "bag" });
+    if (a.isFounder) badges.push({ key: "founder", label: "Founder", detail: "Built The Majik Room", kind: "badge", icon: "star" });
+
+    // Host trophies — only for hosts, only from real station activity.
+    if (a.isHost) {
+      if (topHostIds.has(a.id)) badges.push({ key: "top-host", label: "Top Host — #1 Station", detail: "Ranked #1 host in a host chart category", kind: "trophy", icon: "trophy" });
+      if (a.boostEarningsCents >= 5000) badges.push({ key: "host-boost-50", label: "Boost Star — $50+ Kept", detail: `${moneyShort(a.boostEarningsCents)}+ kept from boosts on this station`, kind: "trophy", icon: "zap" });
+      else if (a.boostEarningsCents >= 1000) badges.push({ key: "host-boost-10", label: "Boost Earner — $10+ Kept", detail: `${moneyShort(a.boostEarningsCents)}+ kept from boosts on this station`, kind: "badge", icon: "zap" });
+      else if (a.boostCount >= 1) badges.push({ key: "host-boost-1", label: "First Boost", detail: "This station has been boosted", kind: "badge", icon: "zap" });
+      const tuneIns = tunedByHost.get(a.id) ?? 0;
+      if (tuneIns >= 25) badges.push({ key: "host-tuneins-25", label: "Crowd Puller — 25+ Tune-Ins", detail: `${tuneIns} listeners tuned in live`, kind: "trophy", icon: "radio" });
+      else if (tuneIns >= 1) badges.push({ key: "host-tuneins-1", label: "On Air", detail: "Listeners have tuned in to this station live", kind: "badge", icon: "radio" });
+      const sessionCount = sessionsByHost.get(a.id) ?? 0;
+      if (sessionCount >= 5) badges.push({ key: "host-sessions-5", label: "Seasoned Host — 5+ Live Sessions", detail: `${sessionCount} live sessions hosted`, kind: "trophy", icon: "mic" });
+      else if (sessionCount >= 1) badges.push({ key: "host-sessions-1", label: "Went Live", detail: "Hosted a live session on the platform", kind: "badge", icon: "mic" });
+      if (a.usesCustomBoostPricing) badges.push({ key: "host-own-prices", label: "Own Prices", detail: "This host sets their own boost prices", kind: "badge", icon: "zap" });
+    }
+
+    // Crowns first, then trophies, then badges — the shelf reads in rank order.
+    const rank = { crown: 0, trophy: 1, badge: 2 } as const;
+    a.badges = badges.sort((x, y) => rank[x.kind] - rank[y.kind]);
+  }
+
+  // Listener badges — ranked and milestone badges for every listener name.
+  const listenersByScore = [...allListeners].sort((x, y) => y.score - x.score);
+  const overallRank = new Map(listenersByScore.map((l, i) => [l.name, i + 1]));
+  const topTipperName = topListenersByTips[0]?.tipsCents ? topListenersByTips[0].name : null;
+  const topSupporterName = topListenersBySupport[0]?.totalSpendCents ? topListenersBySupport[0].name : null;
+  for (const l of allListeners) {
+    const badges: Badge[] = [];
+    const rankPos = overallRank.get(l.name) ?? 999;
+    if (l.score > 0 && rankPos === 1) badges.push({ key: "listener-top-1", label: "Top Listener — #1 Overall", detail: `${l.score} pts — the most active listener on the platform`, kind: "trophy", icon: "trophy" });
+    else if (l.score > 0 && rankPos <= 3) badges.push({ key: "listener-top-3", label: `Top 3 Listener — #${rankPos}`, detail: `${l.score} pts on the listeners chart`, kind: "badge", icon: "medal" });
+    else if (l.score > 0 && rankPos <= 20) badges.push({ key: "listener-top-20", label: `Top 20 Listener — #${rankPos}`, detail: `${l.score} pts on the listeners chart`, kind: "badge", icon: "medal" });
+    if (topTipperName === l.name) badges.push({ key: "listener-top-tipper", label: "Top Tipper — #1", detail: `${moneyShort(l.tipsCents)}+ tipped to artists`, kind: "trophy", icon: "dollar" });
+    if (topSupporterName === l.name && topTipperName !== l.name) badges.push({ key: "listener-top-supporter", label: "Biggest Supporter — #1", detail: `${moneyShort(l.totalSpendCents)}+ spent supporting artists`, kind: "trophy", icon: "heart" });
+    if (l.totalActions >= 100) badges.push({ key: "actions-100", label: "Majik Regular — 100+ Actions", detail: `${l.totalActions} actions across the platform`, kind: "trophy", icon: "sparkles" });
+    else if (l.totalActions >= 50) badges.push({ key: "actions-50", label: "Platform Regular — 50+ Actions", detail: `${l.totalActions} actions across the platform`, kind: "badge", icon: "sparkles" });
+    if (l.tipsCount >= 10) badges.push({ key: "tips-10", label: "Big Tipper — 10+ Tips", detail: `${l.tipsCount} tips sent`, kind: "badge", icon: "dollar" });
+    else if (l.tipsCount >= 5) badges.push({ key: "tips-5", label: "Tipper — 5+ Tips", detail: `${l.tipsCount} tips sent`, kind: "badge", icon: "dollar" });
+    else if (l.tipsCount >= 1) badges.push({ key: "tips-1", label: "First Tip", detail: "Tipped an artist", kind: "badge", icon: "dollar" });
+    if (l.totalSpendCents >= 10000) badges.push({ key: "spend-100", label: "Super Supporter — $100+ Spent", detail: `${moneyShort(l.totalSpendCents)}+ across tips, boosts and the Shop`, kind: "trophy", icon: "heart" });
+    else if (l.totalSpendCents >= 2500) badges.push({ key: "spend-25", label: "Supporter — $25+ Spent", detail: `${moneyShort(l.totalSpendCents)}+ across tips, boosts and the Shop`, kind: "badge", icon: "heart" });
+    if (l.boostsCount >= 5) badges.push({ key: "boosts-5", label: "Boost Crew — 5+ Boosts", detail: `${l.boostsCount} tracks boosted onto stations`, kind: "badge", icon: "zap" });
+    else if (l.boostsCount >= 1) badges.push({ key: "boosts-1", label: "Booster", detail: "Boosted a track onto a host station", kind: "badge", icon: "zap" });
+    if (l.commentsCount >= 20) badges.push({ key: "comments-20", label: "Commentator — 20+ Comments", detail: `${l.commentsCount} comments posted`, kind: "badge", icon: "message" });
+    else if (l.commentsCount >= 5) badges.push({ key: "comments-5", label: "Voice in the Crowd — 5+ Comments", detail: `${l.commentsCount} comments posted`, kind: "badge", icon: "message" });
+    if (l.reactionsCount >= 25) badges.push({ key: "reactions-25", label: "Reaction Machine — 25+ Reactions", detail: `${l.reactionsCount} reactions given`, kind: "badge", icon: "flame" });
+    else if (l.reactionsCount >= 10) badges.push({ key: "reactions-10", label: "Reactor — 10+ Reactions", detail: `${l.reactionsCount} reactions given`, kind: "badge", icon: "flame" });
+    if (l.followsCount >= 5) badges.push({ key: "follows-5", label: "Super Fan — Follows 5+ Artists", detail: `Following ${l.followsCount} artists`, kind: "badge", icon: "users" });
+    else if (l.followsCount >= 1) badges.push({ key: "follows-1", label: "Fan", detail: "Following artists on the platform", kind: "badge", icon: "users" });
+    if (l.savesCount >= 15) badges.push({ key: "saves-15", label: "Archivist — 15+ Saved Tracks", detail: `${l.savesCount} tracks in their library`, kind: "badge", icon: "bookmark" });
+    else if (l.savesCount >= 5) badges.push({ key: "saves-5", label: "Collector — 5+ Saved Tracks", detail: `${l.savesCount} tracks in their library`, kind: "badge", icon: "bookmark" });
+    if (l.playlistsCount >= 3) badges.push({ key: "playlists-3", label: "Playlist Maker — 3+ Playlists", detail: `${l.playlistsCount} playlists built`, kind: "badge", icon: "list" });
+    else if (l.playlistsCount >= 1) badges.push({ key: "playlists-1", label: "Curator", detail: "Built a playlist", kind: "badge", icon: "list" });
+    if (l.requestsCount >= 3) badges.push({ key: "requests-3", label: "Request Regular — 3+ Requests", detail: `${l.requestsCount} songs requested on live stations`, kind: "badge", icon: "mic" });
+    else if (l.requestsCount >= 1) badges.push({ key: "requests-1", label: "Requester", detail: "Requested a song on a live station", kind: "badge", icon: "mic" });
+    if (l.purchasesCount >= 5) badges.push({ key: "purchases-5", label: "Shop Regular — 5+ Purchases", detail: `${l.purchasesCount} Shop purchases`, kind: "badge", icon: "bag" });
+    else if (l.purchasesCount >= 1) badges.push({ key: "purchases-1", label: "Shopper", detail: "Bought music or merch in the Shop", kind: "badge", icon: "bag" });
+    if (l.battleVotesCount >= 10) badges.push({ key: "battle-votes-10", label: "Battle Judge — 10+ Battle Votes", detail: `${l.battleVotesCount} votes cast in Battle of the Songs`, kind: "badge", icon: "swords" });
+    else if (l.battleVotesCount >= 1) badges.push({ key: "battle-votes-1", label: "Battle Voter", detail: "Voted in Battle of the Songs", kind: "badge", icon: "swords" });
+    const rank = { crown: 0, trophy: 1, badge: 2 } as const;
+    l.badges = badges.sort((x, y) => rank[x.kind] - rank[y.kind]);
+  }
+  const listenerProfiles: z.infer<typeof listenerChartOut>[] = listenersByScore;
+  const crownsHeldCount = artists.reduce((sum, a) => sum + a.crowns.length, 0);
+  const trophiesEarnedCount =
+    artists.reduce((sum, a) => sum + a.badges.filter((b) => b.kind === "trophy").length, 0) +
+    allListeners.reduce((sum, l) => sum + l.badges.filter((b) => b.kind === "trophy").length, 0);
+  const badgesEarnedCount =
+    artists.reduce((sum, a) => sum + a.badges.length, 0) + allListeners.reduce((sum, l) => sum + l.badges.length, 0);
+
+  return {
+    charts,
+    artists,
+    tracks,
+    liveSessions,
+    boosts: boostRows.map((b) => {
+      const split = boostSplitForRow(b);
+      const trackOwnerId = trackArtistId.get(b.trackId);
+      return {
+        id: b.id,
+        trackId: b.trackId,
+        trackTitle: trackTitle.get(b.trackId) ?? null,
+        trackArtistName: trackOwnerId != null ? (artistName.get(trackOwnerId) ?? null) : null,
+        hostArtistId: b.hostArtistId,
+        hostName: artistName.get(b.hostArtistId) ?? "Unknown host",
+        stationName: stationNameByArtist.get(b.hostArtistId) ?? "",
+        boosterName: b.boosterName,
+        amountCents: b.amountCents,
+        platformFeeCents: split.platformFeeCents,
+        hostShareCents: split.hostShareCents,
+        tierName: b.tierName || tierNameForAmount(b.amountCents),
+        message: b.message,
+        createdAt: b.createdAt.toISOString(),
+      };
+    }),
+    tips: tipRows.map((tip) => {
+      const split = tipSplitForRow(tip);
+      return {
+        id: tip.id,
+        artistId: tip.artistId,
+        artistName: artistName.get(tip.artistId) ?? "Unknown artist",
+        trackId: tip.trackId ?? null,
+        trackTitle: tip.trackId != null ? (trackTitle.get(tip.trackId) ?? null) : null,
+        tipperName: tip.tipperName,
+        amountCents: tip.amountCents,
+        platformFeeCents: split.platformFeeCents,
+        artistShareCents: split.artistShareCents,
+        message: tip.message,
+        createdAt: tip.createdAt.toISOString(),
+      };
+    }),
+    reports: reportRows.map((r) => {
+      const ownerId = trackArtistId.get(r.trackId);
+      return {
+        id: r.id,
+        trackId: r.trackId,
+        trackTitle: trackTitle.get(r.trackId) ?? null,
+        artistName: ownerId != null ? (artistName.get(ownerId) ?? null) : null,
+        reporterName: r.reporterName,
+        reason: r.reason,
+        details: r.details,
+        status: r.status,
+        createdAt: r.createdAt.toISOString(),
+      };
+    }),
+    comments: commentRows.map((c) => {
+      const ownerId = trackArtistId.get(c.trackId);
+      return {
+        id: c.id,
+        trackId: c.trackId,
+        trackTitle: trackTitle.get(c.trackId) ?? null,
+        trackArtistName: ownerId != null ? (artistName.get(ownerId) ?? null) : null,
+        authorName: c.authorName,
+        body: c.body,
+        createdAt: c.createdAt.toISOString(),
+      };
+    }),
+    follows: followRows.map((f) => ({
+      id: f.id,
+      artistId: f.artistId,
+      artistName: artistName.get(f.artistId) ?? "Unknown artist",
+      followerName: f.followerName,
+      createdAt: f.createdAt.toISOString(),
+    })),
+    shopProducts,
+    shopOrders: shopOrderRows.map((o) => {
+      const split = shopSplitForRow(o);
+      const product = productById.get(o.productId);
+      return {
+        id: o.id,
+        productId: o.productId,
+        productTitle: product ? product.title : null,
+        productKind: product ? product.kind : null,
+        artistId: product ? product.artistId : null,
+        artistName: product ? (artistName.get(product.artistId) ?? null) : null,
+        buyerName: o.buyerName,
+        quantity: o.quantity,
+        amountCents: o.amountCents,
+        platformFeeCents: split.platformFeeCents,
+        artistShareCents: split.artistShareCents,
+        createdAt: o.createdAt.toISOString(),
+      };
+    }),
+    hostSubscriptions: hostRows.map((h) => ({
+      id: h.id,
+      artistId: h.artistId,
+      artistName: artistName.get(h.artistId) ?? "Unknown artist",
+      subscriberName: h.subscriberName,
+      email: h.email,
+      stationName: h.stationName,
+      planName: h.planName,
+      priceCents: h.priceCents,
+      status: h.status,
+      createdAt: h.createdAt.toISOString(),
+    })),
+    playlists,
+    librarySaves,
+    queueItems,
+    songRequests,
+    battles,
+    battleResults,
+    battleVoteGoal: BATTLE_VOTE_GOAL,
+    listenerProfiles,
+    hostPlan: {
+      name: "Host",
+      priceCents: HOST_PRICE_CENTS,
+      interval: "month",
+    },
+    tipSplit: {
+      platformPercent: TIP_PLATFORM_PERCENT,
+      artistPercent: 100 - TIP_PLATFORM_PERCENT,
+    },
+    boostTiers: BOOST_TIERS.map((t) => ({ name: t.name, amountCents: t.amountCents, blurb: t.blurb })),
+    boostSplit: {
+      platformPercent: BOOST_PLATFORM_PERCENT,
+      hostPercent: 100 - BOOST_PLATFORM_PERCENT,
+    },
+    shopSplit: {
+      platformPercent: SHOP_PLATFORM_PERCENT,
+      artistPercent: 100 - SHOP_PLATFORM_PERCENT,
+    },
+    stats: {
+      artistCount: artistRows.length,
+      trackCount: trackRows.length,
+      totalPlays: trackRows.reduce((sum, t) => sum + t.plays, 0),
+      totalLikes: trackRows.reduce((sum, t) => sum + t.likes, 0),
+      tipsCents: tipsGrossTotal,
+      tipsGrossCents: tipsGrossTotal,
+      platformCutCents: platformCutTotal,
+      artistTipsCents: artistTipsTotal,
+      hostCount,
+      hostMrrCents,
+      liveNowCount: artistRows.filter((a) => a.isLive === 1).length,
+      listeningNowCount: liveSessionRows.reduce((sum, s) => sum + (listeningNowBySession.get(s.id) ?? 0), 0),
+      autoDjCount: liveSessionRows.filter((s) => s.autoDj === 1).length,
+      pendingReports: reportRows.filter((r) => r.status === "pending").length,
+      boostCount: allBoosts.length,
+      boostsGrossCents: boostsGrossTotal,
+      boostPlatformCutCents: boostPlatformCutTotal,
+      hostBoostEarningsCents: hostBoostEarningsTotal,
+      boostedTrackCount,
+      commentCount: allComments.length,
+      reactionCount: reactionRows.length,
+      followCount: allFollows.length,
+      shopProductCount: shopProductRows.length,
+      shopOrderCount: allShopOrders.length,
+      shopGrossCents: shopGrossTotal,
+      shopPlatformCutCents: shopPlatformCutTotal,
+      shopArtistEarningsCents: shopArtistEarningsTotal,
+      playlistCount: playlistRows.length,
+      librarySaveCount: librarySaveRows.length,
+      queueItemCount: queueRows.length,
+      songRequestCount: allSongRequests.length,
+      pendingSongRequestCount: allSongRequests.filter((r) => r.status === "pending").length,
+      activeBattleCount: battleRows.filter((b) => b.status === "active").length,
+      battleVoteCount: allBattleVotes.length,
+      battlesDecidedCount: allBattleResults.length,
+      crownsHeldCount,
+      trophiesEarnedCount,
+      badgesEarnedCount,
+    },
+  };
+}
+
+function cleanStreamUrl(raw: string): string {
+  const v = raw.trim();
+  if (!v) return "";
+  if (/^https?:\/\//i.test(v)) return v;
+  return `https://${v}`;
+}
+
+async function loadLiveSessionForHost(ctx: Ctx, hostArtistId: number) {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.liveSessions)
+    .where(eq(schema.liveSessions.hostArtistId, hostArtistId))
+    .orderBy(desc(schema.liveSessions.id));
+  return rows.find((s) => s.status === "live") ?? null;
+}
+
+// Auto DJ: moves a live session to its next track with nobody at the controls.
+// Order of play: tracks boosted on this station first (highest boost total
+// first — a boost is guaranteed play), then listener submissions (the
+// must-play fairness rule), then the rest of the queue in queue order. When
+// the queue runs dry, Auto DJ refills it from the platform — boosted tracks
+// for this station, then the host's own tracks, then the most-played tracks —
+// and when there is nothing new to add it starts the queue over, so the
+// station never goes silent while Auto DJ is on. Returns true when a track
+// is playing after the advance.
+async function runAutoDjAdvance(
+  ctx: Ctx,
+  session: { id: number; hostArtistId: number; currentQueueItemId: number | null },
+): Promise<boolean> {
+  const db = ctx.db<typeof schema>();
+  const boostRows = await db.select().from(schema.boosts).where(eq(schema.boosts.hostArtistId, session.hostArtistId));
+  const boostByTrack = new Map<number, number>();
+  for (const b of boostRows) boostByTrack.set(b.trackId, (boostByTrack.get(b.trackId) ?? 0) + b.amountCents);
+
+  if (session.currentQueueItemId != null) {
+    await db.update(schema.liveQueueItems).set({ played: 1 }).where(eq(schema.liveQueueItems.id, session.currentQueueItemId));
+  }
+  const loadItems = () =>
+    db
+      .select()
+      .from(schema.liveQueueItems)
+      .where(eq(schema.liveQueueItems.sessionId, session.id))
+      .orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
+  let items = await loadItems();
+  let unplayed = items.filter((i) => i.played !== 1);
+
+  if (unplayed.length === 0) {
+    // Refill from the platform: tracks not already in this queue.
+    const inQueue = new Set(items.map((i) => i.trackId));
+    const allTracks = await db.select().from(schema.tracks);
+    const pool = allTracks
+      .filter((t) => !inQueue.has(t.id))
+      .sort(
+        (a, b) =>
+          (boostByTrack.get(b.id) ?? 0) - (boostByTrack.get(a.id) ?? 0) ||
+          (b.artistId === session.hostArtistId ? 1 : 0) - (a.artistId === session.hostArtistId ? 1 : 0) ||
+          b.plays - a.plays ||
+          a.id - b.id,
+      )
+      .slice(0, 12);
+    let order = items.length;
+    for (const t of pool) {
+      await db
+        .insert(schema.liveQueueItems)
+        .values({ sessionId: session.id, trackId: t.id, sortOrder: order++, played: 0, submittedBy: "Auto DJ", isSubmission: 0 });
+    }
+    if (pool.length > 0) {
+      items = await loadItems();
+      unplayed = items.filter((i) => i.played !== 1);
+    }
+  }
+
+  if (unplayed.length === 0 && items.length > 0) {
+    // Nothing new to add — start the queue over so the station keeps playing.
+    await db.update(schema.liveQueueItems).set({ played: 0 }).where(eq(schema.liveQueueItems.sessionId, session.id));
+    unplayed = items;
+  }
+
+  if (unplayed.length === 0) {
+    await db
+      .update(schema.liveSessions)
+      .set({ currentQueueItemId: null, currentStartedAt: null })
+      .where(eq(schema.liveSessions.id, session.id));
+    return false;
+  }
+
+  const next = [...unplayed].sort(
+    (a, b) =>
+      (boostByTrack.get(b.trackId) ?? 0) - (boostByTrack.get(a.trackId) ?? 0) ||
+      (b.isSubmission === 1 ? 1 : 0) - (a.isSubmission === 1 ? 1 : 0) ||
+      a.sortOrder - b.sortOrder ||
+      a.id - b.id,
+  )[0];
+  if (!next) return false;
+  await db
+    .update(schema.liveSessions)
+    .set({ currentQueueItemId: next.id, currentStartedAt: new Date() })
+    .where(eq(schema.liveSessions.id, session.id));
+  return true;
+}
+
+export const Actions = {
+  getPlatform: defineAction({
+    description: "Returns the whole platform: artist profiles with badges, crowns and trophies earned from real platform activity (battle champions hold a crown on their profile, hosts earn station trophies, top listeners earn badges — all computed from the platform's own rows, plus a listenerProfiles list carrying every listener's earned badges), tracks with playable audio URLs, recent tips, totals, charts — top tracks by plays/likes/reactions/comments/boosts, top artists and top hosts in different categories, top listeners, and genre charts, all computed from real platform rows — plus the Battle of the Songs: one king-of-the-hill matchup per genre with the current champion, challenger, live vote counts, and recent battle results. Live sessions carry their Auto DJ state — a host can hand the station to Auto DJ, which keeps it playing on its own (boosted tracks first, then submissions, then the queue) until the host takes over.",
+    request: z.object({}),
+    response: platformResponse,
+    async handler(ctx) {
+      return loadPlatform(ctx);
+    },
+  }),
+
+  seedFounder: defineAction({
+    description: "Creates the founder artist profile for White Majik (Majik Made Entertainment) if the platform has no artists yet; safe to call more than once.",
+    request: z.object({}),
+    response: z.object({ created: z.boolean(), artistId: z.number().nullable() }),
+    async handler(ctx): Promise<{ created: boolean; artistId: number | null }> {
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.artists).limit(1);
+      if (existing.length > 0) return { created: false, artistId: existing[0]?.id ?? null };
+      const [row] = await db
+        .insert(schema.artists)
+        .values({
+          name: "White Majik",
+          bio: "Founder of Majik Made Entertainment. Independent hip-hop artist — writes his own lyrics, builds his own beats, owns his own platform.",
+          location: "",
+          isFounder: 1,
+          isHost: 1,
+          stationName: "Majik Made Live",
+        })
+        .returning();
+      ctx.invalidateQueries();
+      return { created: true, artistId: row?.id ?? null };
+    },
+  }),
+
+  createArtist: defineAction({
+    description: "Adds a new artist profile to the platform — name, bio, tagline, genre, location, website link — with optional profile picture and banner picture uploads.",
+    request: z.object({
+      name: z.string().trim().min(1).max(80),
+      bio: z.string().trim().max(600).default(""),
+      location: z.string().trim().max(80).default(""),
+      tagline: z.string().trim().max(120).default(""),
+      genre: z.string().trim().max(40).default(""),
+      website: z.string().trim().max(200).default(""),
+      avatar: fileInput.optional(),
+      banner: fileInput.optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      let avatarBlobKey: string | null = null;
+      if (args.avatar) {
+        avatarBlobKey = `avatars/${crypto.randomUUID()}`;
+        await ctx.blobs.put(avatarBlobKey, decodeBase64(args.avatar.dataBase64), { contentType: args.avatar.mimeType });
+      }
+      let bannerBlobKey: string | null = null;
+      if (args.banner) {
+        bannerBlobKey = `banners/${crypto.randomUUID()}`;
+        await ctx.blobs.put(bannerBlobKey, decodeBase64(args.banner.dataBase64), { contentType: args.banner.mimeType });
+      }
+      const [row] = await db
+        .insert(schema.artists)
+        .values({
+          name: args.name,
+          bio: args.bio,
+          location: args.location,
+          tagline: args.tagline,
+          genre: args.genre,
+          website: args.website,
+          avatarBlobKey,
+          bannerBlobKey,
+          isFounder: 0,
+        })
+        .returning();
+      if (!row) throw new Error("createArtist: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updateArtist: defineAction({
+    description: "Edits an artist profile — name, bio, tagline, genre, location, website link — and optionally replaces the profile picture or banner picture.",
+    request: z.object({
+      id: z.number().int().positive(),
+      name: z.string().trim().min(1).max(80),
+      bio: z.string().trim().max(600),
+      location: z.string().trim().max(80),
+      tagline: z.string().trim().max(120),
+      genre: z.string().trim().max(40),
+      website: z.string().trim().max(200),
+      avatar: fileInput.optional(),
+      banner: fileInput.optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const patch: Partial<typeof schema.artists.$inferInsert> = {
+        name: args.name,
+        bio: args.bio,
+        location: args.location,
+        tagline: args.tagline,
+        genre: args.genre,
+        website: args.website,
+      };
+      if (args.avatar) {
+        const key = `avatars/${crypto.randomUUID()}`;
+        await ctx.blobs.put(key, decodeBase64(args.avatar.dataBase64), { contentType: args.avatar.mimeType });
+        patch.avatarBlobKey = key;
+      }
+      if (args.banner) {
+        const key = `banners/${crypto.randomUUID()}`;
+        await ctx.blobs.put(key, decodeBase64(args.banner.dataBase64), { contentType: args.banner.mimeType });
+        patch.bannerBlobKey = key;
+      }
+      await db.update(schema.artists).set(patch).where(eq(schema.artists.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  addArtistPhoto: defineAction({
+    description: "Adds a picture to an artist's profile photo gallery (up to 12 pictures per profile), with an optional caption.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      caption: z.string().trim().max(120).default(""),
+      photo: fileInput,
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      const existing = await db.select().from(schema.artistPhotos).where(eq(schema.artistPhotos.artistId, args.artistId));
+      if (existing.length >= MAX_ARTIST_PHOTOS) {
+        throw new Error(`A profile gallery holds up to ${MAX_ARTIST_PHOTOS} pictures — remove one first.`);
+      }
+      const blobKey = `artist-photos/${crypto.randomUUID()}`;
+      await ctx.blobs.put(blobKey, decodeBase64(args.photo.dataBase64), { contentType: args.photo.mimeType });
+      const [row] = await db
+        .insert(schema.artistPhotos)
+        .values({ artistId: args.artistId, blobKey, caption: args.caption, sortOrder: existing.length })
+        .returning();
+      if (!row) throw new Error("addArtistPhoto: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteArtistPhoto: defineAction({
+    description: "Removes one picture from an artist's profile photo gallery and deletes its stored file.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.artistPhotos).where(eq(schema.artistPhotos.id, args.id)).limit(1);
+      const photo = rows[0];
+      if (photo) {
+        await db.delete(schema.artistPhotos).where(eq(schema.artistPhotos.id, args.id));
+        try {
+          await ctx.blobs.delete(photo.blobKey);
+        } catch {
+          // Row is gone; a leftover blob is harmless.
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  uploadTrack: defineAction({
+    description: "Uploads a track's audio file (and optional cover art) for an artist and publishes it to the platform feed.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      title: z.string().trim().min(1).max(120),
+      genre: z.string().trim().min(1).max(40).default("Hip-Hop / Rap"),
+      description: z.string().trim().max(600).default(""),
+      explicit: z.boolean().default(false),
+      audio: fileInput,
+      cover: fileInput.optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      const stamp = crypto.randomUUID();
+      const audioBlobKey = `tracks/${stamp}/audio`;
+      await ctx.blobs.put(audioBlobKey, decodeBase64(args.audio.dataBase64), { contentType: args.audio.mimeType });
+      let coverBlobKey: string | null = null;
+      if (args.cover) {
+        coverBlobKey = `tracks/${stamp}/cover`;
+        await ctx.blobs.put(coverBlobKey, decodeBase64(args.cover.dataBase64), { contentType: args.cover.mimeType });
+      }
+      const [row] = await db
+        .insert(schema.tracks)
+        .values({
+          artistId: args.artistId,
+          title: args.title,
+          genre: args.genre,
+          description: args.description,
+          explicit: args.explicit ? 1 : 0,
+          audioBlobKey,
+          audioMime: args.audio.mimeType,
+          coverBlobKey,
+        })
+        .returning();
+      if (!row) throw new Error("uploadTrack: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updateTrack: defineAction({
+    description: "Edits a track's title, genre, description, and explicit flag.",
+    request: z.object({
+      id: z.number().int().positive(),
+      title: z.string().trim().min(1).max(120),
+      genre: z.string().trim().min(1).max(40),
+      description: z.string().trim().max(600),
+      explicit: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.tracks)
+        .set({ title: args.title, genre: args.genre, description: args.description, explicit: args.explicit ? 1 : 0 })
+        .where(eq(schema.tracks.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  deleteTrack: defineAction({
+    description: "Removes a track and its uploaded audio and cover files from the platform.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.id)).limit(1);
+      const track = rows[0];
+      if (track) {
+        await db.delete(schema.comments).where(eq(schema.comments.trackId, args.id));
+        await db.delete(schema.trackReactions).where(eq(schema.trackReactions.trackId, args.id));
+        await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.trackId, args.id));
+        await db.delete(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.id));
+        await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.trackId, args.id));
+        await db.delete(schema.tracks).where(eq(schema.tracks.id, args.id));
+        try {
+          await ctx.blobs.delete(track.audioBlobKey);
+          if (track.coverBlobKey) await ctx.blobs.delete(track.coverBlobKey);
+        } catch {
+          // Row is gone; a leftover blob is harmless.
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  recordPlay: defineAction({
+    description: "Counts one play for a track when a listener starts playing it.",
+    request: z.object({ trackId: z.number().int().positive() }),
+    response: z.object({ plays: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      const track = rows[0];
+      if (!track) throw new Error("Track not found.");
+      const plays = track.plays + 1;
+      await db.update(schema.tracks).set({ plays }).where(eq(schema.tracks.id, args.trackId));
+      ctx.invalidateQueries();
+      return { plays };
+    },
+  }),
+
+  likeTrack: defineAction({
+    description: "Adds one like to a track.",
+    request: z.object({ trackId: z.number().int().positive() }),
+    response: z.object({ likes: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      const track = rows[0];
+      if (!track) throw new Error("Track not found.");
+      const likes = track.likes + 1;
+      await db.update(schema.tracks).set({ likes }).where(eq(schema.tracks.id, args.trackId));
+      ctx.invalidateQueries();
+      return { likes };
+    },
+  }),
+
+  becomeHost: defineAction({
+    description: "Signs an artist up for the Host plan at $2.99/month — records the subscription as pending until Stripe billing is connected, and turns on the host badge and station name.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      subscriberName: z.string().trim().min(1).max(80),
+      email: z.string().trim().min(3).max(120),
+      stationName: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
+      // If there's already a live subscription for this artist, return it instead of duplicating.
+      const existing = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, args.artistId));
+      const live = existing.find((h) => h.status !== "cancelled");
+      if (live) {
+        await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+        ctx.invalidateQueries();
+        return { id: live.id, status: live.status, priceCents: live.priceCents };
+      }
+      const [row] = await db
+        .insert(schema.hostSubscriptions)
+        .values({
+          artistId: args.artistId,
+          subscriberName: args.subscriberName,
+          email: args.email,
+          stationName: args.stationName,
+          planName: "Host",
+          priceCents: HOST_PRICE_CENTS,
+          status: "pending_stripe",
+        })
+        .returning();
+      if (!row) throw new Error("becomeHost: insert returned no rows");
+      await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+      ctx.invalidateQueries();
+      return { id: row.id, status: row.status, priceCents: row.priceCents };
+    },
+  }),
+
+  cancelHost: defineAction({
+    description: "Cancels an artist's Host subscription and removes the host badge.",
+    request: z.object({
+      subscriptionId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.id, args.subscriptionId)).limit(1);
+      const sub = rows[0];
+      if (sub) {
+        await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, args.subscriptionId));
+        // Only remove the badge if no other live subscription remains and they're not the founder
+        const others = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, sub.artistId));
+        const stillLive = others.some((h) => h.id !== args.subscriptionId && h.status !== "cancelled");
+        const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, sub.artistId)).limit(1);
+        if (!stillLive && artistRows[0]?.isFounder !== 1) {
+          await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, sub.artistId));
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  sendTip: defineAction({
+    description: "Records a tip for an artist (optionally tied to a track); platform takes 10% of each tip and the artist keeps 90%. Tips are logged until Stripe payouts are connected.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      trackId: z.number().int().positive().nullable().default(null),
+      tipperName: z.string().trim().min(1).max(60),
+      amountCents: z.number().int().min(50).max(100_000),
+      message: z.string().trim().max(300).default(""),
+    }),
+    response: z.object({
+      id: z.number(),
+      amountCents: z.number(),
+      platformFeeCents: z.number(),
+      artistShareCents: z.number(),
+      platformPercent: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      const { platformFeeCents, artistShareCents } = splitTip(args.amountCents);
+      const [row] = await db
+        .insert(schema.tips)
+        .values({
+          artistId: args.artistId,
+          trackId: args.trackId,
+          tipperName: args.tipperName,
+          amountCents: args.amountCents,
+          platformFeeCents,
+          artistShareCents,
+          message: args.message,
+        })
+        .returning();
+      if (!row) throw new Error("sendTip: insert returned no rows");
+      ctx.invalidateQueries();
+      return {
+        id: row.id,
+        amountCents: row.amountCents,
+        platformFeeCents: row.platformFeeCents,
+        artistShareCents: row.artistShareCents,
+        platformPercent: TIP_PLATFORM_PERCENT,
+      };
+    },
+  }),
+
+  sendBoost: defineAction({
+    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. Recorded in the ledger until Stripe payouts are connected.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      hostArtistId: z.number().int().positive(),
+      boosterName: z.string().trim().min(1).max(60),
+      amountCents: z.number().int().min(HOST_BOOST_MIN_CENTS).max(HOST_BOOST_MAX_CENTS),
+      message: z.string().trim().max(300).default(""),
+    }),
+    response: z.object({
+      id: z.number(),
+      amountCents: z.number(),
+      platformFeeCents: z.number(),
+      hostShareCents: z.number(),
+      tierName: z.string(),
+      hostPercent: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Boosts go to a host's station — pick an artist with a HOST badge.");
+
+      // Host's own pricing: if the host set custom tiers, the amount must match one of them.
+      const customRows = await db
+        .select()
+        .from(schema.hostBoostTiers)
+        .where(eq(schema.hostBoostTiers.hostArtistId, args.hostArtistId))
+        .orderBy(asc(schema.hostBoostTiers.sortOrder), asc(schema.hostBoostTiers.amountCents));
+      const hasCustom = customRows.length > 0;
+      let tierName: string;
+      if (hasCustom) {
+        const tiers = customRows.map((r) => ({ name: r.name, amountCents: r.amountCents, blurb: r.blurb }));
+        const match = tiers.find((t) => t.amountCents === args.amountCents);
+        if (!match) {
+          const prices = tiers.map((t) => `$${(t.amountCents / 100).toFixed(0)}`).join(", ");
+          throw new Error(`That host set their own boost prices — pick one of their tiers: ${prices}.`);
+        }
+        tierName = match.name;
+      } else {
+        // Default pricing: still $5–$50
+        if (args.amountCents < BOOST_MIN_CENTS || args.amountCents > BOOST_MAX_CENTS) {
+          throw new Error("Boosts on this station run $5 to $50 — pick a tier.");
+        }
+        tierName = tierNameForAmount(args.amountCents);
+      }
+
+      const { platformFeeCents, hostShareCents } = splitBoost(args.amountCents);
+      const [row] = await db
+        .insert(schema.boosts)
+        .values({
+          trackId: args.trackId,
+          hostArtistId: args.hostArtistId,
+          boosterName: args.boosterName,
+          amountCents: args.amountCents,
+          platformFeeCents,
+          hostShareCents,
+          tierName,
+          message: args.message,
+        })
+        .returning();
+      if (!row) throw new Error("sendBoost: insert returned no rows");
+      ctx.invalidateQueries();
+      return {
+        id: row.id,
+        amountCents: row.amountCents,
+        platformFeeCents: row.platformFeeCents,
+        hostShareCents: row.hostShareCents,
+        tierName: row.tierName,
+        hostPercent: 100 - BOOST_PLATFORM_PERCENT,
+      };
+    },
+  }),
+
+  setHostBoostPricing: defineAction({
+    description: "Lets a host set their own boost prices for their station — up to 8 custom tiers with names, prices ($1–$200), and descriptions. Replaces any previous custom pricing for that host.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      tiers: z
+        .array(
+          z.object({
+            name: z.string().trim().min(1).max(40),
+            amountCents: z.number().int().min(HOST_BOOST_MIN_CENTS).max(HOST_BOOST_MAX_CENTS),
+            blurb: z.string().trim().max(160).default(""),
+          }),
+        )
+        .min(1)
+        .max(HOST_BOOST_MAX_TIERS),
+    }),
+    response: z.object({ ok: z.boolean(), tierCount: z.number() }),
+    async handler(ctx, args): Promise<{ ok: boolean; tierCount: number }> {
+      const db = ctx.db<typeof schema>();
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts can set boost prices — become a host first.");
+      // Prices must be unique and ascending makes sense for tiers
+      const amounts = args.tiers.map((t) => t.amountCents);
+      if (new Set(amounts).size !== amounts.length) throw new Error("Each tier needs its own price — no two tiers can cost the same.");
+      const names = args.tiers.map((t) => t.name.toLowerCase());
+      if (new Set(names).size !== names.length) throw new Error("Each tier needs its own name.");
+      const sorted = [...args.tiers].sort((a, b) => a.amountCents - b.amountCents);
+      await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, args.hostArtistId));
+      for (let i = 0; i < sorted.length; i++) {
+        const tier = sorted[i]!;
+        await db.insert(schema.hostBoostTiers).values({
+          hostArtistId: args.hostArtistId,
+          name: tier.name,
+          amountCents: tier.amountCents,
+          blurb: tier.blurb,
+          sortOrder: i,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, tierCount: sorted.length };
+    },
+  }),
+
+  resetHostBoostPricing: defineAction({
+    description: "Removes a host's custom boost prices and puts their station back on the platform default $5–$50 tiers.",
+    request: z.object({ hostArtistId: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      if (hostRows.length === 0) throw new Error("That host doesn't exist anymore.");
+      await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  reportTrack: defineAction({
+    description: "Files a report on a track (copyright, spam, or other) into the owner's review queue.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      reporterName: z.string().trim().min(1).max(60),
+      reason: z.enum(["copyright", "spam", "other"]),
+      details: z.string().trim().max(400).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      const [row] = await db
+        .insert(schema.reports)
+        .values({
+          trackId: args.trackId,
+          reporterName: args.reporterName,
+          reason: args.reason,
+          details: args.details,
+        })
+        .returning();
+      if (!row) throw new Error("reportTrack: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  resolveReport: defineAction({
+    description: "Resolves a report in the review queue: 'removed' deletes the reported track, 'dismissed' closes the report and leaves the track up.",
+    request: z.object({
+      reportId: z.number().int().positive(),
+      decision: z.enum(["removed", "dismissed"]),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.reports).where(eq(schema.reports.id, args.reportId)).limit(1);
+      const report = rows[0];
+      if (!report) throw new Error("That report doesn't exist anymore.");
+      if (args.decision === "removed") {
+        const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, report.trackId)).limit(1);
+        const track = trackRows[0];
+        if (track) {
+          await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.trackId, track.id));
+          await db.delete(schema.librarySaves).where(eq(schema.librarySaves.trackId, track.id));
+          await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.trackId, track.id));
+          await db.delete(schema.tracks).where(eq(schema.tracks.id, track.id));
+          try {
+            await ctx.blobs.delete(track.audioBlobKey);
+            if (track.coverBlobKey) await ctx.blobs.delete(track.coverBlobKey);
+          } catch {
+            // Row is gone; a leftover blob is harmless.
+          }
+        }
+        // Close every other pending report on the same track — the track is gone.
+        const siblings = await db.select().from(schema.reports).where(eq(schema.reports.trackId, report.trackId));
+        for (const s of siblings) {
+          if (s.status === "pending") {
+            await db.update(schema.reports).set({ status: "removed" }).where(eq(schema.reports.id, s.id));
+          }
+        }
+      }
+      await db.update(schema.reports).set({ status: args.decision }).where(eq(schema.reports.id, args.reportId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  addComment: defineAction({
+    description: "Posts a comment on a track — listener name and what they said. Comments show under the track and in the Community feed.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      authorName: z.string().trim().min(1).max(60),
+      body: z.string().trim().min(1).max(500),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      const [row] = await db
+        .insert(schema.comments)
+        .values({ trackId: args.trackId, authorName: args.authorName, body: args.body })
+        .returning();
+      if (!row) throw new Error("addComment: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteComment: defineAction({
+    description: "Removes one comment from a track.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.comments).where(eq(schema.comments.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  reactToTrack: defineAction({
+    description: "Adds a reaction to a track — fire, love, hype, or respect. Each tap counts once and the totals show on the track.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      reactionType: z.enum(["fire", "love", "hype", "respect"]),
+      reactorName: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ ok: z.boolean(), reactionType: z.string() }),
+    async handler(ctx, args): Promise<{ ok: boolean; reactionType: string }> {
+      const db = ctx.db<typeof schema>();
+      const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      await db.insert(schema.trackReactions).values({
+        trackId: args.trackId,
+        reactionType: args.reactionType,
+        reactorName: args.reactorName,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, reactionType: args.reactionType };
+    },
+  }),
+
+  followArtist: defineAction({
+    description: "Follows an artist — the follower's name is recorded and the artist's follower count goes up. Following the same artist twice with the same name does not double-count.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      followerName: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ id: z.number(), alreadyFollowing: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist doesn't exist anymore.");
+      const existing = await db.select().from(schema.follows).where(eq(schema.follows.artistId, args.artistId));
+      const dupe = existing.find((f) => f.followerName.trim().toLowerCase() === args.followerName.trim().toLowerCase());
+      if (dupe) return { id: dupe.id, alreadyFollowing: true };
+      const [row] = await db
+        .insert(schema.follows)
+        .values({ artistId: args.artistId, followerName: args.followerName })
+        .returning();
+      if (!row) throw new Error("followArtist: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id, alreadyFollowing: false };
+    },
+  }),
+
+  createShopProduct: defineAction({
+    description: "Lists something for sale in the shop — a track download or a merch item. The artist sets their own price; when it sells the platform takes 10% and the artist keeps 90%.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      trackId: z.number().int().positive().nullable().default(null),
+      kind: z.enum(["track", "merch"]),
+      title: z.string().trim().min(1).max(120),
+      description: z.string().trim().max(600).default(""),
+      priceCents: z.number().int().min(SHOP_MIN_CENTS).max(SHOP_MAX_CENTS),
+      image: fileInput.optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      if (args.kind === "track") {
+        if (args.trackId == null) throw new Error("Pick which track you're selling as a download.");
+        const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+        const track = trackRows[0];
+        if (!track) throw new Error("That track doesn't exist anymore.");
+        if (track.artistId !== args.artistId) throw new Error("You can only sell your own tracks in the shop.");
+      }
+      let imageBlobKey: string | null = null;
+      if (args.image) {
+        imageBlobKey = `shop/${crypto.randomUUID()}`;
+        await ctx.blobs.put(imageBlobKey, decodeBase64(args.image.dataBase64), { contentType: args.image.mimeType });
+      }
+      const [row] = await db
+        .insert(schema.shopProducts)
+        .values({
+          artistId: args.artistId,
+          trackId: args.kind === "track" ? args.trackId : null,
+          kind: args.kind,
+          title: args.title,
+          description: args.description,
+          priceCents: args.priceCents,
+          imageBlobKey,
+          active: 1,
+        })
+        .returning();
+      if (!row) throw new Error("createShopProduct: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteShopProduct: defineAction({
+    description: "Removes a product from the shop and deletes its uploaded picture. Past sales stay in the orders ledger.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, args.id)).limit(1);
+      const product = rows[0];
+      if (product) {
+        await db.delete(schema.shopProducts).where(eq(schema.shopProducts.id, args.id));
+        if (product.imageBlobKey) {
+          try { await ctx.blobs.delete(product.imageBlobKey); } catch { /* leftover blob is harmless */ }
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setShopProductActive: defineAction({
+    description: "Pauses or relists a shop product — paused products stay saved but buyers can't buy them until they're live again.",
+    request: z.object({ id: z.number().int().positive(), active: z.boolean() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.shopProducts).set({ active: args.active ? 1 : 0 }).where(eq(schema.shopProducts.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  buyShopProduct: defineAction({
+    description: "Buys a shop product — a track download or merch. Records the sale with the shop split: platform takes 10% of any sold music or merchandise, artist keeps 90%. Sales are logged until Stripe payouts are connected.",
+    request: z.object({
+      productId: z.number().int().positive(),
+      buyerName: z.string().trim().min(1).max(60),
+      quantity: z.number().int().min(1).max(20).default(1),
+    }),
+    response: z.object({
+      id: z.number(),
+      amountCents: z.number(),
+      platformFeeCents: z.number(),
+      artistShareCents: z.number(),
+      platformPercent: z.number(),
+      artistPercent: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, args.productId)).limit(1);
+      const product = rows[0];
+      if (!product) throw new Error("That product isn't in the shop anymore.");
+      if (product.active !== 1) throw new Error("That product is paused right now — the artist has it off sale.");
+      if (product.kind === "track" && args.quantity !== 1) throw new Error("Track downloads are one per buy — you own the download after one.");
+      const amountCents = product.priceCents * args.quantity;
+      const { platformFeeCents, artistShareCents } = splitShop(amountCents);
+      const [row] = await db
+        .insert(schema.shopOrders)
+        .values({
+          productId: args.productId,
+          buyerName: args.buyerName,
+          quantity: args.quantity,
+          amountCents,
+          platformFeeCents,
+          artistShareCents,
+        })
+        .returning();
+      if (!row) throw new Error("buyShopProduct: insert returned no rows");
+      ctx.invalidateQueries();
+      return {
+        id: row.id,
+        amountCents: row.amountCents,
+        platformFeeCents: row.platformFeeCents,
+        artistShareCents: row.artistShareCents,
+        platformPercent: SHOP_PLATFORM_PERCENT,
+        artistPercent: 100 - SHOP_PLATFORM_PERCENT,
+      };
+    },
+  }),
+
+  unfollowArtist: defineAction({
+    description: "Stops following an artist for that follower name — removes the follow row and drops the artist's follower count.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      followerName: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.follows).where(eq(schema.follows.artistId, args.artistId));
+      const match = rows.find((f) => f.followerName.trim().toLowerCase() === args.followerName.trim().toLowerCase());
+      if (match) {
+        await db.delete(schema.follows).where(eq(schema.follows.id, match.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setStreamLinks: defineAction({
+    description: "Saves a host's stream links — Twitch, TikTok and YouTube — shown on their station page and on the LIVE NOW board when they go live through those platforms.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      twitchUrl: z.string().trim().max(300).default(""),
+      tiktokUrl: z.string().trim().max(300).default(""),
+      youtubeUrl: z.string().trim().max(300).default(""),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (rows.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      await db
+        .update(schema.artists)
+        .set({
+          twitchUrl: cleanStreamUrl(args.twitchUrl),
+          tiktokUrl: cleanStreamUrl(args.tiktokUrl),
+          youtubeUrl: cleanStreamUrl(args.youtubeUrl),
+        })
+        .where(eq(schema.artists.id, args.artistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  goLive: defineAction({
+    description: "Puts a host's station LIVE NOW. Mode 'onsite' starts a live session right on this platform — the host runs a queue of platform tracks and listeners tune in here. Mode 'external' marks the station live through the host's Twitch/TikTok/YouTube stream links.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      title: z.string().trim().max(120).default(""),
+      mode: z.enum(["onsite", "external"]).default("onsite"),
+    }),
+    response: z.object({ ok: z.boolean(), sessionId: z.number().nullable() }),
+    async handler(ctx, args): Promise<{ ok: boolean; sessionId: number | null }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isHost !== 1 && artist.isFounder !== 1) throw new Error("Only hosts can go live — become a host first, then hit Go Live.");
+      // End any live session this host already has running.
+      const existing = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, args.artistId));
+      for (const s of existing) {
+        if (s.status === "live") {
+          await db
+            .update(schema.liveSessions)
+            .set({ status: "ended", endedAt: new Date(), currentQueueItemId: null, currentStartedAt: null })
+            .where(eq(schema.liveSessions.id, s.id));
+        }
+      }
+      let sessionId: number | null = null;
+      if (args.mode === "external") {
+        if (!artist.twitchUrl && !artist.tiktokUrl && !artist.youtubeUrl) {
+          throw new Error("Add at least one stream link first — Twitch, TikTok or YouTube — so listeners have somewhere to watch.");
+        }
+      } else {
+        const [row] = await db
+          .insert(schema.liveSessions)
+          .values({ hostArtistId: args.artistId, title: args.title, status: "live" })
+          .returning();
+        if (!row) throw new Error("goLive: insert returned no rows");
+        sessionId = row.id;
+      }
+      await db
+        .update(schema.artists)
+        .set({ isLive: 1, liveTitle: args.title, liveStartedAt: new Date() })
+        .where(eq(schema.artists.id, args.artistId));
+      ctx.invalidateQueries();
+      return { ok: true, sessionId };
+    },
+  }),
+
+  endLive: defineAction({
+    description: "Ends a host's live state — closes their on-platform live session if one is running and takes the LIVE NOW badge off their station.",
+    request: z.object({ artistId: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, args.artistId));
+      for (const s of existing) {
+        if (s.status === "live") {
+          await db
+            .update(schema.liveSessions)
+            .set({ status: "ended", endedAt: new Date(), currentQueueItemId: null, currentStartedAt: null })
+            .where(eq(schema.liveSessions.id, s.id));
+        }
+      }
+      await db
+        .update(schema.artists)
+        .set({ isLive: 0, liveTitle: "", liveStartedAt: null })
+        .where(eq(schema.artists.id, args.artistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  addToLiveQueue: defineAction({
+    description: "Adds a platform track to a host's on-platform live session queue. The host plays queued tracks live and listeners tuned in hear them in order.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      trackId: z.number().int().positive(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      if (!session) throw new Error("That host isn't live on the platform right now — go live on-site first.");
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
+      const [row] = await db
+        .insert(schema.liveQueueItems)
+        .values({ sessionId: session.id, trackId: args.trackId, sortOrder: existing.length, played: 0 })
+        .returning();
+      if (!row) throw new Error("addToLiveQueue: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  removeLiveQueueItem: defineAction({
+    description: "Removes one track from a live session queue; if it was the track playing now, the station goes quiet until the host starts the next one.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.id, args.id)).limit(1);
+      const item = rows[0];
+      if (item) {
+        const sessionRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, item.sessionId)).limit(1);
+        const session = sessionRows[0];
+        if (session && session.currentQueueItemId === item.id) {
+          await db
+            .update(schema.liveSessions)
+            .set({ currentQueueItemId: null, currentStartedAt: null })
+            .where(eq(schema.liveSessions.id, session.id));
+        }
+        await db.delete(schema.liveQueueItems).where(eq(schema.liveQueueItems.id, args.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  playLiveQueueItem: defineAction({
+    description: "Starts playing one queued track right now in a host's live session — every listener tuned in hears it from the top, together.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      queueItemId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      if (!session) throw new Error("That host isn't live on the platform right now.");
+      const itemRows = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.id, args.queueItemId)).limit(1);
+      const item = itemRows[0];
+      if (!item || item.sessionId !== session.id) throw new Error("That track isn't in this live queue.");
+      await db.update(schema.liveQueueItems).set({ played: 0 }).where(eq(schema.liveQueueItems.id, item.id));
+      await db
+        .update(schema.liveSessions)
+        .set({ currentQueueItemId: item.id, currentStartedAt: new Date() })
+        .where(eq(schema.liveSessions.id, session.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  advanceLiveQueue: defineAction({
+    description: "Moves a host's live session to the next unplayed track in the queue — the live 'next track' button. Marks the current track played; if nothing is left, the station goes quiet.",
+    request: z.object({ hostArtistId: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean(), hasNext: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; hasNext: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      if (!session) throw new Error("That host isn't live on the platform right now.");
+      if (session.currentQueueItemId != null) {
+        await db.update(schema.liveQueueItems).set({ played: 1 }).where(eq(schema.liveQueueItems.id, session.currentQueueItemId));
+      }
+      const items = await db
+        .select()
+        .from(schema.liveQueueItems)
+        .where(eq(schema.liveQueueItems.sessionId, session.id))
+        .orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
+      const next = items.find((i) => i.played !== 1);
+      await db
+        .update(schema.liveSessions)
+        .set({ currentQueueItemId: next ? next.id : null, currentStartedAt: next ? new Date() : null })
+        .where(eq(schema.liveSessions.id, session.id));
+      ctx.invalidateQueries();
+      return { ok: true, hasNext: !!next };
+    },
+  }),
+
+  setAutoDj: defineAction({
+    description: "Turns Auto DJ on or off for a host's on-platform live session. On: the station keeps playing on its own — boosted tracks first (guaranteed play), then submissions, then the queue — while the host is away. Off: the host takes the controls back; the station stays live.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      enabled: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean(), autoDj: z.boolean(), playing: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; autoDj: boolean; playing: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      if (!session) throw new Error("Your station isn't live on the platform right now — go live right here first, then turn on Auto DJ.");
+      await db.update(schema.liveSessions).set({ autoDj: args.enabled ? 1 : 0 }).where(eq(schema.liveSessions.id, session.id));
+      let playing = session.currentQueueItemId != null;
+      if (args.enabled && !playing) {
+        // Nothing on air yet — Auto DJ drops the first track itself.
+        playing = await runAutoDjAdvance(ctx, session);
+      }
+      ctx.invalidateQueries();
+      return { ok: true, autoDj: args.enabled, playing };
+    },
+  }),
+
+  advanceAutoDj: defineAction({
+    description: "Advances an Auto DJ station to its next track when the current one ends. Any tuned-in listener's room can call it — the call only lands if the track it names is still the one playing, so the room moves on exactly once no matter how many listeners call at the same time.",
+    request: z.object({
+      sessionId: z.number().int().positive(),
+      fromQueueItemId: z.number().int().positive().nullable(),
+    }),
+    response: z.object({ ok: z.boolean(), advanced: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; advanced: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, args.sessionId)).limit(1);
+      const session = rows[0];
+      if (!session || session.status !== "live" || session.autoDj !== 1) return { ok: true, advanced: false };
+      if ((session.currentQueueItemId ?? null) !== args.fromQueueItemId) return { ok: true, advanced: false };
+      const advanced = await runAutoDjAdvance(ctx, session);
+      if (advanced) ctx.invalidateQueries();
+      return { ok: true, advanced };
+    },
+  }),
+
+  submitTrackToLive: defineAction({
+    description: "Submits a track to a live host's on-platform queue — the Live Now board marks stations that are accepting submissions. Per the platform fairness rule, a submitted song must be played by the host.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      trackId: z.number().int().positive(),
+      submitterName: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      if (!session) throw new Error("That station isn't live on the platform right now — submissions open while the host is on air here.");
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
+      const [row] = await db
+        .insert(schema.liveQueueItems)
+        .values({ sessionId: session.id, trackId: args.trackId, sortOrder: existing.length, played: 0, submittedBy: args.submitterName, isSubmission: 1 })
+        .returning();
+      if (!row) throw new Error("submitTrackToLive: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  requestSong: defineAction({
+    description: "Sends a listener song request to a live station — the listener asks the host to play a song, either a track on the platform or a song they name by title and artist. Requests land on the host's request board; unlike artist submissions they do not auto-enter the live queue — the host picks them up and plays them.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      trackId: z.number().int().positive().nullable().default(null),
+      requestedTitle: z.string().trim().max(120).default(""),
+      requestedArtist: z.string().trim().max(120).default(""),
+      requesterName: z.string().trim().min(1).max(60),
+      message: z.string().trim().max(300).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That station doesn't exist anymore.");
+      if (host.isLive !== 1) throw new Error("That station isn't live right now — requests open while the host is on air.");
+      let trackId: number | null = null;
+      let title = args.requestedTitle;
+      let artistName = args.requestedArtist;
+      if (args.trackId != null) {
+        const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+        const track = trackRows[0];
+        if (!track) throw new Error("That track doesn't exist anymore.");
+        trackId = track.id;
+        // Snapshot the title/artist so the request still reads right if the track is later removed.
+        title = track.title;
+        const ownerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, track.artistId)).limit(1);
+        artistName = ownerRows[0]?.name ?? "";
+      }
+      if (!title) throw new Error("Name the song you want to hear — pick a track on the platform or type the song title.");
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      const [row] = await db
+        .insert(schema.songRequests)
+        .values({
+          hostArtistId: args.hostArtistId,
+          sessionId: session ? session.id : null,
+          trackId,
+          requestedTitle: title,
+          requestedArtist: artistName,
+          requesterName: args.requesterName,
+          message: args.message,
+          status: "pending",
+        })
+        .returning();
+      if (!row) throw new Error("requestSong: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  resolveSongRequest: defineAction({
+    description: "Resolves a listener song request on a host's request board: 'played' marks it played, 'dismissed' passes on it, 'pending' puts it back on the board.",
+    request: z.object({
+      id: z.number().int().positive(),
+      decision: z.enum(["played", "dismissed", "pending"]),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.songRequests).where(eq(schema.songRequests.id, args.id)).limit(1);
+      if (rows.length === 0) throw new Error("That request doesn't exist anymore.");
+      await db.update(schema.songRequests).set({ status: args.decision }).where(eq(schema.songRequests.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  playSongRequest: defineAction({
+    description: "Plays a listener song request on a host's on-platform live station: if the request names a platform track it is added to the live queue and started right now, and the request is marked played. For a named song with no platform track, the request is simply marked played.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean(), queued: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; queued: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.songRequests).where(eq(schema.songRequests.id, args.id)).limit(1);
+      const req = rows[0];
+      if (!req) throw new Error("That request doesn't exist anymore.");
+      let queued = false;
+      if (req.trackId != null) {
+        const session = await loadLiveSessionForHost(ctx, req.hostArtistId);
+        if (session) {
+          const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
+          const [item] = await db
+            .insert(schema.liveQueueItems)
+            .values({ sessionId: session.id, trackId: req.trackId, sortOrder: existing.length, played: 0, submittedBy: req.requesterName, isSubmission: 0 })
+            .returning();
+          if (item) {
+            await db
+              .update(schema.liveSessions)
+              .set({ currentQueueItemId: item.id, currentStartedAt: new Date() })
+              .where(eq(schema.liveSessions.id, session.id));
+            queued = true;
+          }
+        }
+      }
+      await db.update(schema.songRequests).set({ status: "played" }).where(eq(schema.songRequests.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true, queued };
+    },
+  }),
+
+  postLiveChatMessage: defineAction({
+    description: "Posts one message to a live station's chat — the chat running alongside an on-platform live session, visible to everyone tuned in.",
+    request: z.object({
+      sessionId: z.number().int().positive(),
+      authorName: z.string().trim().min(1).max(60),
+      body: z.string().trim().min(1).max(500),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, args.sessionId)).limit(1);
+      const session = rows[0];
+      if (!session || session.status !== "live") throw new Error("That live session is over — the chat's closed.");
+      const [row] = await db
+        .insert(schema.liveChatMessages)
+        .values({ sessionId: args.sessionId, authorName: args.authorName, body: args.body })
+        .returning();
+      if (!row) throw new Error("postLiveChatMessage: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  tuneInLive: defineAction({
+    description: "Counts one listener tuning in to a host's on-platform live session.",
+    request: z.object({ sessionId: z.number().int().positive() }),
+    response: z.object({ tunedInCount: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, args.sessionId)).limit(1);
+      const session = rows[0];
+      if (!session) throw new Error("That live session is over.");
+      const tunedInCount = session.tunedInCount + 1;
+      await db.update(schema.liveSessions).set({ tunedInCount }).where(eq(schema.liveSessions.id, args.sessionId));
+      ctx.invalidateQueries();
+      return { tunedInCount };
+    },
+  }),
+
+  heartbeatLiveListener: defineAction({
+    description: "Marks one listener as present in a live session right now — the room heartbeats this while tuned in, and it returns how many people are listening to that station at this moment.",
+    request: z.object({
+      sessionId: z.number().int().positive(),
+      listenerKey: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({ listeningNow: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, args.sessionId)).limit(1);
+      const session = rows[0];
+      if (!session || session.status !== "live") throw new Error("That live session is over.");
+      const now = new Date();
+      // Drop long-stale presence rows so the table stays the size of the room.
+      await db.delete(schema.liveListeners).where(lt(schema.liveListeners.lastSeenAt, new Date(now.getTime() - LIVE_LISTENER_WINDOW_MS * 4)));
+      const existing = await db
+        .select()
+        .from(schema.liveListeners)
+        .where(and(eq(schema.liveListeners.sessionId, args.sessionId), eq(schema.liveListeners.listenerKey, args.listenerKey)))
+        .limit(1);
+      if (existing[0]) {
+        await db.update(schema.liveListeners).set({ lastSeenAt: now }).where(eq(schema.liveListeners.id, existing[0].id));
+      } else {
+        await db.insert(schema.liveListeners).values({ sessionId: args.sessionId, listenerKey: args.listenerKey, lastSeenAt: now });
+      }
+      const present = await db
+        .select()
+        .from(schema.liveListeners)
+        .where(and(eq(schema.liveListeners.sessionId, args.sessionId), gte(schema.liveListeners.lastSeenAt, new Date(now.getTime() - LIVE_LISTENER_WINDOW_MS))));
+      return { listeningNow: present.length };
+    },
+  }),
+
+  leaveLiveListener: defineAction({
+    description: "Removes one listener's presence from a live session the moment they leave the room, so the listening-now count drops right away.",
+    request: z.object({
+      sessionId: z.number().int().positive(),
+      listenerKey: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.liveListeners)
+        .where(and(eq(schema.liveListeners.sessionId, args.sessionId), eq(schema.liveListeners.listenerKey, args.listenerKey)));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  createPlaylist: defineAction({
+    description: "Creates a personal playlist for a listener — their own collection of tracks they can build, play in order, and come back to.",
+    request: z.object({
+      ownerName: z.string().trim().min(1).max(60),
+      title: z.string().trim().min(1).max(80),
+      description: z.string().trim().max(300).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const [row] = await db
+        .insert(schema.playlists)
+        .values({ ownerName: args.ownerName, title: args.title, description: args.description })
+        .returning();
+      if (!row) throw new Error("createPlaylist: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updatePlaylist: defineAction({
+    description: "Renames a playlist or edits its description.",
+    request: z.object({
+      id: z.number().int().positive(),
+      title: z.string().trim().min(1).max(80),
+      description: z.string().trim().max(300).default(""),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.playlists).set({ title: args.title, description: args.description }).where(eq(schema.playlists.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  deletePlaylist: defineAction({
+    description: "Deletes a listener's playlist and removes all its track entries. The tracks themselves stay on the platform.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.playlistId, args.id));
+      await db.delete(schema.playlists).where(eq(schema.playlists.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  addTrackToPlaylist: defineAction({
+    description: "Adds a track to a listener's playlist. Adding the same track twice does not duplicate it.",
+    request: z.object({
+      playlistId: z.number().int().positive(),
+      trackId: z.number().int().positive(),
+    }),
+    response: z.object({ id: z.number(), alreadyIn: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const plRows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, args.playlistId)).limit(1);
+      if (plRows.length === 0) throw new Error("That playlist doesn't exist anymore.");
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const existing = await db.select().from(schema.playlistTracks).where(eq(schema.playlistTracks.playlistId, args.playlistId));
+      const dupe = existing.find((r) => r.trackId === args.trackId);
+      if (dupe) return { id: dupe.id, alreadyIn: true };
+      const [row] = await db
+        .insert(schema.playlistTracks)
+        .values({ playlistId: args.playlistId, trackId: args.trackId, sortOrder: existing.length })
+        .returning();
+      if (!row) throw new Error("addTrackToPlaylist: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id, alreadyIn: false };
+    },
+  }),
+
+  removeTrackFromPlaylist: defineAction({
+    description: "Removes one track entry from a playlist by its playlist-track id.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  saveToLibrary: defineAction({
+    description: "Saves a track to a listener's personal library — their saved songs collection. Saving the same track twice with the same name does not duplicate it.",
+    request: z.object({
+      listenerName: z.string().trim().min(1).max(60),
+      trackId: z.number().int().positive(),
+    }),
+    response: z.object({ id: z.number(), alreadySaved: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const existing = await db.select().from(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.trackId));
+      const dupe = existing.find((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      if (dupe) return { id: dupe.id, alreadySaved: true };
+      const [row] = await db
+        .insert(schema.librarySaves)
+        .values({ listenerName: args.listenerName, trackId: args.trackId })
+        .returning();
+      if (!row) throw new Error("saveToLibrary: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id, alreadySaved: false };
+    },
+  }),
+
+  removeFromLibrary: defineAction({
+    description: "Removes a track from a listener's saved library.",
+    request: z.object({
+      listenerName: z.string().trim().min(1).max(60),
+      trackId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.trackId));
+      const match = rows.find((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      if (match) await db.delete(schema.librarySaves).where(eq(schema.librarySaves.id, match.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  addToQueue: defineAction({
+    description: "Adds a track to a listener's personal Up Next queue — what plays next for them. The queue is per listener name and plays in order.",
+    request: z.object({
+      listenerName: z.string().trim().min(1).max(60),
+      trackId: z.number().int().positive(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const existing = await db.select().from(schema.listenerQueue).where(eq(schema.listenerQueue.listenerName, args.listenerName));
+      // Use max sortOrder + 1 so order stays stable even after removals
+      const maxOrder = existing.reduce((m, r) => Math.max(m, r.sortOrder), -1);
+      const [row] = await db
+        .insert(schema.listenerQueue)
+        .values({ listenerName: args.listenerName, trackId: args.trackId, sortOrder: maxOrder + 1 })
+        .returning();
+      if (!row) throw new Error("addToQueue: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  removeFromQueue: defineAction({
+    description: "Removes one item from a listener's Up Next queue by its queue id.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  clearQueue: defineAction({
+    description: "Clears a listener's whole Up Next queue.",
+    request: z.object({ listenerName: z.string().trim().min(1).max(60) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.listenerQueue);
+      const mine = rows.filter((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      for (const r of mine) {
+        await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, r.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  moveQueueItem: defineAction({
+    description: "Moves a queue item up or down one spot in a listener's Up Next queue.",
+    request: z.object({
+      id: z.number().int().positive(),
+      direction: z.enum(["up", "down"]),
+      listenerName: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const all = await db.select().from(schema.listenerQueue).orderBy(asc(schema.listenerQueue.sortOrder), asc(schema.listenerQueue.id));
+      const mine = all.filter((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      const idx = mine.findIndex((r) => r.id === args.id);
+      if (idx < 0) return { ok: true };
+      const swapIdx = args.direction === "up" ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= mine.length) return { ok: true };
+      const a = mine[idx]!;
+      const b = mine[swapIdx]!;
+      await db.update(schema.listenerQueue).set({ sortOrder: b.sortOrder }).where(eq(schema.listenerQueue.id, a.id));
+      await db.update(schema.listenerQueue).set({ sortOrder: a.sortOrder }).where(eq(schema.listenerQueue.id, b.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  queuePlaylist: defineAction({
+    description: "Loads a whole playlist into a listener's Up Next queue — replaces the current queue with the playlist's tracks in order, so Play All works in one tap.",
+    request: z.object({
+      listenerName: z.string().trim().min(1).max(60),
+      playlistId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean(), count: z.number() }),
+    async handler(ctx, args): Promise<{ ok: boolean; count: number }> {
+      const db = ctx.db<typeof schema>();
+      const plRows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, args.playlistId)).limit(1);
+      if (plRows.length === 0) throw new Error("That playlist doesn't exist anymore.");
+      const items = await db
+        .select()
+        .from(schema.playlistTracks)
+        .where(eq(schema.playlistTracks.playlistId, args.playlistId))
+        .orderBy(asc(schema.playlistTracks.sortOrder), asc(schema.playlistTracks.id));
+      if (items.length === 0) throw new Error("That playlist is empty — add some tracks first.");
+      // Clear existing queue for this listener
+      const existingQueue = await db.select().from(schema.listenerQueue);
+      const mine = existingQueue.filter((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      for (const r of mine) {
+        await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, r.id));
+      }
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]!;
+        await db.insert(schema.listenerQueue).values({ listenerName: args.listenerName, trackId: item.trackId, sortOrder: i });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, count: items.length };
+    },
+  }),
+
+  voteBattle: defineAction({
+    description: "Casts a listener's vote in a Battle of the Songs matchup — one vote per listener name per matchup. First side to 1,000 votes wins: the result is recorded, the winner stays champion, and the next song in that category steps up as challenger.",
+    request: z.object({
+      battleId: z.number().int().positive(),
+      trackId: z.number().int().positive(),
+      voterName: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      alreadyVoted: z.boolean(),
+      decided: z.boolean(),
+      championVotes: z.number(),
+      challengerVotes: z.number(),
+      winnerTrackId: z.number().nullable(),
+      winnerTitle: z.string(),
+    }),
+    async handler(ctx, args): Promise<{ ok: boolean; alreadyVoted: boolean; decided: boolean; championVotes: number; challengerVotes: number; winnerTrackId: number | null; winnerTitle: string }> {
+      const db = ctx.db<typeof schema>();
+      // Sync first so a vote never lands on a stale matchup (e.g. a song was
+      // uploaded or removed since the page loaded).
+      const allTracks = await db.select().from(schema.tracks);
+      const allResultRows = await db.select().from(schema.battleResults);
+      await syncBattles(db, allTracks, allResultRows);
+      const battleRows = await db.select().from(schema.battles).where(eq(schema.battles.id, args.battleId)).limit(1);
+      const battle = battleRows[0];
+      if (!battle) throw new Error("That battle doesn't exist anymore.");
+      if (battle.status !== "active" || battle.championTrackId == null || battle.challengerTrackId == null) {
+        throw new Error("This category is waiting on another song before the next battle starts.");
+      }
+      const isChampion = args.trackId === battle.championTrackId;
+      const isChallenger = args.trackId === battle.challengerTrackId;
+      if (!isChampion && !isChallenger) throw new Error("That song isn't in this battle.");
+      const trackRows = await db.select().from(schema.tracks);
+      const championTrack = trackRows.find((t) => t.id === battle.championTrackId);
+      const challengerTrack = trackRows.find((t) => t.id === battle.challengerTrackId);
+      if (!championTrack || !challengerTrack) throw new Error("One of these songs was removed — reload to see the new matchup.");
+
+      // One vote per listener per matchup.
+      const roundVotes = await db.select().from(schema.battleVotes).where(eq(schema.battleVotes.battleId, battle.id));
+      const dupe = roundVotes.find(
+        (v) => v.round === battle.round && v.voterName.trim().toLowerCase() === args.voterName.trim().toLowerCase(),
+      );
+      if (dupe) {
+        return {
+          ok: true,
+          alreadyVoted: true,
+          decided: false,
+          championVotes: battle.championVotes,
+          challengerVotes: battle.challengerVotes,
+          winnerTrackId: null,
+          winnerTitle: "",
+        };
+      }
+
+      await db.insert(schema.battleVotes).values({
+        battleId: battle.id,
+        round: battle.round,
+        trackId: args.trackId,
+        voterName: args.voterName,
+      });
+      const championVotes = battle.championVotes + (isChampion ? 1 : 0);
+      const challengerVotes = battle.challengerVotes + (isChallenger ? 1 : 0);
+      const myVotes = isChampion ? championVotes : challengerVotes;
+
+      if (myVotes < BATTLE_VOTE_GOAL) {
+        await db
+          .update(schema.battles)
+          .set(isChampion ? { championVotes } : { challengerVotes })
+          .where(eq(schema.battles.id, battle.id));
+        ctx.invalidateQueries();
+        return { ok: true, alreadyVoted: false, decided: false, championVotes, challengerVotes, winnerTrackId: null, winnerTitle: "" };
+      }
+
+      // Decided — first to the goal wins. Record it, crown the winner, and
+      // bring in the next song in the category as the new challenger.
+      const winnerTrack = isChampion ? championTrack : challengerTrack;
+      const loserTrack = isChampion ? challengerTrack : championTrack;
+      const artistRows = await db.select().from(schema.artists);
+      const artistNameOf = (artistId: number) => artistRows.find((a) => a.id === artistId)?.name ?? "Unknown artist";
+      await db.insert(schema.battleResults).values({
+        genre: battle.genre,
+        winnerTrackId: winnerTrack.id,
+        loserTrackId: loserTrack.id,
+        winnerTitle: winnerTrack.title,
+        winnerArtistName: artistNameOf(winnerTrack.artistId),
+        loserTitle: loserTrack.title,
+        loserArtistName: artistNameOf(loserTrack.artistId),
+        winnerVotes: myVotes,
+        loserVotes: isChampion ? challengerVotes : championVotes,
+      });
+      const allResults = await db.select().from(schema.battleResults);
+      const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre);
+      const nextChallenger = pickBattleChallenger(genreTracks, winnerTrack.id, allResults.filter((r) => r.genre === battle.genre));
+      await db
+        .update(schema.battles)
+        .set({
+          championTrackId: winnerTrack.id,
+          challengerTrackId: nextChallenger ? nextChallenger.id : null,
+          championVotes: 0,
+          challengerVotes: 0,
+          round: battle.round + 1,
+          status: nextChallenger ? "active" : "waiting",
+        })
+        .where(eq(schema.battles.id, battle.id));
+      ctx.invalidateQueries();
+      return {
+        ok: true,
+        alreadyVoted: false,
+        decided: true,
+        championVotes,
+        challengerVotes,
+        winnerTrackId: winnerTrack.id,
+        winnerTitle: winnerTrack.title,
+      };
+    },
+  }),
+} satisfies ActionsModule;

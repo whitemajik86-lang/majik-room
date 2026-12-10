@@ -1,0 +1,334 @@
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const artists = sqliteTable("artists", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  bio: text("bio").notNull().default(""),
+  location: text("location").notNull().default(""),
+  tagline: text("tagline").notNull().default(""),
+  genre: text("genre").notNull().default(""),
+  website: text("website").notNull().default(""),
+  avatarBlobKey: text("avatar_blob_key"),
+  bannerBlobKey: text("banner_blob_key"),
+  isFounder: integer("is_founder").notNull().default(0),
+  isHost: integer("is_host").notNull().default(0),
+  stationName: text("station_name").notNull().default(""),
+  twitchUrl: text("twitch_url").notNull().default(""),
+  tiktokUrl: text("tiktok_url").notNull().default(""),
+  youtubeUrl: text("youtube_url").notNull().default(""),
+  isLive: integer("is_live").notNull().default(0),
+  liveTitle: text("live_title").notNull().default(""),
+  liveStartedAt: integer("live_started_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const artistPhotos = sqliteTable("artist_photos", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  blobKey: text("blob_key").notNull(),
+  caption: text("caption").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const tracks = sqliteTable("tracks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  title: text("title").notNull(),
+  genre: text("genre").notNull().default("Hip-Hop / Rap"),
+  description: text("description").notNull().default(""),
+  audioBlobKey: text("audio_blob_key").notNull(),
+  audioMime: text("audio_mime").notNull().default("audio/mpeg"),
+  coverBlobKey: text("cover_blob_key"),
+  explicit: integer("explicit").notNull().default(0),
+  plays: integer("plays").notNull().default(0),
+  likes: integer("likes").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const hostSubscriptions = sqliteTable("host_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  subscriberName: text("subscriber_name").notNull().default(""),
+  email: text("email").notNull().default(""),
+  stationName: text("station_name").notNull().default(""),
+  planName: text("plan_name").notNull().default("Host"),
+  priceCents: integer("price_cents").notNull().default(299),
+  status: text("status", { enum: ["pending_stripe", "active", "cancelled"] })
+    .notNull()
+    .default("pending_stripe"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const tips = sqliteTable("tips", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  trackId: integer("track_id"),
+  tipperName: text("tipper_name").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  platformFeeCents: integer("platform_fee_cents").notNull().default(0),
+  artistShareCents: integer("artist_share_cents").notNull().default(0),
+  message: text("message").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const boosts = sqliteTable("boosts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  trackId: integer("track_id").notNull(),
+  hostArtistId: integer("host_artist_id").notNull(),
+  boosterName: text("booster_name").notNull().default(""),
+  amountCents: integer("amount_cents").notNull(),
+  platformFeeCents: integer("platform_fee_cents").notNull().default(0),
+  hostShareCents: integer("host_share_cents").notNull().default(0),
+  tierName: text("tier_name").notNull().default(""),
+  message: text("message").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const hostBoostTiers = sqliteTable("host_boost_tiers", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  hostArtistId: integer("host_artist_id").notNull(),
+  name: text("name").notNull().default(""),
+  amountCents: integer("amount_cents").notNull(),
+  blurb: text("blurb").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const comments = sqliteTable("comments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  trackId: integer("track_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const trackReactions = sqliteTable("track_reactions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  trackId: integer("track_id").notNull(),
+  reactionType: text("reaction_type", { enum: ["fire", "love", "hype", "respect"] })
+    .notNull()
+    .default("fire"),
+  reactorName: text("reactor_name").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const follows = sqliteTable("follows", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  followerName: text("follower_name").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const shopProducts = sqliteTable("shop_products", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  trackId: integer("track_id"),
+  kind: text("kind", { enum: ["track", "merch"] }).notNull().default("merch"),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  priceCents: integer("price_cents").notNull(),
+  imageBlobKey: text("image_blob_key"),
+  active: integer("active").notNull().default(1),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const shopOrders = sqliteTable("shop_orders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  buyerName: text("buyer_name").notNull().default(""),
+  quantity: integer("quantity").notNull().default(1),
+  amountCents: integer("amount_cents").notNull(),
+  platformFeeCents: integer("platform_fee_cents").notNull().default(0),
+  artistShareCents: integer("artist_share_cents").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const liveSessions = sqliteTable("live_sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  hostArtistId: integer("host_artist_id").notNull(),
+  title: text("title").notNull().default(""),
+  status: text("status", { enum: ["live", "ended"] }).notNull().default("live"),
+  currentQueueItemId: integer("current_queue_item_id"),
+  currentStartedAt: integer("current_started_at", { mode: "timestamp_ms" }),
+  autoDj: integer("auto_dj").notNull().default(0),
+  tunedInCount: integer("tuned_in_count").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+});
+
+export const liveQueueItems = sqliteTable("live_queue_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: integer("session_id").notNull(),
+  trackId: integer("track_id").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  played: integer("played").notNull().default(0),
+  submittedBy: text("submitted_by").notNull().default(""),
+  isSubmission: integer("is_submission").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const liveChatMessages = sqliteTable("live_chat_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: integer("session_id").notNull(),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const playlists = sqliteTable("playlists", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ownerName: text("owner_name").notNull().default(""),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const playlistTracks = sqliteTable("playlist_tracks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  playlistId: integer("playlist_id").notNull(),
+  trackId: integer("track_id").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const librarySaves = sqliteTable("library_saves", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  listenerName: text("listener_name").notNull().default(""),
+  trackId: integer("track_id").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const listenerQueue = sqliteTable("listener_queue", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  listenerName: text("listener_name").notNull().default(""),
+  trackId: integer("track_id").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const songRequests = sqliteTable("song_requests", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  hostArtistId: integer("host_artist_id").notNull(),
+  sessionId: integer("session_id"),
+  trackId: integer("track_id"),
+  requestedTitle: text("requested_title").notNull().default(""),
+  requestedArtist: text("requested_artist").notNull().default(""),
+  requesterName: text("requester_name").notNull().default(""),
+  message: text("message").notNull().default(""),
+  status: text("status", { enum: ["pending", "played", "dismissed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const battles = sqliteTable("battles", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  genre: text("genre").notNull(),
+  championTrackId: integer("champion_track_id"),
+  challengerTrackId: integer("challenger_track_id"),
+  championVotes: integer("champion_votes").notNull().default(0),
+  challengerVotes: integer("challenger_votes").notNull().default(0),
+  round: integer("round").notNull().default(1),
+  status: text("status", { enum: ["active", "waiting"] })
+    .notNull()
+    .default("waiting"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const battleVotes = sqliteTable("battle_votes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  battleId: integer("battle_id").notNull(),
+  round: integer("round").notNull().default(1),
+  trackId: integer("track_id").notNull(),
+  voterName: text("voter_name").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const battleResults = sqliteTable("battle_results", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  genre: text("genre").notNull(),
+  winnerTrackId: integer("winner_track_id"),
+  loserTrackId: integer("loser_track_id"),
+  winnerTitle: text("winner_title").notNull().default(""),
+  winnerArtistName: text("winner_artist_name").notNull().default(""),
+  loserTitle: text("loser_title").notNull().default(""),
+  loserArtistName: text("loser_artist_name").notNull().default(""),
+  winnerVotes: integer("winner_votes").notNull().default(0),
+  loserVotes: integer("loser_votes").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Live presence: one row per listener currently tuned in to a live session.
+// The client heartbeats while it's in the room; rows older than the presence
+// window stop counting, and leaving the room deletes the row.
+export const liveListeners = sqliteTable("live_listeners", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: integer("session_id").notNull(),
+  listenerKey: text("listener_key").notNull(),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const reports = sqliteTable("reports", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  trackId: integer("track_id").notNull(),
+  reporterName: text("reporter_name").notNull().default(""),
+  reason: text("reason", { enum: ["copyright", "spam", "other"] })
+    .notNull()
+    .default("copyright"),
+  details: text("details").notNull().default(""),
+  status: text("status", { enum: ["pending", "removed", "dismissed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

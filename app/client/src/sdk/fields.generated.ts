@@ -1,0 +1,1055 @@
+// GENERATED — do not edit by hand.
+// Produced by `bun run gen:fields` (scripts/gen-fields.ts) from the live
+// request schemas in server/src/actions.ts. Regenerate after changing any
+// action's request schema, then rebuild the client.
+
+import type { Actions } from "../../../server/src/actions";
+import type { ActionFields } from "./field-props";
+
+/** Input attributes for each action's request fields, keyed by action name and then field name. */
+export const FIELDS: ActionFields<typeof Actions> = {
+  "getPlatform": {},
+  "seedFounder": {},
+  "createArtist": {
+    "name": {
+      "name": "name",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "bio": {
+      "name": "bio",
+      "maxLength": 600
+    },
+    "location": {
+      "name": "location",
+      "maxLength": 80
+    },
+    "tagline": {
+      "name": "tagline",
+      "maxLength": 120
+    },
+    "genre": {
+      "name": "genre",
+      "maxLength": 40
+    },
+    "website": {
+      "name": "website",
+      "maxLength": 200
+    },
+    "avatar": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    "banner": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    }
+  },
+  "updateArtist": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "name": {
+      "name": "name",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "bio": {
+      "name": "bio",
+      "maxLength": 600
+    },
+    "location": {
+      "name": "location",
+      "maxLength": 80
+    },
+    "tagline": {
+      "name": "tagline",
+      "maxLength": 120
+    },
+    "genre": {
+      "name": "genre",
+      "maxLength": 40
+    },
+    "website": {
+      "name": "website",
+      "maxLength": 200
+    },
+    "avatar": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    "banner": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    }
+  },
+  "addArtistPhoto": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "caption": {
+      "name": "caption",
+      "maxLength": 120
+    },
+    "photo": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 100
+      }
+    }
+  },
+  "deleteArtistPhoto": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "uploadTrack": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 120
+    },
+    "genre": {
+      "name": "genre",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 600
+    },
+    "explicit": {
+      "name": "explicit"
+    },
+    "audio": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 100
+      }
+    },
+    "cover": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    }
+  },
+  "updateTrack": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 120
+    },
+    "genre": {
+      "name": "genre",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 600
+    },
+    "explicit": {
+      "name": "explicit"
+    }
+  },
+  "deleteTrack": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "recordPlay": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "likeTrack": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "becomeHost": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "subscriberName": {
+      "name": "subscriberName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "email": {
+      "name": "email",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 120
+    },
+    "stationName": {
+      "name": "stationName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "cancelHost": {
+    "subscriptionId": {
+      "name": "subscriptionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "sendTip": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "tipperName": {
+      "name": "tipperName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "amountCents": {
+      "name": "amountCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 50,
+      "max": 100000
+    },
+    "message": {
+      "name": "message",
+      "maxLength": 300
+    }
+  },
+  "sendBoost": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "boosterName": {
+      "name": "boosterName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "amountCents": {
+      "name": "amountCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 100,
+      "max": 20000
+    },
+    "message": {
+      "name": "message",
+      "maxLength": 300
+    }
+  },
+  "setHostBoostPricing": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "tiers": {
+      "name": {
+        "name": "name",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "amountCents": {
+        "name": "amountCents",
+        "type": "number",
+        "step": 1,
+        "min": 100,
+        "max": 20000
+      },
+      "blurb": {
+        "name": "blurb",
+        "maxLength": 160
+      }
+    }
+  },
+  "resetHostBoostPricing": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "reportTrack": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "reporterName": {
+      "name": "reporterName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "reason": {
+      "name": "reason"
+    },
+    "details": {
+      "name": "details",
+      "maxLength": 400
+    }
+  },
+  "resolveReport": {
+    "reportId": {
+      "name": "reportId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "decision": {
+      "name": "decision"
+    }
+  },
+  "addComment": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "authorName": {
+      "name": "authorName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
+    }
+  },
+  "deleteComment": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "reactToTrack": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "reactionType": {
+      "name": "reactionType"
+    },
+    "reactorName": {
+      "name": "reactorName",
+      "maxLength": 60
+    }
+  },
+  "followArtist": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "followerName": {
+      "name": "followerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "createShopProduct": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "kind": {
+      "name": "kind"
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 120
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 600
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 50,
+      "max": 50000
+    },
+    "image": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    }
+  },
+  "deleteShopProduct": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "setShopProductActive": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "active": {
+      "name": "active"
+    }
+  },
+  "buyShopProduct": {
+    "productId": {
+      "name": "productId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "buyerName": {
+      "name": "buyerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "quantity": {
+      "name": "quantity",
+      "type": "number",
+      "step": 1,
+      "min": 1,
+      "max": 20
+    }
+  },
+  "unfollowArtist": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "followerName": {
+      "name": "followerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "setStreamLinks": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "twitchUrl": {
+      "name": "twitchUrl",
+      "maxLength": 300
+    },
+    "tiktokUrl": {
+      "name": "tiktokUrl",
+      "maxLength": 300
+    },
+    "youtubeUrl": {
+      "name": "youtubeUrl",
+      "maxLength": 300
+    }
+  },
+  "goLive": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "maxLength": 120
+    },
+    "mode": {
+      "name": "mode"
+    }
+  },
+  "endLive": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "addToLiveQueue": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "removeLiveQueueItem": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "playLiveQueueItem": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "queueItemId": {
+      "name": "queueItemId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "advanceLiveQueue": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "setAutoDj": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "enabled": {
+      "name": "enabled"
+    }
+  },
+  "advanceAutoDj": {
+    "sessionId": {
+      "name": "sessionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "fromQueueItemId": {
+      "name": "fromQueueItemId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    }
+  },
+  "submitTrackToLive": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "submitterName": {
+      "name": "submitterName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "requestSong": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "requestedTitle": {
+      "name": "requestedTitle",
+      "maxLength": 120
+    },
+    "requestedArtist": {
+      "name": "requestedArtist",
+      "maxLength": 120
+    },
+    "requesterName": {
+      "name": "requesterName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "message": {
+      "name": "message",
+      "maxLength": 300
+    }
+  },
+  "resolveSongRequest": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "decision": {
+      "name": "decision"
+    }
+  },
+  "playSongRequest": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "postLiveChatMessage": {
+    "sessionId": {
+      "name": "sessionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "authorName": {
+      "name": "authorName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
+    }
+  },
+  "tuneInLive": {
+    "sessionId": {
+      "name": "sessionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "heartbeatLiveListener": {
+    "sessionId": {
+      "name": "sessionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "listenerKey": {
+      "name": "listenerKey",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "leaveLiveListener": {
+    "sessionId": {
+      "name": "sessionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "listenerKey": {
+      "name": "listenerKey",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "createPlaylist": {
+    "ownerName": {
+      "name": "ownerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 300
+    }
+  },
+  "updatePlaylist": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 300
+    }
+  },
+  "deletePlaylist": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "addTrackToPlaylist": {
+    "playlistId": {
+      "name": "playlistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "removeTrackFromPlaylist": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "saveToLibrary": {
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "removeFromLibrary": {
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "addToQueue": {
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "removeFromQueue": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "clearQueue": {
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "moveQueueItem": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "direction": {
+      "name": "direction"
+    },
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "queuePlaylist": {
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    },
+    "playlistId": {
+      "name": "playlistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "voteBattle": {
+    "battleId": {
+      "name": "battleId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "voterName": {
+      "name": "voterName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  }
+} as const;

@@ -1,0 +1,44 @@
+[
+  {
+    "key": "avatars/7ab22798-a1e7-48e2-ba03-3b879c6ca3b4",
+    "file": "media/avatars/7ab22798-a1e7-48e2-ba03-3b879c6ca3b4.jpg",
+    "contentType": "image/jpeg",
+    "sizeBytes": 644070,
+    "sha256": "527dbffa80cfc34321f29055fa306094d6df1608dd0d19e85b6cd4aa22b3b8ed"
+  },
+  {
+    "key": "banners/1bffa48f-9e36-4e6c-adc9-a3dd83cab513",
+    "file": "media/banners/1bffa48f-9e36-4e6c-adc9-a3dd83cab513.jpg",
+    "contentType": "image/jpeg",
+    "sizeBytes": 800303,
+    "sha256": "de90f34a1913e08a73de12e730791401dd06674ed075bd706e5ece7e24934a32"
+  },
+  {
+    "key": "tracks/0116946f-2177-4c40-a831-aa97bf002dcb/audio",
+    "file": "media/tracks/0116946f-2177-4c40-a831-aa97bf002dcb/audio.mp3",
+    "contentType": "audio/mpeg",
+    "sizeBytes": 4357273,
+    "sha256": "5953fae12a79cf8671f8969dfd52c7bb7f0dbfcfb6737a91d589f6ff27192c8f"
+  },
+  {
+    "key": "tracks/0116946f-2177-4c40-a831-aa97bf002dcb/cover",
+    "file": "media/tracks/0116946f-2177-4c40-a831-aa97bf002dcb/cover.jpg",
+    "contentType": "image/jpeg",
+    "sizeBytes": 2152438,
+    "sha256": "97c49e97e90f6ffcd033977a7d8c4079f200765d4d24bc98c93ae2b73b65feb7"
+  },
+  {
+    "key": "tracks/ec6800e1-8d95-4360-9768-3ef7bb1c38ea/audio",
+    "file": "media/tracks/ec6800e1-8d95-4360-9768-3ef7bb1c38ea/audio.mp3",
+    "contentType": "audio/mpeg",
+    "sizeBytes": 5645914,
+    "sha256": "32e4d131a72896c7abe24afcdf1d22b11c611b5fda2670e883fcd7af7b13c436"
+  },
+  {
+    "key": "tracks/ec6800e1-8d95-4360-9768-3ef7bb1c38ea/cover",
+    "file": "media/tracks/ec6800e1-8d95-4360-9768-3ef7bb1c38ea/cover.jpg",
+    "contentType": "image/jpeg",
+    "sizeBytes": 307112,
+    "sha256": "70df4a5fd84c708fb2a9a0cccd1c396314245280f46040bdfa99a444d8991ea3"
+  }
+]

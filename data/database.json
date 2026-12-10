@@ -1,0 +1,252 @@
+{
+  "__drizzle_migrations": [
+    {
+      "id": null,
+      "hash": "9d0ce3a4104592ad945fa542a9a987544fd27f214e2214f15af1b9d1c38ea8f4",
+      "created_at": 1796925325034
+    },
+    {
+      "id": null,
+      "hash": "0ac2e922b1f977da4d80132e6d0fbb975c0a990619bbe9913129e44f1dd71ed5",
+      "created_at": 1796925325034
+    },
+    {
+      "id": null,
+      "hash": "894789ffadfeee24bd9f7cab4539ca1564de117017c86feba378fd04490c5b06",
+      "created_at": 1796927426672
+    },
+    {
+      "id": null,
+      "hash": "17936d2bbbe9ec268692a419932ec3dc02db30f2ea32b5dd77f7b404a3472b50",
+      "created_at": 1796928390502
+    },
+    {
+      "id": null,
+      "hash": "bf709daf15ce44b23b56d0faba61439f7c313b6acc322c2c4d5cbfdb7ad92160",
+      "created_at": 1796928725171
+    },
+    {
+      "id": null,
+      "hash": "3e68df8f161aba849cd29067888524c504ae9e175cc7e8fd06de2741af3ebdc4",
+      "created_at": 1796929400759
+    },
+    {
+      "id": null,
+      "hash": "a225fe15c690aa0bc748650c5f5da7137b115489a948eb8ba4bf50338bc2e562",
+      "created_at": 1796929791283
+    },
+    {
+      "id": null,
+      "hash": "734acd7062f74d55b635b56a751cdaa3458b0ab3815b31d799ad96e48e50b5f5",
+      "created_at": 1796930371846
+    },
+    {
+      "id": null,
+      "hash": "38de675ab06d4589a63ea2641a2f0ab9dbc540080c7abde409ba888aeea10f71",
+      "created_at": 1796930942546
+    },
+    {
+      "id": null,
+      "hash": "d91f993795f4dcf2f1051846f3bbd6e2698dda128d0f21c753ac19eb6d1431a3",
+      "created_at": 1796931509407
+    },
+    {
+      "id": null,
+      "hash": "5f1ba28dc497b0ec3b637a6fdce58687f06e1bca781c49a72e8aef77185cc619",
+      "created_at": 1796932153156
+    },
+    {
+      "id": null,
+      "hash": "198dd33f10a303a256d4af72e0521d011b5731ea4bc1b964ab2f28bd832b5c87",
+      "created_at": 1796932153156
+    },
+    {
+      "id": null,
+      "hash": "e588c8253c45dfaad9427d11d58bd79c3cb6be669ea5b060030733c126489368",
+      "created_at": 1796932153156
+    },
+    {
+      "id": null,
+      "hash": "ca3ae286ad5d1001462f6e5635dbe1dbdc3fcdf05b27f8b746a076f6fe4199a3",
+      "created_at": 1796933155135
+    },
+    {
+      "id": null,
+      "hash": "7f2bd5cfc82ec7dd72631dfde3c89daa207e5866fe18d5723ea8ddb184d2c9ea",
+      "created_at": 1796933543722
+    },
+    {
+      "id": null,
+      "hash": "8d1bd51ec05f19c6c6edda95721b1df317f62cad172ad5c90b5ecf17313a4ec7",
+      "created_at": 1796934528584
+    },
+    {
+      "id": null,
+      "hash": "ef6e3a5020b072882a266e662b3fe34b3c700a94f136cb27460319285d29c40f",
+      "created_at": 1796936068579
+    },
+    {
+      "id": null,
+      "hash": "c51dbbdf38cd5af59a3b43e015008105923952f93b6a445962132ca44f16784b",
+      "created_at": 1796936590591
+    }
+  ],
+  "artist_photos": [],
+  "artists": [
+    {
+      "id": 1,
+      "name": "White Majik",
+      "bio": "Founder of Majik Made Entertainment. Independent hybrid AI artist — writes his own lyrics, builds his own prompts, owns his own platform.",
+      "location": "",
+      "avatar_blob_key": "avatars/7ab22798-a1e7-48e2-ba03-3b879c6ca3b4",
+      "is_founder": 1,
+      "created_at": 1796925418469,
+      "is_host": 0,
+      "station_name": "",
+      "tagline": "Welcome All Artists",
+      "genre": "Hip-Hop / Rap",
+      "website": "",
+      "banner_blob_key": "banners/1bffa48f-9e36-4e6c-adc9-a3dd83cab513",
+      "twitch_url": "",
+      "tiktok_url": "",
+      "youtube_url": "",
+      "is_live": 0,
+      "live_title": "",
+      "live_started_at": null
+    }
+  ],
+  "battle_results": [],
+  "battle_votes": [],
+  "battles": [
+    {
+      "id": 1,
+      "genre": "Rock",
+      "champion_track_id": 2,
+      "challenger_track_id": null,
+      "champion_votes": 0,
+      "challenger_votes": 0,
+      "round": 1,
+      "status": "waiting",
+      "created_at": 1796935440155
+    },
+    {
+      "id": 2,
+      "genre": "Hip-Hop / Rap",
+      "champion_track_id": 1,
+      "challenger_track_id": null,
+      "champion_votes": 0,
+      "challenger_votes": 0,
+      "round": 1,
+      "status": "waiting",
+      "created_at": 1796935440206
+    }
+  ],
+  "boosts": [],
+  "comments": [],
+  "follows": [],
+  "host_boost_tiers": [
+    {
+      "id": 6,
+      "host_artist_id": 1,
+      "name": "Spark",
+      "amount_cents": 200,
+      "blurb": "Featured on the host's station board",
+      "sort_order": 0,
+      "created_at": 1796930123996
+    },
+    {
+      "id": 7,
+      "host_artist_id": 1,
+      "name": "Rising",
+      "amount_cents": 400,
+      "blurb": "Featured + pinned above regular tracks",
+      "sort_order": 1,
+      "created_at": 1796930124023
+    },
+    {
+      "id": 8,
+      "host_artist_id": 1,
+      "name": "Featured",
+      "amount_cents": 1000,
+      "blurb": "Top of the boosted board on the station",
+      "sort_order": 2,
+      "created_at": 1796930124054
+    },
+    {
+      "id": 9,
+      "host_artist_id": 1,
+      "name": "Spotlight",
+      "amount_cents": 1500,
+      "blurb": "Spotlight slot — first thing listeners see",
+      "sort_order": 3,
+      "created_at": 1796930124091
+    },
+    {
+      "id": 10,
+      "host_artist_id": 1,
+      "name": "Headliner",
+      "amount_cents": 2000,
+      "blurb": "Headliner — the biggest feature the station has",
+      "sort_order": 4,
+      "created_at": 1796930124142
+    }
+  ],
+  "host_subscriptions": [],
+  "library_saves": [],
+  "listener_queue": [],
+  "live_chat_messages": [],
+  "live_listeners": [],
+  "live_queue_items": [],
+  "live_sessions": [
+    {
+      "id": 1,
+      "host_artist_id": 1,
+      "title": "",
+      "status": "ended",
+      "current_queue_item_id": null,
+      "current_started_at": null,
+      "tuned_in_count": 0,
+      "created_at": 1796932438834,
+      "ended_at": 1796932449774,
+      "auto_dj": 0
+    }
+  ],
+  "playlist_tracks": [],
+  "playlists": [],
+  "reports": [],
+  "shop_orders": [],
+  "shop_products": [],
+  "song_requests": [],
+  "tips": [],
+  "track_reactions": [],
+  "tracks": [
+    {
+      "id": 1,
+      "artist_id": 1,
+      "title": "My Turn",
+      "genre": "Hip-Hop / Rap",
+      "description": "",
+      "audio_blob_key": "tracks/0116946f-2177-4c40-a831-aa97bf002dcb/audio",
+      "audio_mime": "audio/mpeg",
+      "cover_blob_key": "tracks/0116946f-2177-4c40-a831-aa97bf002dcb/cover",
+      "explicit": 1,
+      "plays": 1,
+      "likes": 0,
+      "created_at": 1796925546028
+    },
+    {
+      "id": 2,
+      "artist_id": 1,
+      "title": "A Fathers Fight",
+      "genre": "Rock",
+      "description": "For father's that are fighting for their kids",
+      "audio_blob_key": "tracks/ec6800e1-8d95-4360-9768-3ef7bb1c38ea/audio",
+      "audio_mime": "audio/mpeg",
+      "cover_blob_key": "tracks/ec6800e1-8d95-4360-9768-3ef7bb1c38ea/cover",
+      "explicit": 1,
+      "plays": 0,
+      "likes": 0,
+      "created_at": 1796926419943
+    }
+  ]
+}

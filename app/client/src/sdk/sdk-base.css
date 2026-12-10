@@ -1,0 +1,110 @@
+/* Standalone replacement for the Muse SDK's foundational space-container
+ * styles (`@hatch/space-sdk` styles.css), trimmed to what this app uses.
+ * Imported by the client build (see client/build.mjs). The app's own
+ * theme.css defines --bg / --text / --surface and the rest; this file only
+ * supplies the safe-area variables, the full-viewport root, and the
+ * interaction defaults the SDK used to ship with every space.
+ *
+ * Dropped: the host-theme attribute rules (`data-hatch-host-theme`,
+ * `data-hatch-color-scheme`) — there is no Muse host here, the app is
+ * always its own dark funhouse theme; and the OneScreen rules — the app
+ * does not use OneScreen. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Defaults for the tailwindcss-safe-area variables so the app can use
+   * `var(--twsa-safe-area-inset-*)` regardless of whether the Tailwind
+   * plugin is imported. The plugin's own definitions (which carry platform
+   * shims, e.g. for Android) win via later cascade order when the plugin
+   * is loaded. */
+  --twsa-safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --twsa-safe-area-inset-right: env(safe-area-inset-right, 0px);
+  --twsa-safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --twsa-safe-area-inset-left: env(safe-area-inset-left, 0px);
+}
+
+html,
+[data-generated-space-root] {
+  height: 100%;
+  min-height: 100%;
+}
+
+/* The Muse apps inject an unlayered `img, video, canvas { height: auto }`,
+ * which beats every Tailwind height utility because those live in a cascade
+ * layer. `revert-layer` hands the height back to the layers. Kept here so
+ * the app renders the same when embedded in a host page that does the same. */
+html img,
+html video,
+html canvas {
+  height: revert-layer;
+}
+
+/* Interaction defaults. Tailwind v4's preflight leaves buttons on the arrow
+ * cursor, and most generated spaces never set one, so controls read as plain
+ * text on desktop. The rules sit in Tailwind's `base` layer with zero
+ * specificity: any utility or rule the app writes wins. Hover and press tint
+ * a control with its own text colour through `background-image`, so its own
+ * background stays as written; hover applies only where the pointer can
+ * hover, so a tap on a phone leaves no stuck tint. */
+@layer base {
+  :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"],
+    [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, select,
+    input:is([type="checkbox"], [type="radio"], [type="file"], [type="range"],
+      [type="color"], [type="submit"], [type="button"], [type="reset"])) {
+    cursor: pointer;
+  }
+  :where(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
+  @media (hover: hover) {
+    :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):where(:hover:not(:disabled, [aria-disabled="true"])) {
+      background-image: linear-gradient(color-mix(in srgb, currentColor 9%, transparent), color-mix(in srgb, currentColor 9%, transparent));
+    }
+  }
+  :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):where(:active:not(:disabled, [aria-disabled="true"])) {
+    background-image: linear-gradient(color-mix(in srgb, currentColor 16%, transparent), color-mix(in srgb, currentColor 16%, transparent));
+  }
+  :where(:focus-visible) {
+    outline: 2px solid var(--space-accent, var(--accent, Highlight));
+    outline-offset: 2px;
+  }
+  :where(body) {
+    overflow-wrap: break-word;
+  }
+}
+
+[data-generated-space-root] {
+  inset: 0;
+  overflow: auto;
+  position: fixed;
+  scrollbar-width: none;
+}
+
+.hatch-space-root[data-hatch-space-root] {
+  --hatch-space-bottom-padding: calc(
+    var(--bottom-padding, 0px) + env(safe-area-inset-bottom, 0px)
+  );
+  box-sizing: border-box;
+  min-height: calc(
+    100% + var(--header-height, 0px) + var(--hatch-space-bottom-padding)
+  );
+  min-height: calc(
+    100dvh + var(--header-height, 0px) + var(--hatch-space-bottom-padding)
+  );
+  padding-top: var(--header-height, 0px);
+  padding-bottom: var(--hatch-space-bottom-padding);
+  background: var(--bg, #f4f7fb);
+  color: var(--text, #0f172a);
+}
+
+@media (prefers-color-scheme: dark) {
+  .hatch-space-root[data-hatch-space-root] {
+    background: var(--bg, #0c111b);
+    color: var(--text, #e5eef9);
+  }
+}
+
+[data-generated-space-root]::-webkit-scrollbar {
+  display: none;
+}

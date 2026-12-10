@@ -1,0 +1,284 @@
+@import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-display: "Archivo Black", "Arial Black", sans-serif;
+  --font-body: "Archivo", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  /* Majik's Funhouse Studio: deep plum-black room, fire-orange stage light,
+     neon-purple mirrors, marquee gold, hot magenta accents. */
+  --bg: #08050e;
+  --surface: #1c1229;
+  --surface2: #2b1d40;
+  --text: #f6f1ff;
+  --dim: #bdb0d4;
+  --border: #463061;
+  --accent: #ff5a1f;
+  --purple: #b967ff;
+  --gold: #ffb627;
+  --magenta: #ff2e88;
+  --on-accent: #140802;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  font-family: var(--font-body);
+  background:
+    radial-gradient(1100px 520px at 12% -8%, rgba(255, 90, 31, 0.22), transparent 62%),
+    radial-gradient(1000px 560px at 88% -6%, rgba(185, 103, 255, 0.20), transparent 62%),
+    radial-gradient(900px 700px at 50% 112%, rgba(255, 46, 136, 0.13), transparent 65%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
+
+input[type="range"].seek {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface2);
+  outline: none;
+  min-height: 0;
+}
+input[type="range"].seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+input[type="range"].seek::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ */
+/* Majik's Funhouse Studio — the living background                     */
+/* A fixed layer behind everything: diagonal carnival stripes, two     */
+/* swaying spotlight beams, rising fire embers, and a warped checker   */
+/* floor in perspective along the bottom of the room.                  */
+/* ------------------------------------------------------------------ */
+
+.funhouse-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Warped carnival stripes, very faint so copy stays readable. */
+.funhouse-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 90, 31, 0.05) 0 22px,
+    transparent 22px 44px,
+    rgba(185, 103, 255, 0.05) 44px 66px,
+    transparent 66px 88px
+  );
+}
+
+/* Vignette that keeps the edges of the room dark and the middle lit. */
+.funhouse-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 38%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+.spotlight-beam {
+  position: absolute;
+  top: -12%;
+  width: 36vw;
+  max-width: 430px;
+  height: 72vh;
+  background: linear-gradient(to bottom, rgba(255, 222, 160, 0.16), rgba(255, 182, 39, 0.05) 55%, transparent 78%);
+  clip-path: polygon(43% 0, 57% 0, 100% 100%, 0 100%);
+  filter: blur(7px);
+  transform-origin: top center;
+  animation: beam-sway 12s ease-in-out infinite alternate;
+}
+.spotlight-beam.beam-left { left: 4%; }
+.spotlight-beam.beam-right {
+  right: 4%;
+  animation-duration: 15s;
+  animation-delay: -6s;
+  background: linear-gradient(to bottom, rgba(216, 180, 255, 0.15), rgba(185, 103, 255, 0.05) 55%, transparent 78%);
+}
+@keyframes beam-sway {
+  from { transform: rotate(-5deg); }
+  to { transform: rotate(5deg); }
+}
+
+/* Embers drifting up through the beams the whole time the room is open. */
+.ember {
+  position: absolute;
+  bottom: -4vh;
+  border-radius: 999px;
+  background: radial-gradient(circle, #ffe3ae 0%, #ffb627 35%, #ff5a1f 62%, transparent 72%);
+  box-shadow: 0 0 10px 2px rgba(255, 120, 40, 0.55);
+  animation-name: ember-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes ember-rise {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; }
+  8% { opacity: var(--ember-opacity, 0.8); }
+  55% { transform: translate3d(1.6vw, -58vh, 0) scale(0.85); opacity: var(--ember-opacity, 0.8); }
+  100% { transform: translate3d(-1.2vw, -108vh, 0) scale(0.55); opacity: 0; }
+}
+
+/* The warped checker floor the room stands on. */
+.checker-floor {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  bottom: -24px;
+  height: 190px;
+  background: repeating-conic-gradient(#f3e7cf 0% 25%, #0c0716 0% 50%) 50% / 54px 54px;
+  transform: perspective(430px) rotateX(63deg);
+  transform-origin: bottom center;
+  opacity: 0.13;
+  -webkit-mask-image: linear-gradient(to top, black 25%, transparent 92%);
+  mask-image: linear-gradient(to top, black 25%, transparent 92%);
+}
+
+/* Marquee bulb rows — the funhouse entrance arch, chasing lights. */
+.marquee-row {
+  height: 16px;
+  background-image: radial-gradient(circle at 8px 50%, #fff3c4 0 2.5px, #ffb627 4px, rgba(255, 182, 39, 0.35) 6.5px, transparent 8px);
+  background-size: 34px 16px;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 0 7px rgba(255, 182, 39, 0.85));
+  animation: marquee-chase 0.9s steps(2, jump-none) infinite;
+}
+.marquee-row.reverse {
+  animation-delay: -0.45s;
+}
+@keyframes marquee-chase {
+  from { background-position-x: 0; opacity: 1; }
+  to { background-position-x: 17px; opacity: 0.72; }
+}
+
+/* Hero headline treatment: firelight on the first line, full neon
+   funhouse gradient on the second. */
+.neon-title {
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.85),
+    0 0 20px rgba(255, 90, 31, 0.6),
+    0 0 46px rgba(185, 103, 255, 0.4);
+}
+.funhouse-gradient-text {
+  background: linear-gradient(93deg, #ffd23e 2%, #ff6a2a 38%, #ff4d9d 72%, #d3a1ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 12px rgba(255, 90, 31, 0.4));
+}
+.hero-copy-shadow {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.8);
+}
+
+/* Cards get a faint stage-light lift so the feed pops off the room. */
+.pop-lift {
+  box-shadow:
+    0 0 0 1px rgba(255, 182, 39, 0.07),
+    0 10px 28px rgba(0, 0, 0, 0.45),
+    0 0 22px rgba(185, 103, 255, 0.07);
+}
+
+/* Live energy: the playing-now ticker scrolls across the top, and ON AIR
+   badges breathe with a red glow pulse. */
+@keyframes ticker-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.ticker-track {
+  animation: ticker-scroll 36s linear infinite;
+}
+.ticker-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes onair-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 17, 45, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(232, 17, 45, 0); }
+}
+.onair-badge {
+  animation: onair-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bounce 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track,
+  .onair-badge,
+  .eq-bar,
+  .ember,
+  .spotlight-beam,
+  .marquee-row {
+    animation: none;
+  }
+}

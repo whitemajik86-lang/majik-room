@@ -1,0 +1,8 @@
+{
+  "description": "An on-demand music platform for independent artist White Majik and his Majik Made Entertainment label, where artists upload tracks, listeners stream them with a player, artists have profiles, and listeners can leave tips.",
+  "entry": "client/dist/index.html",
+  "name": "The Majik Room",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "music-platform"
+}

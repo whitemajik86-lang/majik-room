@@ -1,0 +1,14 @@
+node_modules
+app/node_modules
+.bun-cache
+app/.bun-cache
+app/client/dist
+app/client/.tsbuildinfo.client
+app/server/.tsbuildinfo.server
+app/server/dist
+data/majik-room.db
+data/majik-room.db-shm
+data/majik-room.db-wal
+data/media
+.env
+*.log
