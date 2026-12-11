@@ -102,6 +102,27 @@ export const hostSubscriptions = sqliteTable("host_subscriptions", {
     .$defaultFn(() => new Date()),
 });
 
+// Founder-only free months of hosting: the founder picks an artist and
+// gives them one free month — HOST badge and their own station, no $2.99
+// charge for that month. 'active' while the month runs, 'revoked' when the
+// founder pulls it early, 'expired' once the month has run out — at which
+// point the normal $2.99/mo Host plan applies (pending Stripe, same as any
+// host signup). Only the founder can grant or revoke; only the founder
+// sees the full list.
+export const hostFreeMonths = sqliteTable("host_free_months", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  grantedByUserId: integer("granted_by_user_id").notNull(),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+  endsAt: integer("ends_at", { mode: "timestamp_ms" }).notNull(),
+  status: text("status", { enum: ["active", "revoked", "expired"] })
+    .notNull()
+    .default("active"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const tips = sqliteTable("tips", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),

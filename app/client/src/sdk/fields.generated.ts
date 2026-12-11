@@ -334,6 +334,30 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "grantFreeHostMonth": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "stationName": {
+      "name": "stationName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "revokeFreeHostMonth": {
+    "grantId": {
+      "name": "grantId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
   "sendTip": {
     "artistId": {
       "name": "artistId",

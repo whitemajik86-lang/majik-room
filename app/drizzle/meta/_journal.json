@@ -176,6 +176,13 @@
       "when": 1796969213176,
       "tag": "0025_battle_vote_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797003979332,
+      "tag": "0026_free_host_months",
+      "breakpoints": true
     }
   ]
 }

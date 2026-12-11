@@ -9,6 +9,7 @@ const fileInput = z.object({
 });
 
 const HOST_PRICE_CENTS = 299;
+const FREE_MONTH_DAYS = 30;
 const TIP_PLATFORM_PERCENT = 10;
 const BOOST_PLATFORM_PERCENT = 10;
 const SHOP_PLATFORM_PERCENT = 10;
@@ -216,6 +217,18 @@ const hostSubscriptionOut = z.object({
   stationName: z.string(),
   planName: z.string(),
   priceCents: z.number(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
+// One free month of hosting, granted by the founder. The founder sees
+// every grant; an artist sees only their own; nobody else sees any.
+const freeHostMonthOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
   status: z.string(),
   createdAt: z.string(),
 });
@@ -615,6 +628,7 @@ const platformResponse = z.object({
   shopProducts: z.array(shopProductOut),
   shopOrders: z.array(shopOrderOut),
   hostSubscriptions: z.array(hostSubscriptionOut),
+  freeHostMonths: z.array(freeHostMonthOut),
   playlists: z.array(playlistOut),
   librarySaves: z.array(librarySaveOut),
   queueItems: z.array(queueItemOut),
@@ -720,13 +734,13 @@ async function requireOwnTrack(ctx: Ctx, trackId: number): Promise<AuthUser> {
 }
 
 // The Review tab is the platform owner's moderation queue — only the
-// founder's account can resolve reports.
+// founder's account can resolve reports or hand out free host months.
 async function requireFounder(ctx: Ctx): Promise<AuthUser> {
   const user = requireAuth(ctx);
-  if (user.artistId == null) throw new Error("Only the platform owner can review reports.");
+  if (user.artistId == null) throw new Error("Only the platform owner can do that.");
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1);
-  if (rows[0]?.isFounder !== 1) throw new Error("Only the platform owner can review reports.");
+  if (rows[0]?.isFounder !== 1) throw new Error("Only the platform owner can do that.");
   return user;
 }
 
@@ -922,8 +936,47 @@ function battleVoterIdentity(ctx: Ctx, voterKey?: string | null): string | null 
   return key ? `anon:${key}` : null;
 }
 
+type FreeHostMonthRow = typeof schema.hostFreeMonths.$inferSelect;
+
+// Settles free host months that have run out. Runs at the top of
+// loadPlatform, the same way syncBattles keeps battles in step: a grant
+// whose month has ended flips to 'expired', and the artist moves onto the
+// normal $2.99/mo Host plan (recorded as pending until Stripe is
+// connected, same as any host signup) — the host badge stays on. Returns
+// the grant rows as they stand after settling, so the response never
+// shows a spent month as live.
+async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> {
+  const grants = await db.select().from(schema.hostFreeMonths).orderBy(desc(schema.hostFreeMonths.id));
+  const now = new Date();
+  for (const g of grants) {
+    if (g.status !== "active" || g.endsAt > now) continue;
+    await db.update(schema.hostFreeMonths).set({ status: "expired" }).where(eq(schema.hostFreeMonths.id, g.id));
+    g.status = "expired";
+    const subs = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, g.artistId));
+    if (subs.some((h) => h.status !== "cancelled")) continue;
+    const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, g.artistId)).limit(1);
+    const artist = artistRows[0];
+    if (!artist) continue;
+    const ownerRows = await db.select().from(schema.users).where(eq(schema.users.artistId, g.artistId)).limit(1);
+    await db.insert(schema.hostSubscriptions).values({
+      artistId: g.artistId,
+      subscriberName: artist.name,
+      email: ownerRows[0]?.email ?? "",
+      stationName: artist.stationName,
+      planName: "Host",
+      priceCents: HOST_PRICE_CENTS,
+      status: "pending_stripe",
+    });
+    await db.update(schema.artists).set({ isHost: 1 }).where(eq(schema.artists.id, g.artistId));
+  }
+  return grants;
+}
+
 async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof platformResponse>> {
   const db = ctx.db<typeof schema>();
+  // Settle spent free months first, so host rows loaded below already
+  // include the $2.99/mo plan a just-expired grant moves onto.
+  const grantRows = await settleExpiredFreeHostMonths(db);
   const artistRows = await db.select().from(schema.artists).orderBy(desc(schema.artists.isFounder), asc(schema.artists.id));
   const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
   const tipRows = await db.select().from(schema.tips).orderBy(desc(schema.tips.id)).limit(50);
@@ -1900,6 +1953,27 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       status: h.status,
       createdAt: h.createdAt.toISOString(),
     })),
+    // Free host months are founder-only to see in full: the founder gets
+    // every grant, an artist gets only their own, and nobody else gets any.
+    freeHostMonths: (() => {
+      const viewerArtistId = ctx.user?.artistId ?? null;
+      const viewerIsFounder =
+        viewerArtistId != null && artistRows.some((a) => a.id === viewerArtistId && a.isFounder === 1);
+      const visibleGrants = viewerIsFounder
+        ? grantRows
+        : viewerArtistId != null
+          ? grantRows.filter((g) => g.artistId === viewerArtistId)
+          : [];
+      return visibleGrants.map((g) => ({
+        id: g.id,
+        artistId: g.artistId,
+        artistName: artistName.get(g.artistId) ?? "Unknown artist",
+        startsAt: g.startsAt.toISOString(),
+        endsAt: g.endsAt.toISOString(),
+        status: g.status,
+        createdAt: g.createdAt.toISOString(),
+      }));
+    })(),
     playlists,
     librarySaves,
     queueItems,
@@ -2497,6 +2571,11 @@ export const Actions = {
       const artist = artistRows[0];
       if (!artist) throw new Error("That artist profile doesn't exist anymore.");
       if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
+      // A free month runs instead of the paid plan — no $2.99 charge while it's live.
+      const freeGrants = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
+      if (freeGrants.some((g) => g.status === "active" && g.endsAt > new Date())) {
+        throw new Error("Your station is free this month — the Host plan starts after your free month ends.");
+      }
       // If there's already a live subscription for this artist, return it instead of duplicating.
       const existing = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, args.artistId));
       const live = existing.find((h) => h.status !== "cancelled");
@@ -2544,6 +2623,73 @@ export const Actions = {
         if (!stillLive && artistRows[0]?.isFounder !== 1) {
           await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, sub.artistId));
         }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  grantFreeHostMonth: defineAction({
+    description: "Founder-only: gives one artist one free month of hosting — HOST badge and their own station, no $2.99 charge for that month. After the month ends the normal $2.99/mo Host plan applies. Only the platform owner can see or use this.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      stationName: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({ id: z.number(), endsAt: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const founder = await requireFounder(ctx);
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isFounder === 1) throw new Error("The founder already hosts free — no grant needed.");
+      const subs = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, args.artistId));
+      if (subs.some((h) => h.status !== "cancelled")) {
+        throw new Error("That artist is already on the Host plan — cancel it first, then grant a free month.");
+      }
+      const grants = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
+      const now = new Date();
+      if (grants.some((g) => g.status === "active" && g.endsAt > now)) {
+        throw new Error("That artist already has a free month running.");
+      }
+      const endsAt = new Date(now.getTime() + FREE_MONTH_DAYS * 24 * 60 * 60 * 1000);
+      const [row] = await db
+        .insert(schema.hostFreeMonths)
+        .values({
+          artistId: args.artistId,
+          grantedByUserId: founder.id,
+          startsAt: now,
+          endsAt,
+          status: "active",
+        })
+        .returning();
+      if (!row) throw new Error("grantFreeHostMonth: insert returned no rows");
+      await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+      ctx.invalidateQueries();
+      return { id: row.id, endsAt: row.endsAt.toISOString() };
+    },
+  }),
+
+  revokeFreeHostMonth: defineAction({
+    description: "Founder-only: pulls a free host month early — the artist loses the free hosting unless they have a Host plan of their own. Only the platform owner can see or use this.",
+    request: z.object({
+      grantId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
+      const rows = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.id, args.grantId)).limit(1);
+      const grant = rows[0];
+      if (!grant) throw new Error("That free month doesn't exist anymore.");
+      if (grant.status !== "active") throw new Error("That free month already ended.");
+      await db.update(schema.hostFreeMonths).set({ status: "revoked" }).where(eq(schema.hostFreeMonths.id, args.grantId));
+      // Only take the badge off if they have no Host plan of their own and aren't the founder.
+      const subs = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, grant.artistId));
+      const stillLive = subs.some((h) => h.status !== "cancelled");
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, grant.artistId)).limit(1);
+      if (!stillLive && artistRows[0]?.isFounder !== 1) {
+        await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, grant.artistId));
       }
       ctx.invalidateQueries();
       return { ok: true };

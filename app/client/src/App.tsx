@@ -22,6 +22,7 @@ Eye,
 EyeOff,
 Flag,
 Flame,
+Gift,
 Globe,
 Headphones,
 Heart,
@@ -82,6 +83,7 @@ type Track = Platform["tracks"][number];
 type Tip = Platform["tips"][number];
 type Report = Platform["reports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
+type FreeHostMonth = Platform["freeHostMonths"][number];
 type TrackComment = Platform["comments"][number];
 type Follow = Platform["follows"][number];
 type ShopProduct = Platform["shopProducts"][number];
@@ -2723,7 +2725,7 @@ function ProfileView({
       {activeTab === "review" && isOwnProfile && artist.isFounder && (
         <div className="mt-8">
           <h3 className="font-display text-lg">REVIEW QUEUE {pendingReports > 0 ? `(${pendingReports} waiting)` : "— clear"}</h3>
-          <ReviewTab reports={data.reports} onPlayTrack={onPlayTrack} />
+          <ReviewTab reports={data.reports} artists={data.artists} freeHostMonths={data.freeHostMonths} onPlayTrack={onPlayTrack} />
         </div>
       )}
     </section>
@@ -2971,7 +2973,7 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
   );
 }
 
-function BecomeHostForm({ artist, hostPlan, subscriptions }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[] }) {
+function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null }) {
   const queryClient = useQueryClient();
   const [subscriberName, setSubscriberName] = useState("");
   const [email, setEmail] = useState("");
@@ -3016,6 +3018,15 @@ function BecomeHostForm({ artist, hostPlan, subscriptions }: { artist: Artist; h
     setDone(false);
     become.mutate();
   };
+
+  if (freeGrant) {
+    return (
+      <div className="mt-8 p-4">
+        <h3 className="font-display text-base">FREE HOST MONTH</h3>
+        <p className="mt-2 text-sm text-[#cfcfd4]">Your station “{artist.stationName || artist.name}” is free this month — a gift from the founder. Free until {new Date(freeGrant.endsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}. After that, the {price}/month Host plan applies — no charge today, billing starts when Stripe is connected.</p>
+      </div>
+    );
+  }
 
   if (liveSub) {
     return (
@@ -3428,8 +3439,9 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
 
 function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artist; onGoLive: () => void }) {
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
+  const freeGrant = data.freeHostMonths.find((g) => g.artistId === artist.id && g.status === "active") ?? null;
   if (!artist.isHost) {
-    return <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} />;
+    return <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} />;
   }
   return (
     <div className="mt-8">
@@ -3462,7 +3474,7 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
           </ul>
         </>
       )}
-      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} />
+      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} />
     </div>
   );
 }
@@ -5926,10 +5938,62 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
   );
 }
 
-function ReviewTab({ reports, onPlayTrack }: { reports: Report[]; onPlayTrack: (trackId: number) => void }) {
+function ReviewTab({ reports, artists, freeHostMonths, onPlayTrack }: { reports: Report[]; artists: Artist[]; freeHostMonths: FreeHostMonth[]; onPlayTrack: (trackId: number) => void }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
+  const [grantError, setGrantError] = useState("");
+  const [grantNotice, setGrantNotice] = useState("");
+  const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
+
+  // Artists who can take a free month: not the founder, not already a host,
+  // and no free month running right now.
+  const grantable = artists.filter(
+    (a) => !a.isFounder && !a.isHost && !freeHostMonths.some((g) => g.artistId === a.id && g.status === "active"),
+  );
+  const [grantArtistId, setGrantArtistId] = useState<number | null>(null);
+  const [grantStationName, setGrantStationName] = useState("");
+  const selectedGrantArtist = grantable.find((a) => a.id === grantArtistId) ?? grantable[0] ?? null;
+
+  const grant = useMutation({
+    mutationFn: (args: { artistId: number; stationName: string }) => api.grantFreeHostMonth(args),
+    onError: (e) => {
+      setGrantError(e instanceof Error ? e.message : "Couldn't grant that free month.");
+      setGrantNotice("");
+    },
+    onSuccess: (res) => {
+      setGrantNotice(`Free month granted — free until ${new Date(res.endsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.`);
+      setGrantError("");
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const revoke = useMutation({
+    mutationFn: (grantId: number) => api.revokeFreeHostMonth({ grantId }),
+    onError: (e) => {
+      setGrantError(e instanceof Error ? e.message : "Couldn't revoke that free month.");
+      setGrantNotice("");
+    },
+    onSettled: () => {
+      setConfirmRevokeId(null);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const pickGrantArtist = (id: number) => {
+    const artist = grantable.find((a) => a.id === id) ?? null;
+    setGrantArtistId(id);
+    setGrantStationName(artist ? artist.stationName || artist.name : "");
+  };
+
+  const submitGrant = (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedGrantArtist) { setGrantError("Pick an artist first."); return; }
+    if (!grantStationName.trim()) { setGrantError("Name their station — that's what listeners will see."); return; }
+    setGrantError("");
+    setGrantNotice("");
+    grant.mutate({ artistId: selectedGrantArtist.id, stationName: grantStationName.trim() });
+  };
 
   const resolve = useMutation({
     mutationFn: (args: { reportId: number; decision: "removed" | "dismissed" }) => api.resolveReport(args),
@@ -6020,6 +6084,75 @@ function ReviewTab({ reports, onPlayTrack }: { reports: Report[]; onPlayTrack: (
           </ul>
         </>
       )}
+
+      {/* Founder-only free host months — only the founder ever sees this tab. */}
+      <section aria-label="Free host months" className="mt-10">
+        <h3 className="font-display text-lg">FREE HOST MONTHS</h3>
+        <p className="mt-2 max-w-2xl text-sm text-[var(--dim)]">
+          Give one artist one free month of hosting — HOST badge and their own station, no $2.99 charge for that month. After the month ends, the $2.99/month Host plan applies. Only you can see or use this.
+        </p>
+        {grantError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{grantError}</p>}
+        {grantNotice && <p className="mt-3 text-sm font-semibold text-[var(--accent)]">{grantNotice}</p>}
+        {grantable.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--dim)]">No artist can take a free month right now — everybody's already hosting or has one running.</p>
+        ) : (
+          <form onSubmit={submitGrant} className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="grant-artist" className="text-sm font-medium">Artist</label>
+              <select
+                id="grant-artist"
+                value={selectedGrantArtist?.id ?? ""}
+                onChange={(e) => pickGrantArtist(Number(e.target.value))}
+                className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              >
+                {grantable.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="grant-station" className="text-sm font-medium">Station name</label>
+              <input id="grant-station" {...FIELDS.grantFreeHostMonth.stationName} value={grantStationName} onChange={(e) => setGrantStationName(e.target.value)} placeholder="e.g. Majik Made Live" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            </div>
+            <button type="submit" disabled={grant.isPending} className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+              <Gift size={16} /> {grant.isPending ? "Granting…" : "Grant one free month"}
+            </button>
+          </form>
+        )}
+        {freeHostMonths.length > 0 && (
+          <>
+            <h4 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Free months given ({freeHostMonths.length})</h4>
+            <ul className="mt-3 space-y-2">
+              {[...freeHostMonths].sort((a, b) => b.id - a.id).map((g) => (
+                <li key={g.id} className="px-4 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="text-sm"><span className="font-semibold">{g.artistName}</span></p>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${g.status === "active" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                      {g.status === "active" ? "FREE MONTH" : g.status === "revoked" ? "REVOKED" : "ENDED"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--dim)]">
+                    {g.status === "active"
+                      ? `Free until ${new Date(g.endsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })} — then the $2.99/month plan applies`
+                      : `Ran ${new Date(g.startsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} – ${new Date(g.endsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}
+                  </p>
+                  {g.status === "active" && (
+                    confirmRevokeId === g.id ? (
+                      <button type="button" disabled={revoke.isPending} onClick={() => revoke.mutate(g.id)} className="mt-3 rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+                        Tap again to revoke this free month
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmRevokeId(g.id)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold">
+                        Revoke free month
+                      </button>
+                    )
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
     </section>
   );
 }
