@@ -409,8 +409,10 @@ const battleSideOut = z.object({
 });
 
 const battleVoteOut = z.object({
-  voterName: z.string(),
   trackId: z.number(),
+  // True when this vote is the requesting voter's own — the client never
+  // sees anyone's voter key, and no name is asked for anymore.
+  mine: z.boolean(),
 });
 
 const battleOut = z.object({
@@ -910,7 +912,17 @@ async function withdrawTrackFromBattle(
     .where(eq(schema.battles.id, battle.id));
 }
 
-async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>> {
+// Battle vote identity — nobody types a name to vote anymore. A logged-in
+// voter is tied to their account; a logged-out voter is tied to the
+// per-browser id their browser sends. Either way it's one vote per listener
+// per matchup, and the key itself never leaves the server.
+function battleVoterIdentity(ctx: Ctx, voterKey?: string | null): string | null {
+  if (ctx.user) return `user:${ctx.user.id}`;
+  const key = (voterKey ?? "").trim();
+  return key ? `anon:${key}` : null;
+}
+
+async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof platformResponse>> {
   const db = ctx.db<typeof schema>();
   const artistRows = await db.select().from(schema.artists).orderBy(desc(schema.artists.isFounder), asc(schema.artists.id));
   const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
@@ -953,6 +965,9 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   const allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
   const battleRows = await syncBattles(db, trackRows, allBattleResults);
   const allBattleVotes = await db.select().from(schema.battleVotes).orderBy(asc(schema.battleVotes.id));
+  // Whose battle votes are these — so the client can mark "your vote" on
+  // the matchup without ever seeing anyone's voter key.
+  const myBattleIdentity = battleVoterIdentity(ctx, voterKey);
 
   const photosByArtist = new Map<number, z.infer<typeof artistPhotoOut>[]>();
   for (const p of photoRows) {
@@ -1130,7 +1145,10 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       challenger: battleSide(b.challengerTrackId, b.challengerVotes),
       championStreak: streak,
       totalVotes: b.championVotes + b.challengerVotes,
-      votes: roundVotes.map((v) => ({ voterName: v.voterName, trackId: v.trackId })),
+      votes: roundVotes.map((v) => ({
+        trackId: v.trackId,
+        mine: myBattleIdentity != null && v.voterKey === myBattleIdentity,
+      })),
       createdAt: b.createdAt.toISOString(),
     };
   });
@@ -2119,10 +2137,15 @@ async function checkSubmissionLimits(
 export const Actions = {
   getPlatform: defineAction({
     description: "Returns the whole platform: artist profiles with badges, crowns and trophies earned from real platform activity (battle champions hold a crown on their profile, hosts earn station trophies, top listeners earn badges — all computed from the platform's own rows, plus a listenerProfiles list carrying every listener's earned badges), tracks with playable audio URLs, recent tips, totals, charts — top tracks by plays/likes/reactions/comments/boosts, top artists and top hosts in different categories, top listeners, and genre charts, all computed from real platform rows — plus the Battle of the Songs: one king-of-the-hill matchup per genre with the current champion, challenger, live vote counts, and recent battle results. Live sessions carry their Auto DJ state — a host can hand the station to Auto DJ, which keeps it playing on its own (boosted tracks first, then submissions, then the queue) until the host takes over.",
-    request: z.object({}),
+    request: z.object({
+      // The voter's per-browser id (logged-out voters only) — lets the
+      // platform mark which battle vote is theirs. Logged-in voters are
+      // identified by their account instead.
+      voterKey: z.string().trim().max(80).optional(),
+    }),
     response: platformResponse,
-    async handler(ctx) {
-      return loadPlatform(ctx);
+    async handler(ctx, args) {
+      return loadPlatform(ctx, args.voterKey);
     },
   }),
 
@@ -3775,11 +3798,13 @@ export const Actions = {
   }),
 
   voteBattle: defineAction({
-    description: "Casts a listener's vote in a Battle of the Songs matchup — one vote per listener name per matchup. First side to 1,000 votes wins: the result is recorded, the winner stays champion, and the next song in that category steps up as challenger.",
+    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. One vote per listener per matchup: the vote is tied to the account when logged in, or to the browser when not. First side to 1,000 votes wins: the result is recorded, the winner stays champion, and the next song in that category steps up as challenger.",
     request: z.object({
       battleId: z.number().int().positive(),
       trackId: z.number().int().positive(),
-      voterName: z.string().trim().min(1).max(60),
+      // Per-browser id the client keeps in localStorage (logged-out voters
+      // only — logged-in voters are tied to their account instead).
+      voterKey: z.string().trim().min(1).max(80),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -3811,11 +3836,24 @@ export const Actions = {
       const challengerTrack = trackRows.find((t) => t.id === battle.challengerTrackId);
       if (!championTrack || !challengerTrack) throw new Error("One of these songs was removed — reload to see the new matchup.");
 
-      // One vote per listener per matchup.
+      // One vote per listener per matchup — tied to the account when logged
+      // in, or to the browser when not. No name is asked for. The display
+      // name is only recorded for logged-in voters, so their votes still
+      // count toward their listener badges; anonymous votes carry none.
+      const identity = battleVoterIdentity(ctx, args.voterKey);
+      if (!identity) throw new Error("Vote again — your browser didn't send an id with it.");
+      const displayName = ctx.user ? ctx.user.displayName : "";
       const roundVotes = await db.select().from(schema.battleVotes).where(eq(schema.battleVotes.battleId, battle.id));
-      const dupe = roundVotes.find(
-        (v) => v.round === battle.round && v.voterName.trim().toLowerCase() === args.voterName.trim().toLowerCase(),
-      );
+      const dupe = roundVotes.find((v) => {
+        if (v.round !== battle.round) return false;
+        if (v.voterKey === identity) return true;
+        // Votes cast before names came off still count: a logged-in voter
+        // can't vote twice in a round they already voted in under their name.
+        return (
+          displayName !== "" &&
+          v.voterName.trim().toLowerCase() === displayName.trim().toLowerCase()
+        );
+      });
       if (dupe) {
         return {
           ok: true,
@@ -3832,7 +3870,8 @@ export const Actions = {
         battleId: battle.id,
         round: battle.round,
         trackId: args.trackId,
-        voterName: args.voterName,
+        voterName: displayName,
+        voterKey: identity,
       });
       const championVotes = battle.championVotes + (isChampion ? 1 : 0);
       const challengerVotes = battle.challengerVotes + (isChallenger ? 1 : 0);

@@ -8,7 +8,12 @@ import type { ActionFields } from "./field-props";
 
 /** Input attributes for each action's request fields, keyed by action name and then field name. */
 export const FIELDS: ActionFields<typeof Actions> = {
-  "getPlatform": {},
+  "getPlatform": {
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
+    }
+  },
   "seedFounder": {},
   "createArtist": {
     "name": {
@@ -1099,11 +1104,11 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "min": 1
     },
-    "voterName": {
-      "name": "voterName",
+    "voterKey": {
+      "name": "voterKey",
       "minLength": 1,
       "required": true,
-      "maxLength": 60
+      "maxLength": 80
     }
   },
   "removeFromBattle": {

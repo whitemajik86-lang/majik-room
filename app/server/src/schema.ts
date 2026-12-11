@@ -335,6 +335,10 @@ export const battleVotes = sqliteTable("battle_votes", {
   round: integer("round").notNull().default(1),
   trackId: integer("track_id").notNull(),
   voterName: text("voter_name").notNull().default(""),
+  // Vote identity — no name is asked for anymore. `user:<accountId>` when
+  // the voter is logged in, `anon:<per-browser id>` when not. Old rows were
+  // backfilled as `name:<lower name>`.
+  voterKey: text("voter_key").notNull().default(""),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

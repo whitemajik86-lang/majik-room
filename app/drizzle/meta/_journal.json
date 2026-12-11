@@ -169,6 +169,13 @@
       "when": 1796967679826,
       "tag": "0024_add_spotify_url",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796969213176,
+      "tag": "0025_battle_vote_identity",
+      "breakpoints": true
     }
   ]
 }

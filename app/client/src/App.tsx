@@ -443,7 +443,7 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
 
 export function App() {
   const queryClient = useQueryClient();
-  const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({}) });
+  const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({ voterKey }) });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
 
   const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live">("listen");
@@ -453,6 +453,23 @@ export function App() {
   const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
+  });
+  // Battle votes never ask for a name: logged-out voters are tied to this
+  // per-browser id (kept in localStorage); logged-in voters are tied to
+  // their account instead.
+  const [voterKey] = useState<string>(() => {
+    try {
+      const existing = localStorage.getItem("mp-voter-id");
+      if (existing) return existing;
+      const fresh =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      localStorage.setItem("mp-voter-id", fresh);
+      return fresh;
+    } catch {
+      return "v-anon";
+    }
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -880,8 +897,7 @@ export function App() {
             voteGoal={data.battleVoteGoal}
             stats={data.stats}
             tracks={tracks}
-            listenerName={listenerName}
-            onListenerNameChange={saveListenerName}
+            voterKey={voterKey}
             onPlay={playTrack}
             currentId={currentId}
             playing={playing}
@@ -6116,7 +6132,7 @@ function BattleMatchup({
   battle,
   voteGoal,
   tracks,
-  listenerName,
+  voterKey,
   currentId,
   playing,
   onPlay,
@@ -6124,7 +6140,7 @@ function BattleMatchup({
   battle: Battle;
   voteGoal: number;
   tracks: Track[];
-  listenerName: string;
+  voterKey: string;
   currentId: number | null;
   playing: boolean;
   onPlay: (t: Track) => void;
@@ -6136,7 +6152,7 @@ function BattleMatchup({
   const [confirmRemoveKey, setConfirmRemoveKey] = useState<"champion" | "challenger" | null>(null);
 
   const vote = useMutation({
-    mutationFn: (trackId: number) => api.voteBattle({ battleId: battle.id, trackId, voterName: listenerName.trim() }),
+    mutationFn: (trackId: number) => api.voteBattle({ battleId: battle.id, trackId, voterKey }),
     onError: (e) => setError(e instanceof Error ? e.message : "That vote didn't go through — try again."),
     onSuccess: (res) => {
       setError("");
@@ -6167,18 +6183,13 @@ function BattleMatchup({
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
   });
 
-  const myKey = listenerName.trim().toLowerCase();
-  const myVote = myKey ? battle.votes.find((v) => v.voterName.trim().toLowerCase() === myKey) : undefined;
+  const myVote = battle.votes.find((v) => v.mine);
   const champ = battle.champion;
   const chall = battle.challenger;
 
   const castVote = (trackId: number) => {
     setError("");
     setNotice("");
-    if (!listenerName.trim()) {
-      setError("Put your name in the bar above first — that's the name your vote counts under, one vote per listener in each matchup.");
-      return;
-    }
     vote.mutate(trackId);
   };
 
@@ -6294,8 +6305,7 @@ function BattlesTab({
   voteGoal,
   stats,
   tracks,
-  listenerName,
-  onListenerNameChange,
+  voterKey,
   onPlay,
   currentId,
   playing,
@@ -6306,8 +6316,7 @@ function BattlesTab({
   voteGoal: number;
   stats: Platform["stats"];
   tracks: Track[];
-  listenerName: string;
-  onListenerNameChange: (n: string) => void;
+  voterKey: string;
   onPlay: (t: Track) => void;
   currentId: number | null;
   playing: boolean;
@@ -6327,26 +6336,13 @@ function BattlesTab({
         <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">FIRST TO {voteGoal.toLocaleString()} VOTES WINS</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for, and the first song to {voteGoal.toLocaleString()} votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup. <span className="font-bold text-white">The crown sits right on the champion's artist profile</span> — check the trophy case on their page — and every vote you cast earns toward your own listener badges.
+        Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — just tap the song, no name needed — and the first song to {voteGoal.toLocaleString()} votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup. <span className="font-bold text-white">The crown sits right on the champion's artist profile</span> — check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.
       </p>
 
       <div className="mt-4 grid grid-cols-3 gap-2.5">
         <StatCard label="Battles live" value={String(stats.activeBattleCount)} sub="Matchups taking votes right now" />
         <StatCard label="Votes cast" value={stats.battleVoteCount.toLocaleString()} sub="Across every battle, all time" />
         <StatCard label="Battles decided" value={String(stats.battlesDecidedCount)} sub={`First to ${voteGoal.toLocaleString()} takes the crown`} />
-      </div>
-
-      <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-        <label htmlFor="battle-voter-name" className="text-sm font-bold">Your name — your votes count under it</label>
-        <input
-          id="battle-voter-name"
-          {...FIELDS.voteBattle.voterName}
-          value={listenerName}
-          onChange={(e) => onListenerNameChange(e.target.value)}
-          placeholder="Your name"
-          className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)] sm:max-w-sm"
-        />
-        <p className="mt-1.5 text-xs text-[var(--dim)]">Same name you use for comments, follows and your library. One vote per name in each matchup — pick your song and stand on it.</p>
       </div>
 
       {champions.length > 0 && (
@@ -6372,7 +6368,7 @@ function BattlesTab({
             battle={b}
             voteGoal={voteGoal}
             tracks={tracks}
-            listenerName={listenerName}
+            voterKey={voterKey}
             currentId={currentId}
             playing={playing}
             onPlay={onPlay}
