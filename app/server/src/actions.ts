@@ -223,6 +223,9 @@ const trackOut = z.object({
   explicit: z.boolean(),
   plays: z.number(),
   likes: z.number(),
+  // True when the track is profile-only: it lives on the artist's own
+  // profile and does not show in the Listen feed or any public list.
+  profileOnly: z.boolean(),
   audioUrl: z.string().nullable(),
   coverUrl: z.string().nullable(),
   boostCount: z.number(),
@@ -979,6 +982,10 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       explicit: t.explicit === 1,
       plays: t.plays,
       likes: t.likes,
+      // Profile-only tracks never leave the server for anyone but the
+      // artist who owns them — other viewers don't even get the row, so
+      // the audio URL can't be played from a payload they never receive.
+      profileOnly: t.profileOnly === 1,
       audioUrl: await ctx.blobs.getUrl(t.audioBlobKey),
       coverUrl: t.coverBlobKey ? await ctx.blobs.getUrl(t.coverBlobKey) : null,
       boostCount: allBoosts.filter((b) => b.trackId === t.id).length,
@@ -988,9 +995,19 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       createdAt: t.createdAt.toISOString(),
     });
   }
+  // The track list the response carries is the public one: every public
+  // track, plus the viewer's own tracks (public and profile-only) so an
+  // artist sees their full catalog on their own profile. Everyone else's
+  // profile-only tracks are dropped here — the feed, ticker and charts
+  // below are all computed from this list, so they never see them.
+  const viewerArtistId = ctx.user?.artistId ?? null;
+  const publicTracks = tracks.filter((t) => !t.profileOnly || t.artistId === viewerArtistId);
 
   // Battles: one king-of-the-hill matchup per genre. Champion win streak =
-  // consecutive wins at the top of that genre's result history.
+  // consecutive wins at the top of that genre's result history. Battles use
+  // the full track list on purpose: a profile-only track can still hold a
+  // crown, so flipping a song to profile-only never ends a championship
+  // silently — the Battles tab is the one public place it still appears.
   const trackOutById = new Map(tracks.map((t) => [t.id, t]));
   const battleSide = (trackId: number | null, votes: number): z.infer<typeof battleSideOut> | null => {
     if (trackId == null) return null;
@@ -1299,7 +1316,9 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   const hostMrrCents = activeHosts.reduce((sum, h) => sum + h.priceCents, 0);
 
   // ---- Charts: top plays, top artists / hosts / listeners in every category, genre charts, all from real rows ----
-  const trackChartEntries: z.infer<typeof trackChartOut>[] = tracks.map((t) => ({
+  // Charts run on the public list, so a profile-only track never shows in a
+  // public ranking. Charts themselves stay public, by White's call.
+  const trackChartEntries: z.infer<typeof trackChartOut>[] = publicTracks.map((t) => ({
     id: t.id,
     title: t.title,
     artistId: t.artistId,
@@ -1321,7 +1340,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   const topTracksByBoosts = byNum(trackChartEntries, (t) => t.boostTotalCents);
 
   const artistChartEntries: z.infer<typeof artistChartOut>[] = artists.map((a) => {
-    const ownTracks = tracks.filter((t) => t.artistId === a.id);
+    const ownTracks = publicTracks.filter((t) => t.artistId === a.id);
     const totalLikes = ownTracks.reduce((s, t) => s + t.likes, 0);
     const totalReactions = ownTracks.reduce((s, t) => s + t.reactions.total, 0);
     const totalComments = ownTracks.reduce((s, t) => s + t.commentCount, 0);
@@ -1435,7 +1454,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   const topListenersByReactions = byNum(allListeners, (l) => l.reactionsCount);
 
   const genreMap = new Map<string, { genre: string; trackIds: Set<number>; artistIds: Set<number>; totalPlays: number; totalLikes: number; totalReactions: number }>();
-  for (const t of tracks) {
+  for (const t of publicTracks) {
     const g = t.genre || "Other";
     const entry = genreMap.get(g) ?? { genre: g, trackIds: new Set<number>(), artistIds: new Set<number>(), totalPlays: 0, totalLikes: 0, totalReactions: 0 };
     entry.trackIds.add(t.id);
@@ -1656,7 +1675,8 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
     viewer,
     charts,
     artists,
-    tracks,
+    // The public track list (plus the viewer's own profile-only tracks).
+    tracks: publicTracks,
     liveSessions,
     boosts: boostRows.map((b) => {
       const split = boostSplitForRow(b);
@@ -2185,6 +2205,25 @@ export const Actions = {
         .where(eq(schema.tracks.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  setTrackVisibility: defineAction({
+    description: "Flips a track between public (shows in the Listen feed and public lists) and profile-only (lives only on the artist's own profile). Only the track's owner can change it. New uploads default to public.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      profileOnly: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean(), profileOnly: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; profileOnly: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireOwnTrack(ctx, args.trackId);
+      await db
+        .update(schema.tracks)
+        .set({ profileOnly: args.profileOnly ? 1 : 0 })
+        .where(eq(schema.tracks.id, args.trackId));
+      ctx.invalidateQueries();
+      return { ok: true, profileOnly: args.profileOnly };
     },
   }),
 

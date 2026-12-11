@@ -329,8 +329,8 @@ export function App() {
     void queryClient.invalidateQueries({ queryKey: ["platform"] });
   };
 
-  // While any station is on air, keep the whole page breathing — the ticker,
-  // the listening-now counts and the live boards refresh on their own.
+  // While any station is on air, keep the whole page breathing — the
+  // listening-now counts and the live boards refresh on their own.
   const liveNowCount = data?.stats.liveNowCount ?? 0;
   useEffect(() => {
     if (liveNowCount === 0) return;
@@ -340,6 +340,9 @@ export function App() {
   const visibleTracks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tracks.filter((t) => {
+      // Songs live on profiles: the Listen feed shows public tracks only.
+      // Profile-only songs play from their artist's profile, never here.
+      if (t.profileOnly) return false;
       if (genre !== "All" && t.genre !== genre) return false;
       if (artistFilter != null && t.artistId !== artistFilter) return false;
       if (q && !`${t.title} ${t.artistName} ${t.genre}`.toLowerCase().includes(q)) return false;
@@ -515,18 +518,8 @@ export function App() {
         </div>
       </header>
 
-      {/* Ticker + Tabs — pinned across the top so the room feels live on every tab */}
+      {/* Tabs — pinned across the top so the room feels live on every tab */}
       <div className="sticky top-0 z-20 shadow-[0_10px_36px_rgba(185,103,255,0.16)]">
-        {data && (
-          <LiveTicker
-            sessions={data.liveSessions}
-            liveArtists={data.artists.filter((a) => a.isLive)}
-            tracks={data.tracks}
-            battles={data.battles}
-            battleVoteGoal={data.battleVoteGoal}
-            totalPlays={data.stats.totalPlays}
-          />
-        )}
         <nav aria-label="Platform sections" className="border-b-2 border-[var(--accent)]/60 bg-[#140a20f5] px-2 py-2 backdrop-blur sm:px-6">
         <div className="mx-auto flex max-w-5xl gap-0.5 overflow-x-auto sm:gap-1">
           <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={16} />} label="Listen" />
@@ -1005,113 +998,6 @@ function LiveBadge() {
       </span>
       ON AIR
     </span>
-  );
-}
-
-// The strip across the top of the page: what's playing on every live station
-// right now, who's listening, and the platform's live highlights — scrolling
-// so the room feels alive the second it opens. Every line is real platform
-// data; when nobody's live it rolls the battles, the most-played track and
-// the latest drop instead.
-function LiveTicker({
-  sessions,
-  liveArtists,
-  tracks,
-  battles,
-  battleVoteGoal,
-  totalPlays,
-}: {
-  sessions: LiveSession[];
-  liveArtists: Artist[];
-  tracks: Track[];
-  battles: Battle[];
-  battleVoteGoal: number;
-  totalPlays: number;
-}) {
-  const items: ReactNode[] = [];
-
-  for (const session of sessions) {
-    const nowPlaying = session.queue.find((q) => q.isCurrent);
-    const station = session.stationName || session.hostName;
-    items.push(
-      <span key={`live-${session.id}`} className="inline-flex items-center gap-2">
-        <LiveBadge />
-        <span>
-          <span className="font-bold text-white">{station}</span>
-          {nowPlaying
-            ? <> is playing <span className="font-bold text-white">“{nowPlaying.trackTitle ?? "a track"}”</span> by {nowPlaying.trackArtistName ?? "unknown artist"}</>
-            : <> is live on the platform</>}
-          {session.autoDj && <> · <Bot size={12} className="inline align-[-1px] text-[var(--accent)]" /> Auto DJ running</>}
-          {" "}· <Headphones size={12} className="inline align-[-1px] text-[#ff8fa0]" /> {session.listeningNow} listening now
-        </span>
-      </span>,
-    );
-  }
-  for (const artist of liveArtists) {
-    if (sessions.some((s) => s.hostArtistId === artist.id)) continue;
-    items.push(
-      <span key={`ext-${artist.id}`} className="inline-flex items-center gap-2">
-        <LiveBadge />
-        <span>
-          <span className="font-bold text-white">{artist.stationName || artist.name}</span> is live on their stream
-          {artist.liveTitle && <> — “{artist.liveTitle}”</>}
-        </span>
-      </span>,
-    );
-  }
-  for (const battle of battles) {
-    if (battle.status !== "active" || !battle.champion || !battle.challenger) continue;
-    items.push(
-      <span key={`battle-${battle.id}`} className="inline-flex items-center gap-2">
-        <Swords size={13} className="shrink-0 text-[var(--accent)]" />
-        <span>
-          Battle of the Songs — {battle.genre}: <span className="font-bold text-white">“{battle.champion.trackTitle}”</span> ({battle.champion.votes.toLocaleString()}) vs <span className="font-bold text-white">“{battle.challenger.trackTitle}”</span> ({battle.challenger.votes.toLocaleString()}) · first to {battleVoteGoal.toLocaleString()} votes takes the crown
-        </span>
-      </span>,
-    );
-  }
-  const topTrack = [...tracks].sort((a, b) => b.plays - a.plays)[0];
-  if (topTrack && topTrack.plays > 0) {
-    items.push(
-      <span key="top-track" className="inline-flex items-center gap-2">
-        <TrendingUp size={13} className="shrink-0 text-[var(--accent)]" />
-        <span>Most played in the room: <span className="font-bold text-white">“{topTrack.title}”</span> by {topTrack.artistName} — {topTrack.plays.toLocaleString()} plays</span>
-      </span>,
-    );
-  }
-  const newest = [...tracks].sort((a, b) => b.id - a.id)[0];
-  if (newest && newest.id !== topTrack?.id) {
-    items.push(
-      <span key="newest" className="inline-flex items-center gap-2">
-        <Sparkles size={13} className="shrink-0 text-[var(--accent)]" />
-        <span>Fresh in the room: <span className="font-bold text-white">“{newest.title}”</span> by {newest.artistName}</span>
-      </span>,
-    );
-  }
-  if (totalPlays > 0) {
-    items.push(
-      <span key="plays" className="inline-flex items-center gap-2">
-        <Disc3 size={13} className="shrink-0 text-[var(--accent)]" />
-        <span><span className="font-bold text-white">{totalPlays.toLocaleString()}</span> plays and counting in The Majik Room</span>
-      </span>,
-    );
-  }
-  if (items.length === 0) return null;
-
-  const doubled = [...items, ...items];
-  return (
-    <div className="overflow-hidden border-b border-[var(--gold)]/40 bg-[#1d0518]" aria-label="Happening now in The Majik Room">
-      <div
-        className="ticker-track flex w-max items-center gap-12 whitespace-nowrap px-4 py-2 text-xs text-[#f3d9de]"
-        style={{ animationDuration: `${Math.max(24, items.length * 9)}s` }}
-      >
-        {doubled.map((item, i) => (
-          <span key={i} aria-hidden={i >= items.length} className="inline-flex items-center">
-            {item}
-          </span>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -2703,7 +2589,10 @@ function ProfileView({
                   {own.map((track) => (
                     <li key={track.id} className="flex items-center gap-3 py-2">
                       <img src={track.coverUrl ?? defaultCover} alt="" className="h-9 w-9 rounded object-cover" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{track.title}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {track.title}
+                        {track.profileOnly && <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">PROFILE ONLY</span>}
+                      </span>
                       <span className="text-xs text-[var(--dim)]">{track.plays.toLocaleString()} plays · {track.commentCount} comments · {track.reactions.total} reactions</span>
                       <button
                         type="button"
@@ -2826,6 +2715,16 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
     },
   });
 
+  // Public vs profile-only: public tracks show in the Listen feed, profile-
+  // only tracks live on this profile alone. Flip it here, any time.
+  const setVisibility = useMutation({
+    mutationFn: (args: { trackId: number; profileOnly: boolean }) => api.setTrackVisibility(args),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't change that track's visibility."),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) {
@@ -2923,6 +2822,18 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
               </div>
               <button type="button" aria-label={`Edit ${track.title}`} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="p-2 text-[var(--dim)]">
                 <Pencil size={17} />
+              </button>
+              <button
+                type="button"
+                aria-label={track.profileOnly ? `Show ${track.title} in the Listen feed` : `Keep ${track.title} on your profile only`}
+                aria-pressed={track.profileOnly}
+                title={track.profileOnly ? "Profile only — tap to show in the Listen feed" : "Public — tap to keep on your profile only"}
+                onClick={() => setVisibility.mutate({ trackId: track.id, profileOnly: !track.profileOnly })}
+                disabled={setVisibility.isPending}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
+              >
+                {track.profileOnly ? <EyeOff size={13} /> : <Eye size={13} />}
+                {track.profileOnly ? "Profile only" : "Public"}
               </button>
               {confirmDeleteId === track.id ? (
                 <button type="button" onClick={() => remove.mutate(track.id)} className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">

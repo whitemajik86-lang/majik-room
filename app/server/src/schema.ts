@@ -51,6 +51,13 @@ export const tracks = sqliteTable("tracks", {
   // and must never step up as champion or challenger again. The track stays
   // on the platform — this only takes it out of battles.
   battleOptOut: integer("battle_opt_out").notNull().default(0),
+  // 1 = profile-only: the song lives on the artist's own profile and does
+  // not show in the Listen feed or any public list. The owner still sees
+  // and plays it on their profile, and can flip it public again. A
+  // profile-only track can still hold a battle crown — battles are the
+  // one public place it still appears, so a championship is never ended
+  // silently by flipping visibility.
+  profileOnly: integer("profile_only").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

@@ -247,6 +247,18 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "name": "explicit"
     }
   },
+  "setTrackVisibility": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "profileOnly": {
+      "name": "profileOnly"
+    }
+  },
   "deleteTrack": {
     "id": {
       "name": "id",
