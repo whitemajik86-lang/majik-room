@@ -355,7 +355,7 @@ export const battleResults = sqliteTable("battle_results", {
   loserArtistName: text("loser_artist_name").notNull().default(""),
   winnerVotes: integer("winner_votes").notNull().default(0),
   loserVotes: integer("loser_votes").notNull().default(0),
-  // "win" = first to 1,000 votes took the matchup. "withdrawn" = the matchup
+  // "win" = first to 50 votes took the matchup. "withdrawn" = the matchup
   // ended because a song was pulled out of the battle (see removeFromBattle):
   // never a win, never a crown — streaks and win counts only count "win".
   outcome: text("outcome", { enum: ["win", "withdrawn"] }).notNull().default("win"),

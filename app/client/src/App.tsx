@@ -35,6 +35,7 @@ LogOut,
 Medal,
 MessageCircle,
 Mic2,
+MousePointerClick,
 Music2,
 Pause,
 Pencil,
@@ -972,7 +973,7 @@ export function App() {
             <span><span className="font-bold text-[var(--text)]">No copyrighted music allowed.</span> Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.</span>
           </p>
           <p className="mt-3 text-[13px] leading-relaxed text-[#efe8fb]">
-            On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the charts on each artist's profile — chart positions and charting tracks, top 20 in every category, all-time. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 1,000 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.
+            On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the charts on each artist's profile — chart positions and charting tracks, top 20 in every category, all-time. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 50 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.
           </p>
         </footer>
         )}
@@ -6100,7 +6101,7 @@ function BattleSideCard({
         aria-label={`Vote for ${side.trackTitle} by ${side.trackArtistName}`}
         className="mt-3 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-display text-sm text-[var(--on-accent)] disabled:opacity-40"
       >
-        {!battleLive ? "WAITING FOR A CHALLENGER" : myVote ? "VOTED" : votedAny ? "VOTE CAST" : `VOTE — ${side.trackTitle.toUpperCase()}`}
+        {!battleLive ? "WAITING FOR A CHALLENGER" : myVote ? "VOTED" : votedAny ? "VOTE CAST" : `TAP TO VOTE — ${side.trackTitle.toUpperCase()}`}
       </button>
       {onRemove && onAskRemove && (
         confirmingRemove ? (
@@ -6166,7 +6167,7 @@ function BattleMatchup({
           loserVotes: Math.min(res.championVotes, res.challengerVotes),
         });
       } else {
-        setNotice("Vote counted. First song to 1,000 takes the category.");
+        setNotice("Vote counted. First song to 50 takes the category.");
       }
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
@@ -6209,6 +6210,12 @@ function BattleMatchup({
           <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">WAITING FOR A CHALLENGER</span>
         )}
       </div>
+
+      {battle.status === "active" && (
+        <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+          <MousePointerClick size={18} className="shrink-0" /> TAP A SONG TO VOTE — tap the champion or the challenger, that&apos;s your vote.
+        </p>
+      )}
 
       {decidedInfo && (
         <div className="mt-3 flex items-start gap-2 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] px-3 py-2.5" role="status">
@@ -6335,6 +6342,9 @@ function BattlesTab({
         <h2 className="font-display text-xl">BATTLE OF THE SONGS</h2>
         <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">FIRST TO {voteGoal.toLocaleString()} VOTES WINS</span>
       </div>
+      <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+        <MousePointerClick size={18} className="shrink-0" /> TAP A SONG TO VOTE — tap the champion or the challenger, that&apos;s your vote. No name needed.
+      </p>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
         Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — just tap the song, no name needed — and the first song to {voteGoal.toLocaleString()} votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup. <span className="font-bold text-white">The crown sits right on the champion's artist profile</span> — check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.
       </p>

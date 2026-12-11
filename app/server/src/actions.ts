@@ -15,7 +15,7 @@ const SHOP_PLATFORM_PERCENT = 10;
 const SHOP_MIN_CENTS = 50; // $0.50
 const SHOP_MAX_CENTS = 50000; // $500
 // Battle of the Songs: first side to reach this many votes wins the matchup.
-const BATTLE_VOTE_GOAL = 1000;
+const BATTLE_VOTE_GOAL = 50;
 // Live presence: a tuned-in listener heartbeats every ~20s; a listener counts
 // as "listening now" while their last heartbeat is inside this window.
 const LIVE_LISTENER_WINDOW_MS = 90_000;
@@ -1645,7 +1645,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       badges.push({ key: "multi-crown", label: "Multi-Crown Holder", detail: `Holding ${a.crowns.length} battle crowns at once`, kind: "trophy", icon: "crown" });
     }
     // Battle trophies & streaks.
-    if (wins >= 1) badges.push({ key: "battle-winner", label: `Battle Winner ×${wins}`, detail: `${wins} Battle of the Songs win${wins === 1 ? "" : "s"} — first to 1,000 votes takes it`, kind: "trophy", icon: "swords" });
+    if (wins >= 1) badges.push({ key: "battle-winner", label: `Battle Winner ×${wins}`, detail: `${wins} Battle of the Songs win${wins === 1 ? "" : "s"} — first to 50 votes takes it`, kind: "trophy", icon: "swords" });
     const bestStreak = a.crowns.reduce((m, c) => Math.max(m, c.streak), 0);
     if (bestStreak >= 3) badges.push({ key: "win-streak", label: `On Fire — ${bestStreak} Straight Wins`, detail: "Consecutive battle wins defending the crown", kind: "badge", icon: "flame" });
     // Chart #1 trophies.
@@ -3798,7 +3798,7 @@ export const Actions = {
   }),
 
   voteBattle: defineAction({
-    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. One vote per listener per matchup: the vote is tied to the account when logged in, or to the browser when not. First side to 1,000 votes wins: the result is recorded, the winner stays champion, and the next song in that category steps up as challenger.",
+    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. One vote per listener per matchup: the vote is tied to the account when logged in, or to the browser when not. First side to 50 votes wins: the result is recorded, the winner stays champion, and the next song in that category steps up as challenger.",
     request: z.object({
       battleId: z.number().int().positive(),
       trackId: z.number().int().positive(),
