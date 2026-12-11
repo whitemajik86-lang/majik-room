@@ -1716,7 +1716,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
               {myProfile && myRank > 0 && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">#{myRank} LISTENER · {myProfile.score} PTS</span>}
               {myProfile && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{myProfile.badges.length} EARNED</span>}
             </div>
-            <p className="mt-1 text-sm text-[var(--dim)]">This is your listener profile. Every badge here was earned from real activity under your name — tipping, boosting, buying, commenting, reacting, following, saving, playlists, requests and battle votes. Battle champions get the crown, hosts get the trophies — listeners get the badges, and the top listener takes the Top Listener trophy on the Charts.</p>
+            <p className="mt-1 text-sm text-[var(--dim)]">This is your listener profile. Every badge here was earned from real activity under your name — tipping, boosting, buying, commenting, reacting, following, saving, playlists, requests and battle votes. Battle champions get the crown, hosts get the trophies — listeners get the badges, and the top listener takes the Top Listener trophy.</p>
             {myProfile ? (
               <ListenerBadgeShelf badges={myProfile.badges} />
             ) : (
