@@ -417,17 +417,6 @@ export function App() {
         </nav>
       </div>
 
-      {/* Copyright rule — visible on every tab */}
-      <div role="note" aria-label="Copyright rule" className="relative z-10 border-b border-[var(--border)] bg-[#2a1206e6] backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-start gap-2.5 px-4 py-3 sm:px-6">
-          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-          <p className="text-sm leading-snug">
-            <span className="font-bold text-white">NO COPYRIGHTED MUSIC ALLOWED.</span>{" "}
-            <span className="text-[#e8d9cf]">Artists may only upload music they own or have the rights to. If it's not yours, don't upload it — copyrighted uploads will be removed. Hear a track that isn't the uploader's? Hit Report on it and it goes to the owner's review queue.</span>
-          </p>
-        </div>
-      </div>
-
       <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-44" : "pb-16"}`}>
         {platform.isPending && <p className="py-10 text-sm text-[var(--dim)]">Loading the platform…</p>}
         {platform.error && (
