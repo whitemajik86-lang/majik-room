@@ -27,8 +27,8 @@
 
 :root {
   color-scheme: dark;
-  /* Majik's Funhouse Studio: deep plum-black room, fire-orange stage light,
-     neon-purple mirrors, marquee gold, hot magenta accents. */
+  /* Burning skyline: deep night-black room, fire-orange horizon glow,
+     ember red accents. */
   --bg: #08050e;
   --surface: #1c1229;
   --surface2: #2b1d40;
@@ -56,8 +56,8 @@ body {
   font-family: var(--font-body);
   background:
     radial-gradient(1100px 520px at 12% -8%, rgba(255, 90, 31, 0.22), transparent 62%),
-    radial-gradient(1000px 560px at 88% -6%, rgba(185, 103, 255, 0.20), transparent 62%),
-    radial-gradient(900px 700px at 50% 112%, rgba(255, 46, 136, 0.13), transparent 65%),
+    radial-gradient(1000px 560px at 88% -6%, rgba(255, 60, 20, 0.18), transparent 62%),
+    radial-gradient(900px 700px at 50% 112%, rgba(255, 90, 31, 0.16), transparent 65%),
     var(--bg);
   background-attachment: fixed;
 }
@@ -105,13 +105,13 @@ input[type="range"].seek::-moz-range-thumb {
 }
 
 /* ------------------------------------------------------------------ */
-/* Majik's Funhouse Studio — the living background                     */
-/* A fixed layer behind everything: diagonal carnival stripes, two     */
-/* swaying spotlight beams, rising fire embers, and a warped checker   */
-/* floor in perspective along the bottom of the room.                  */
+/* Burning skyline — the living background                             */
+/* A fixed layer behind everything: night sky, horizon fire glow,     */
+/* two skyline silhouettes with lit windows, rising fire embers, and  */
+/* slow columns of firelight rising off the burning city.             */
 /* ------------------------------------------------------------------ */
 
-.funhouse-bg {
+.skyline-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
@@ -119,53 +119,87 @@ input[type="range"].seek::-moz-range-thumb {
   pointer-events: none;
 }
 
-/* Warped carnival stripes, very faint so copy stays readable. */
-.funhouse-bg::before {
+/* Night sky: near-black up top, warming toward the burning horizon. */
+.skyline-bg::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(
-    -45deg,
-    rgba(255, 90, 31, 0.05) 0 22px,
-    transparent 22px 44px,
-    rgba(185, 103, 255, 0.05) 44px 66px,
-    transparent 66px 88px
-  );
+  background:
+    radial-gradient(70% 45% at 18% 0%, rgba(40, 20, 30, 0.5), transparent 70%),
+    radial-gradient(60% 40% at 85% 4%, rgba(30, 14, 26, 0.55), transparent 70%),
+    linear-gradient(to bottom, #040209 0%, #0a0508 55%, #160702 100%);
 }
 
 /* Vignette that keeps the edges of the room dark and the middle lit. */
-.funhouse-bg::after {
+.skyline-bg::after {
   content: "";
   position: absolute;
   inset: 0;
   background: radial-gradient(120% 90% at 50% 38%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
 }
 
-.spotlight-beam {
+/* Horizon fire glow — the city burning below the skyline. */
+.skyline-glow {
   position: absolute;
-  top: -12%;
-  width: 36vw;
-  max-width: 430px;
-  height: 72vh;
-  background: linear-gradient(to bottom, rgba(255, 222, 160, 0.16), rgba(255, 182, 39, 0.05) 55%, transparent 78%);
-  clip-path: polygon(43% 0, 57% 0, 100% 100%, 0 100%);
-  filter: blur(7px);
-  transform-origin: top center;
-  animation: beam-sway 12s ease-in-out infinite alternate;
-}
-.spotlight-beam.beam-left { left: 4%; }
-.spotlight-beam.beam-right {
-  right: 4%;
-  animation-duration: 15s;
-  animation-delay: -6s;
-  background: linear-gradient(to bottom, rgba(216, 180, 255, 0.15), rgba(185, 103, 255, 0.05) 55%, transparent 78%);
-}
-@keyframes beam-sway {
-  from { transform: rotate(-5deg); }
-  to { transform: rotate(5deg); }
+  left: -10%;
+  right: -10%;
+  bottom: 0;
+  height: 300px;
+  background: radial-gradient(55% 100% at 50% 100%, rgba(255, 96, 26, 0.42), rgba(255, 60, 10, 0.16) 55%, transparent 78%);
+  filter: blur(2px);
 }
 
-/* Embers drifting up through the beams the whole time the room is open. */
+/* Skyline silhouettes, far and near, with lit windows. */
+.skyline-far {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 130px;
+  background-image: url("./assets/skyline-far.svg");
+  background-repeat: repeat-x;
+  background-size: 1200px 130px;
+  background-position: bottom left;
+  opacity: 0.9;
+}
+.skyline-near {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 180px;
+  background-image: url("./assets/skyline-near.svg");
+  background-repeat: repeat-x;
+  background-size: 1200px 180px;
+  background-position: bottom left;
+}
+
+/* Columns of firelight rising off the burning city. */
+.fire-column {
+  position: absolute;
+  bottom: 0;
+  width: 30vw;
+  max-width: 380px;
+  height: 60vh;
+  background: linear-gradient(to top, rgba(255, 96, 26, 0.20), rgba(255, 60, 10, 0.05) 55%, transparent 80%);
+  clip-path: polygon(0 100%, 100% 100%, 62% 0, 38% 0);
+  filter: blur(9px);
+  transform-origin: bottom center;
+  animation: fire-flicker 7s ease-in-out infinite alternate;
+}
+.fire-column.column-left { left: 6%; }
+.fire-column.column-right {
+  right: 6%;
+  animation-duration: 9s;
+  animation-delay: -3s;
+  background: linear-gradient(to top, rgba(255, 60, 10, 0.18), rgba(255, 120, 40, 0.05) 55%, transparent 80%);
+}
+@keyframes fire-flicker {
+  from { opacity: 0.75; transform: scaleY(0.96); }
+  to { opacity: 1; transform: scaleY(1.04); }
+}
+
+/* Embers drifting up through the smoke the whole time the room is open. */
 .ember {
   position: absolute;
   bottom: -4vh;
@@ -183,48 +217,16 @@ input[type="range"].seek::-moz-range-thumb {
   100% { transform: translate3d(-1.2vw, -108vh, 0) scale(0.55); opacity: 0; }
 }
 
-/* The warped checker floor the room stands on. */
-.checker-floor {
-  position: absolute;
-  left: -12%;
-  right: -12%;
-  bottom: -24px;
-  height: 190px;
-  background: repeating-conic-gradient(#f3e7cf 0% 25%, #0c0716 0% 50%) 50% / 54px 54px;
-  transform: perspective(430px) rotateX(63deg);
-  transform-origin: bottom center;
-  opacity: 0.13;
-  -webkit-mask-image: linear-gradient(to top, black 25%, transparent 92%);
-  mask-image: linear-gradient(to top, black 25%, transparent 92%);
-}
-
-/* Marquee bulb rows — the funhouse entrance arch, chasing lights. */
-.marquee-row {
-  height: 16px;
-  background-image: radial-gradient(circle at 8px 50%, #fff3c4 0 2.5px, #ffb627 4px, rgba(255, 182, 39, 0.35) 6.5px, transparent 8px);
-  background-size: 34px 16px;
-  background-repeat: repeat-x;
-  filter: drop-shadow(0 0 7px rgba(255, 182, 39, 0.85));
-  animation: marquee-chase 0.9s steps(2, jump-none) infinite;
-}
-.marquee-row.reverse {
-  animation-delay: -0.45s;
-}
-@keyframes marquee-chase {
-  from { background-position-x: 0; opacity: 1; }
-  to { background-position-x: 17px; opacity: 0.72; }
-}
-
-/* Hero headline treatment: firelight on the first line, full neon
-   funhouse gradient on the second. */
-.neon-title {
+/* Hero headline treatment: firelight on the first line, full fire
+   gradient on the second. */
+.fire-title {
   text-shadow:
     0 2px 0 rgba(0, 0, 0, 0.85),
     0 0 20px rgba(255, 90, 31, 0.6),
-    0 0 46px rgba(185, 103, 255, 0.4);
+    0 0 46px rgba(255, 60, 10, 0.45);
 }
-.funhouse-gradient-text {
-  background: linear-gradient(93deg, #ffd23e 2%, #ff6a2a 38%, #ff4d9d 72%, #d3a1ff 100%);
+.fire-gradient-text {
+  background: linear-gradient(93deg, #ffd23e 2%, #ff7a1a 38%, #ff3d00 72%, #ff9a3d 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -277,8 +279,7 @@ input[type="range"].seek::-moz-range-thumb {
   .onair-badge,
   .eq-bar,
   .ember,
-  .spotlight-beam,
-  .marquee-row {
+  .fire-column {
     animation: none;
   }
 }

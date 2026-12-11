@@ -67,7 +67,7 @@ X,
 Zap,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
-import funhouseStudio from "./assets/funhouse-studio.webp";
+import burningSkyline from "./assets/burning-skyline.webp";
 import defaultCover from "./assets/default-cover.webp";
 import defaultAvatar from "./assets/default-avatar.webp";
 
@@ -118,7 +118,7 @@ function reportReasonLabel(reason: string): string {
   return REPORT_REASONS.find((r) => r.value === reason)?.label ?? reason;
 }
 
-// Deterministic ember field for the funhouse background — fixed positions so
+// Deterministic ember field for the burning skyline background — fixed positions so
 // the room looks the same on every render, drifting up on CSS animation.
 const EMBERS = Array.from({ length: 22 }, (_, i) => ({
   left: (i * 37.7 + 4) % 100,
@@ -443,11 +443,12 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <audio ref={audioRef} preload="metadata" className="hidden" />
 
-      {/* Majik's Funhouse Studio — the living background behind the whole room:
-          carnival stripes, swaying spotlights, rising embers, checker floor. */}
-      <div aria-hidden="true" className="funhouse-bg">
-        <div className="spotlight-beam beam-left" />
-        <div className="spotlight-beam beam-right" />
+      {/* Burning skyline — the living background behind the whole room:
+          night sky, horizon fire glow, two skyline silhouettes, rising
+          embers, columns of firelight. */}
+      <div aria-hidden="true" className="skyline-bg">
+        <div className="fire-column column-left" />
+        <div className="fire-column column-right" />
         {EMBERS.map((e, i) => (
           <span
             key={i}
@@ -462,25 +463,25 @@ export function App() {
             } as CSSProperties}
           />
         ))}
-        <div className="checker-floor" />
+        <div className="skyline-glow" />
+        <div className="skyline-far" />
+        <div className="skyline-near" />
       </div>
 
-      {/* Hero — the funhouse entrance: marquee bulbs, warped mirrors, the arch */}
+      {/* Hero — the burning skyline */}
       <header className="relative z-10 overflow-hidden border-b-2 border-[var(--gold)]/50">
-        <img src={funhouseStudio} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover" />
+        <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
         <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
-        <div aria-hidden="true" className="marquee-row absolute inset-x-0 top-2 z-10" />
-        <div aria-hidden="true" className="marquee-row reverse absolute inset-x-0 bottom-2 z-10" />
         <div className="hero-copy-shadow relative px-4 pb-8 pt-12 sm:px-6">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-bold uppercase tracking-[0.25em] text-[var(--gold)]">Majik Made Entertainment</p>
             <span className="inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ Majik&apos;s Funhouse Studio ★</span>
           </div>
-          <h1 className="font-display neon-title mt-2 text-[1.9rem] leading-[0.95] min-[420px]:text-4xl sm:text-5xl">
+          <h1 className="font-display fire-title mt-2 text-[1.9rem] leading-[0.95] min-[420px]:text-4xl sm:text-5xl">
             YOUR MUSIC.
             <br />
-            <span className="funhouse-gradient-text">YOUR PLATFORM.</span>
+            <span className="fire-gradient-text">YOUR PLATFORM.</span>
           </h1>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
@@ -901,7 +902,6 @@ export function App() {
         )}
 
 
-        <div aria-hidden="true" className="marquee-row reverse mt-10 opacity-70" />
         {tab === "listen" && (
         <footer className="border-t border-[var(--border)] pt-4 pb-2">
           <p className="flex items-start gap-2 text-xs text-[var(--dim)]">
