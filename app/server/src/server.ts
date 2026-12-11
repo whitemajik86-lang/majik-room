@@ -94,6 +94,21 @@ async function main(): Promise<void> {
   const client = createClient({ url: `file:${DB_PATH}` });
   const db = drizzle(client, { schema });
 
+  // The database lives on a network volume, where SQLite's WAL mode pays
+  // a large fixed cost per read burst — one tiny SELECT measured ~8s live
+  // (same query: ~3ms on local disk), because every read transaction
+  // works the shared-memory wal-index and file locks over the network.
+  // Rollback-journal mode has no wal-index or shared-memory files, so
+  // reads stay cheap. It is SQLite's default mode, safe for this
+  // single-process server, and reversible with one PRAGMA. Set once at
+  // boot — it persists in the database header.
+  try {
+    const jm = await client.execute("PRAGMA journal_mode=DELETE");
+    console.log("[majik-room] journal_mode:", JSON.stringify(jm.rows?.[0] ?? null));
+  } catch (err) {
+    console.log("[majik-room] could not set journal_mode=DELETE, keeping WAL:", err instanceof Error ? err.message : err);
+  }
+
   const applied = await runMigrations(client, DRIZZLE_DIR);
   if (applied.length > 0) console.log(`[majik-room] applied migrations: ${applied.join(", ")}`);
 
@@ -117,6 +132,43 @@ async function main(): Promise<void> {
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ ok: true, time: new Date().toISOString() });
   });
+
+  // ---- getPlatform cache ----
+  // The platform payload is the front page's whole data load, and the
+  // client re-asks for it every 20s per open tab. The store behind it is
+  // SQLite on a network volume, where one burst of reads costs seconds
+  // and the driver runs each query synchronously on the event loop — so
+  // uncached polls queue up behind each other and the page takes minutes
+  // to load. The payload is therefore cached in memory per caller:
+  //   - key: the caller's identity — user:<id> when logged in, otherwise
+  //     anon:<voterKey> (the per-browser id). Private slices (my saves,
+  //     my queue, my spend, my battle votes, owner money fields) never
+  //     leak across callers; two browsers never share an entry.
+  //   - TTL 30s: live data (chat, votes, presence) goes stale by at most
+  //     30s, inside the client's own 20s poll cadence.
+  //   - single-flight: concurrent callers awaiting the same key share one
+  //     recompute instead of queueing a burst each.
+  //   - invalidation: any successful write action (and a new signup)
+  //     bumps the version, so the next load re-reads immediately — a
+  //     caller's own vote, tip, upload or signup is never stale. Pure
+  //     presence heartbeats are exempt: their staleness is bounded by
+  //     the TTL anyway, and bumping on every heartbeat would defeat
+  //     the cache during a live show.
+  const PLATFORM_CACHE_TTL_MS = 30_000;
+  const PLATFORM_CACHE_MAX_ENTRIES = 50;
+  let platformVersion = 0;
+  interface PlatformCacheEntry {
+    version: number;
+    at: number;
+    promise: Promise<unknown>;
+  }
+  const platformCache = new Map<string, PlatformCacheEntry>();
+  const platformCacheKey = (user: { id: number } | null, voterKey?: string | null): string =>
+    user ? `user:${user.id}` : `anon:${(voterKey ?? "").trim()}`;
+  const invalidatePlatformCache = () => {
+    platformVersion += 1;
+    platformCache.clear();
+  };
 
   // Email + password accounts for artists and hosts. Browsing and listening
   // stay open — these endpoints are only for signing up / logging in. The
@@ -152,6 +204,9 @@ async function main(): Promise<void> {
       const user = await signUpUser(db, parsed.data);
       const session = await createSession(db, user.id);
       setSessionCookie(res, session.token, req);
+      // A new account means a new artist profile — drop cached payloads
+      // so the next front-page load shows them.
+      invalidatePlatformCache();
       res.json({ user });
     } catch (err) {
       authError(res, err);
@@ -216,16 +271,52 @@ async function main(): Promise<void> {
       // Artist/host actions check it; listeners never need it.
       user: await resolveSessionUser(db, parseSessionCookie(req.headers.cookie)),
     };
-    try {
+    // Run one action and validate its response, exactly as before.
+    const runAction = async () => {
       const result = await def.handler(ctx, parsedArgs.data);
       const parsedResult = def.response.safeParse(result);
       if (!parsedResult.success) {
         console.error(`[majik-room] action ${body.action} returned an invalid response:`, parsedResult.error.issues);
-        res.status(500).json({ error: "action returned an invalid response" });
+        throw new Error("action returned an invalid response");
+      }
+      return parsedResult.data;
+    };
+    try {
+      if (body.action === "getPlatform") {
+        const key = platformCacheKey(ctx.user, (parsedArgs.data as { voterKey?: string }).voterKey);
+        const hit = platformCache.get(key);
+        if (hit && hit.version === platformVersion && Date.now() - hit.at < PLATFORM_CACHE_TTL_MS) {
+          const data = await hit.promise;
+          console.log(`[majik-room] getPlatform (cached) ${Date.now() - started}ms`);
+          res.json({ data });
+          return;
+        }
+        const entry: PlatformCacheEntry = { version: platformVersion, at: Date.now(), promise: runAction() };
+        platformCache.set(key, entry);
+        if (platformCache.size > PLATFORM_CACHE_MAX_ENTRIES) {
+          const oldest = platformCache.keys().next().value;
+          if (oldest !== undefined && oldest !== key) platformCache.delete(oldest);
+        }
+        let data: unknown;
+        try {
+          data = await entry.promise;
+        } catch (err) {
+          if (platformCache.get(key) === entry) platformCache.delete(key);
+          throw err;
+        }
+        console.log(`[majik-room] ${body.action} ${Date.now() - started}ms`);
+        res.json({ data });
         return;
       }
+      const data = await runAction();
+      // A successful write changes what getPlatform returns — drop every
+      // cached payload so the next load re-reads. Presence heartbeats
+      // only move last-seen timestamps, so they leave the cache alone.
+      if (body.action !== "heartbeatLiveListener" && body.action !== "tuneInLive" && body.action !== "leaveLiveListener") {
+        invalidatePlatformCache();
+      }
       console.log(`[majik-room] ${body.action} ${Date.now() - started}ms`);
-      res.json({ data: parsedResult.data });
+      res.json({ data });
     } catch (err) {
       console.error(`[majik-room] action ${body.action} failed:`, err);
       const message = err instanceof Error ? err.message : "action failed";
@@ -290,6 +381,32 @@ async function main(): Promise<void> {
     console.log(`[majik-room] db: ${DB_PATH}`);
     console.log(`[majik-room] media: ${MEDIA_DIR}`);
   });
+
+  // Warm the anonymous platform cache in the background: the first
+  // visitor after a deploy would otherwise pay the full read burst
+  // before seeing anything. Runs after listen so boot is not delayed;
+  // a failure only logs — the next request recomputes on its own.
+  void (async () => {
+    try {
+      const warmCtx: Ctx = {
+        slug: "music-platform",
+        invocationId: randomUUID(),
+        db: (() => db) as unknown as Ctx["db"],
+        blobs,
+        invalidateQueries: () => {},
+        user: null,
+      };
+      const warmDef = Actions.getPlatform;
+      const result = await warmDef.handler(warmCtx, {});
+      const parsed = warmDef.response.safeParse(result);
+      if (parsed.success) {
+        platformCache.set("anon:", { version: platformVersion, at: Date.now(), promise: Promise.resolve(parsed.data) });
+        console.log("[majik-room] warmed anonymous platform cache");
+      }
+    } catch (err) {
+      console.log("[majik-room] platform cache warmup failed:", err instanceof Error ? err.message : err);
+    }
+  })();
 
   const shutdown = () => {
     server.close(() => {

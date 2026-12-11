@@ -1056,6 +1056,13 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
   return grants;
 }
 
+// Newest-N slice of a full table load, identical to ORDER BY id DESC LIMIT n:
+// ids are unique integers, so sorting by id desc and slicing reproduces the
+// capped query exactly — without a second round-trip to the store.
+function topByIdDesc<T extends { id: number }>(rows: T[], n: number): T[] {
+  return [...rows].sort((a, b) => b.id - a.id).slice(0, n);
+}
+
 async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof platformResponse>> {
   const db = ctx.db<typeof schema>();
   // Private listener data (saved songs, queue, spend totals) is bound to
@@ -1066,22 +1073,27 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const grantRows = await settleExpiredFreeHostMonths(db);
   const artistRows = await db.select().from(schema.artists).orderBy(desc(schema.artists.isFounder), asc(schema.artists.id));
   const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
-  const tipRows = await db.select().from(schema.tips).orderBy(desc(schema.tips.id)).limit(50);
+  // Each table is read once: the recent-N lists the response carries are
+  // sliced out of the full load in memory, so a slow store is hit once per
+  // table instead of twice (capped list + full load for totals/charts).
+  const allTips = await db.select().from(schema.tips);
+  const tipRows = topByIdDesc(allTips, 50);
   const hostRows = await db.select().from(schema.hostSubscriptions).orderBy(desc(schema.hostSubscriptions.id)).limit(50);
   const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id)).limit(100);
-  const boostRows = await db.select().from(schema.boosts).orderBy(desc(schema.boosts.id)).limit(100);
   const allBoosts = await db.select().from(schema.boosts);
+  const boostRows = topByIdDesc(allBoosts, 100);
   const hostTierRows = await db.select().from(schema.hostBoostTiers).orderBy(asc(schema.hostBoostTiers.sortOrder), asc(schema.hostBoostTiers.amountCents));
   const photoRows = await db.select().from(schema.artistPhotos).orderBy(asc(schema.artistPhotos.sortOrder), asc(schema.artistPhotos.id));
-  const commentRows = await db.select().from(schema.comments).orderBy(desc(schema.comments.id)).limit(200);
   const allComments = await db.select().from(schema.comments);
+  const commentRows = topByIdDesc(allComments, 200);
   const reactionRows = await db.select().from(schema.trackReactions);
-  const followRows = await db.select().from(schema.follows).orderBy(desc(schema.follows.id)).limit(200);
   const allFollows = await db.select().from(schema.follows);
+  const followRows = topByIdDesc(allFollows, 200);
   const shopProductRows = await db.select().from(schema.shopProducts).orderBy(desc(schema.shopProducts.id));
-  const shopOrderRows = await db.select().from(schema.shopOrders).orderBy(desc(schema.shopOrders.id)).limit(100);
   const allShopOrders = await db.select().from(schema.shopOrders);
-  const liveSessionRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.status, "live")).orderBy(desc(schema.liveSessions.id));
+  const shopOrderRows = topByIdDesc(allShopOrders, 100);
+  const allLiveSessionRows = await db.select().from(schema.liveSessions);
+  const liveSessionRows = allLiveSessionRows.filter((s) => s.status === "live").sort((a, b) => b.id - a.id);
   const liveListenerRows = await db
     .select()
     .from(schema.liveListeners)
@@ -1090,18 +1102,17 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   for (const row of liveListenerRows) {
     listeningNowBySession.set(row.sessionId, (listeningNowBySession.get(row.sessionId) ?? 0) + 1);
   }
-  const allLiveSessionRows = await db.select().from(schema.liveSessions);
   const liveQueueRows = await db.select().from(schema.liveQueueItems).orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
   const offlineSubmissionRows = await db.select().from(schema.offlineSubmissions).orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
   const liveChatRows = await db.select().from(schema.liveChatMessages).orderBy(desc(schema.liveChatMessages.id)).limit(300);
   const playlistRows = await db.select().from(schema.playlists).orderBy(desc(schema.playlists.id));
   const playlistTrackRows = await db.select().from(schema.playlistTracks).orderBy(asc(schema.playlistTracks.sortOrder), asc(schema.playlistTracks.id));
-  const librarySaveRows = await db.select().from(schema.librarySaves).orderBy(desc(schema.librarySaves.id)).limit(500);
   const allLibrarySaves = await db.select().from(schema.librarySaves);
+  const librarySaveRows = topByIdDesc(allLibrarySaves, 500);
   const allPlaylistsForCharts = playlistRows;
   const queueRows = await db.select().from(schema.listenerQueue).orderBy(asc(schema.listenerQueue.sortOrder), asc(schema.listenerQueue.id)).limit(500);
-  const songRequestRows = await db.select().from(schema.songRequests).orderBy(desc(schema.songRequests.id)).limit(200);
   const allSongRequests = await db.select().from(schema.songRequests);
+  const songRequestRows = topByIdDesc(allSongRequests, 200);
   const allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
   const battleRows = await syncBattles(db, trackRows, allBattleResults);
   const allBattleVotes = await db.select().from(schema.battleVotes).orderBy(asc(schema.battleVotes.id));
@@ -1316,7 +1327,6 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
 
   // Tips totals: recompute from every tip row so headline numbers stay true.
   // Platform takes 10% of each tip; artist keeps 90%.
-  const allTips = await db.select().from(schema.tips);
   const tipsGrossTotal = allTips.reduce((sum, tip) => sum + tip.amountCents, 0);
   let platformCutTotal = 0;
   let artistTipsTotal = 0;
