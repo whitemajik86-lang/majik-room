@@ -5744,6 +5744,10 @@ function BattleSideCard({
   isPlaying,
   onPlay,
   onVote,
+  onAskRemove,
+  confirmingRemove,
+  onRemove,
+  removing,
 }: {
   side: BattleSide;
   role: "champion" | "challenger";
@@ -5757,6 +5761,10 @@ function BattleSideCard({
   isPlaying: boolean;
   onPlay: () => void;
   onVote: () => void;
+  onAskRemove?: () => void;
+  confirmingRemove?: boolean;
+  onRemove?: () => void;
+  removing?: boolean;
 }) {
   const pct = Math.min(100, Math.round((side.votes / Math.max(1, voteGoal)) * 100));
   const toGo = Math.max(0, voteGoal - side.votes);
@@ -5802,6 +5810,28 @@ function BattleSideCard({
       >
         {!battleLive ? "WAITING FOR A CHALLENGER" : myVote ? "VOTED" : votedAny ? "VOTE CAST" : `VOTE — ${side.trackTitle.toUpperCase()}`}
       </button>
+      {onRemove && onAskRemove && (
+        confirmingRemove ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            disabled={removing}
+            aria-label={`Confirm removing ${side.trackTitle} from the battle`}
+            className="mt-2 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50"
+          >
+            Tap again to remove
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onAskRemove}
+            aria-label={`Remove ${side.trackTitle} from the battle`}
+            className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-xs font-bold text-[var(--dim)]"
+          >
+            Remove from battle
+          </button>
+        )
+      )}
     </div>
   );
 }
@@ -5827,6 +5857,7 @@ function BattleMatchup({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [decidedInfo, setDecidedInfo] = useState<{ winnerTitle: string; winnerVotes: number; loserVotes: number } | null>(null);
+  const [confirmRemoveKey, setConfirmRemoveKey] = useState<"champion" | "challenger" | null>(null);
 
   const vote = useMutation({
     mutationFn: (trackId: number) => api.voteBattle({ battleId: battle.id, trackId, voterName: listenerName.trim() }),
@@ -5845,6 +5876,17 @@ function BattleMatchup({
       } else {
         setNotice("Vote counted. First song to 1,000 takes the category.");
       }
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
+
+  const removeFromBattle = useMutation({
+    mutationFn: (trackId: number) => api.removeFromBattle({ battleId: battle.id, trackId }),
+    onError: (e) => setError(e instanceof Error ? e.message : "That removal didn't go through — try again."),
+    onSuccess: (res) => {
+      setError("");
+      setConfirmRemoveKey(null);
+      setNotice(`“${res.removedTitle}” is out of the battle — the matchup ended and it's in Battle History as ended, not a win.`);
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
   });
@@ -5908,6 +5950,10 @@ function BattleMatchup({
             isPlaying={playing}
             onPlay={() => playSide(champ.trackId)}
             onVote={() => castVote(champ.trackId)}
+            onAskRemove={() => setConfirmRemoveKey("champion")}
+            confirmingRemove={confirmRemoveKey === "champion"}
+            onRemove={() => removeFromBattle.mutate(champ.trackId)}
+            removing={removeFromBattle.isPending}
           />
           <div className="flex items-center justify-center">
             <span className="font-display flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-lg text-[var(--on-accent)]">VS</span>
@@ -5924,6 +5970,10 @@ function BattleMatchup({
             isPlaying={playing}
             onPlay={() => playSide(chall.trackId)}
             onVote={() => castVote(chall.trackId)}
+            onAskRemove={() => setConfirmRemoveKey("challenger")}
+            confirmingRemove={confirmRemoveKey === "challenger"}
+            onRemove={() => removeFromBattle.mutate(chall.trackId)}
+            removing={removeFromBattle.isPending}
           />
         </div>
       ) : champ ? (
@@ -5941,6 +5991,10 @@ function BattleMatchup({
             isPlaying={playing}
             onPlay={() => playSide(champ.trackId)}
             onVote={() => {}}
+            onAskRemove={() => setConfirmRemoveKey("champion")}
+            confirmingRemove={confirmRemoveKey === "champion"}
+            onRemove={() => removeFromBattle.mutate(champ.trackId)}
+            removing={removeFromBattle.isPending}
           />
           <div className="flex items-center rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6">
             <p className="text-sm text-[var(--dim)]">
@@ -6066,15 +6120,29 @@ function BattlesTab({
           {results.map((r) => (
             <li key={r.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm">
-                  <Crown size={13} className="mr-1 inline text-[var(--accent)]" />
-                  <span className="font-bold">{r.winnerTitle}</span>
-                  <span className="text-[var(--dim)]"> · {r.winnerArtistName}</span>
-                  <span className="mx-1.5 text-[var(--dim)]">beat</span>
-                  <span className="font-semibold">{r.loserTitle}</span>
-                  <span className="text-[var(--dim)]"> · {r.loserArtistName}</span>
-                </p>
-                <span className="font-display shrink-0 text-sm">{r.winnerVotes.toLocaleString()} – {r.loserVotes.toLocaleString()}</span>
+                {r.outcome === "withdrawn" ? (
+                  <p className="text-sm">
+                    <span className="font-bold">{r.loserTitle}</span>
+                    <span className="text-[var(--dim)]"> · {r.loserArtistName}</span>
+                    <span className="mx-1.5 text-[var(--dim)]">was removed from the battle — matchup ended, no winner</span>
+                  </p>
+                ) : (
+                  <p className="text-sm">
+                    <Crown size={13} className="mr-1 inline text-[var(--accent)]" />
+                    <span className="font-bold">{r.winnerTitle}</span>
+                    <span className="text-[var(--dim)]"> · {r.winnerArtistName}</span>
+                    <span className="mx-1.5 text-[var(--dim)]">beat</span>
+                    <span className="font-semibold">{r.loserTitle}</span>
+                    <span className="text-[var(--dim)]"> · {r.loserArtistName}</span>
+                  </p>
+                )}
+                <span className="font-display shrink-0 text-sm">
+                  {r.outcome === "withdrawn"
+                    ? r.winnerTitle
+                      ? `${r.winnerVotes.toLocaleString()} – ${r.loserVotes.toLocaleString()} votes in`
+                      : `${r.loserVotes.toLocaleString()} votes in`
+                    : `${r.winnerVotes.toLocaleString()} – ${r.loserVotes.toLocaleString()}`}
+                </span>
               </div>
               <p className="mt-1 text-xs text-[var(--dim)]">
                 {r.genre} · {new Date(r.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}

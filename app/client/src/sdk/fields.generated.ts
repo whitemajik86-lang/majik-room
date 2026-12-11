@@ -1051,5 +1051,21 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "maxLength": 60
     }
+  },
+  "removeFromBattle": {
+    "battleId": {
+      "name": "battleId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
   }
 } as const;

@@ -1,6 +1,6 @@
 // Tiny Drizzle-compatible migrator.
 //
-// Applies the SQL migrations in `app/drizzle/` (0001–0018) in journal order,
+// Applies the SQL migrations in `app/drizzle/` (0001–0019) in journal order,
 // recording each one in `__drizzle_migrations` exactly the way drizzle-kit
 // does: the recorded hash is the sha256 of the migration file's bytes, so a
 // database migrated by drizzle-kit and one migrated here agree, and already

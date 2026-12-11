@@ -127,6 +127,13 @@
       "when": 1796936590591,
       "tag": "0018_add_auto_dj_to_live_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796953380771,
+      "tag": "0019_add_battle_removal",
+      "breakpoints": true
     }
   ]
 }

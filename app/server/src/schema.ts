@@ -47,6 +47,10 @@ export const tracks = sqliteTable("tracks", {
   explicit: integer("explicit").notNull().default(0),
   plays: integer("plays").notNull().default(0),
   likes: integer("likes").notNull().default(0),
+  // 1 = the song was pulled out of Battle of the Songs (see removeFromBattle)
+  // and must never step up as champion or challenger again. The track stays
+  // on the platform — this only takes it out of battles.
+  battleOptOut: integer("battle_opt_out").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -300,6 +304,10 @@ export const battleResults = sqliteTable("battle_results", {
   loserArtistName: text("loser_artist_name").notNull().default(""),
   winnerVotes: integer("winner_votes").notNull().default(0),
   loserVotes: integer("loser_votes").notNull().default(0),
+  // "win" = first to 1,000 votes took the matchup. "withdrawn" = the matchup
+  // ended because a song was pulled out of the battle (see removeFromBattle):
+  // never a win, never a crown — streaks and win counts only count "win".
+  outcome: text("outcome", { enum: ["win", "withdrawn"] }).notNull().default("win"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

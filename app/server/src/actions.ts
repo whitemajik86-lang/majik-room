@@ -406,6 +406,7 @@ const battleResultOut = z.object({
   loserArtistName: z.string(),
   winnerVotes: z.number(),
   loserVotes: z.number(),
+  outcome: z.string(),
   createdAt: z.string(),
 });
 
@@ -702,7 +703,11 @@ async function syncBattles(db: Db, trackRows: TrackRow[], resultRows: BattleResu
   }
 
   const out: BattleRow[] = [];
-  for (const [genre, genreTracks] of genres) {
+  for (const [genre, allGenreTracks] of genres) {
+    // Songs pulled out of battles (see removeFromBattle) never fight again:
+    // they are left out of the eligible list, but the genre is still visited
+    // so a stale battle row gets parked as waiting instead of lingering.
+    const genreTracks = allGenreTracks.filter((t) => t.battleOptOut !== 1);
     const results = resultRows.filter((r) => r.genre === genre);
     const ranked = [...genreTracks].sort((a, b) => b.plays - a.plays || a.id - b.id);
     let battle = byGenre.get(genre) ?? null;
@@ -753,7 +758,13 @@ async function syncBattles(db: Db, trackRows: TrackRow[], resultRows: BattleResu
       resetVotes;
     if (changed) {
       if (resetVotes) {
-        await db.delete(schema.battleVotes).where(eq(schema.battleVotes.battleId, battle.id));
+        // Only the outgoing matchup's votes go: votes from earlier rounds are
+        // history (a decided win keeps them), and an ended matchup's votes
+        // stay on the record. The round bump in voteBattle / removeFromBattle
+        // already scopes old votes out of the one-vote-per-matchup check.
+        await db
+          .delete(schema.battleVotes)
+          .where(and(eq(schema.battleVotes.battleId, battle.id), eq(schema.battleVotes.round, battle.round)));
       }
       await db
         .update(schema.battles)
@@ -958,6 +969,8 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
     let streak = 0;
     if (b.championTrackId != null) {
       for (const r of genreResults) {
+        // A withdrawn matchup is not a win — it breaks the streak.
+        if (r.outcome !== "win") break;
         if (r.winnerTrackId === b.championTrackId) streak += 1;
         else break;
       }
@@ -988,6 +1001,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
     loserArtistName: r.loserArtistName,
     winnerVotes: r.winnerVotes,
     loserVotes: r.loserVotes,
+    outcome: r.outcome,
     createdAt: r.createdAt.toISOString(),
   }));
 
@@ -1424,6 +1438,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   // Battle wins per artist (from decided battle history) and current crowns.
   const battleWinsByArtist = new Map<number, number>();
   for (const r of allBattleResults) {
+    if (r.outcome !== "win") continue;
     if (r.winnerTrackId == null) continue;
     const ownerId = trackArtistId.get(r.winnerTrackId);
     if (ownerId != null) battleWinsByArtist.set(ownerId, (battleWinsByArtist.get(ownerId) ?? 0) + 1);
@@ -1734,7 +1749,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       pendingSongRequestCount: allSongRequests.filter((r) => r.status === "pending").length,
       activeBattleCount: battleRows.filter((b) => b.status === "active").length,
       battleVoteCount: allBattleVotes.length,
-      battlesDecidedCount: allBattleResults.length,
+      battlesDecidedCount: allBattleResults.filter((r) => r.outcome === "win").length,
       crownsHeldCount,
       trophiesEarnedCount,
       badgesEarnedCount,
@@ -3454,7 +3469,7 @@ export const Actions = {
         loserVotes: isChampion ? challengerVotes : championVotes,
       });
       const allResults = await db.select().from(schema.battleResults);
-      const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre);
+      const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre && t.battleOptOut !== 1);
       const nextChallenger = pickBattleChallenger(genreTracks, winnerTrack.id, allResults.filter((r) => r.genre === battle.genre));
       await db
         .update(schema.battles)
@@ -3477,6 +3492,81 @@ export const Actions = {
         winnerTrackId: winnerTrack.id,
         winnerTitle: winnerTrack.title,
       };
+    },
+  }),
+
+  removeFromBattle: defineAction({
+    description:
+      "Pulls a song out of its Battle of the Songs matchup. The song is marked out of battles so it never steps up as champion or challenger again, the matchup ends and is recorded in Battle History as ended (never a win), and the track itself stays on the platform. Challenger removed: the champion keeps the crown and the next song in the category steps up (or the matchup waits if none is left). Champion removed: the challenger does NOT auto-promote — both sides clear and the category has no champion until the next load re-forms the battle from the remaining songs, top song taking the crown by the normal rule.",
+    request: z.object({
+      battleId: z.number().int().positive(),
+      trackId: z.number().int().positive(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      role: z.enum(["champion", "challenger"]),
+      removedTitle: z.string(),
+    }),
+    async handler(ctx, args): Promise<{ ok: boolean; role: "champion" | "challenger"; removedTitle: string }> {
+      const db = ctx.db<typeof schema>();
+      // Sync first so the removal lands on the current matchup (e.g. a song
+      // was uploaded or removed since the page loaded).
+      const allTracks = await db.select().from(schema.tracks);
+      const allResultRows = await db.select().from(schema.battleResults);
+      await syncBattles(db, allTracks, allResultRows);
+      const battleRows = await db.select().from(schema.battles).where(eq(schema.battles.id, args.battleId)).limit(1);
+      const battle = battleRows[0];
+      if (!battle) throw new Error("That battle doesn't exist anymore.");
+      const isChampion = args.trackId === battle.championTrackId;
+      const isChallenger = args.trackId === battle.challengerTrackId;
+      if (!isChampion && !isChallenger) throw new Error("That song isn't in this battle.");
+      const trackRows = await db.select().from(schema.tracks);
+      const removedTrack = trackRows.find((t) => t.id === args.trackId);
+      if (!removedTrack) throw new Error("That song isn't on the platform anymore.");
+      const otherTrack = isChampion
+        ? trackRows.find((t) => t.id === battle.challengerTrackId)
+        : trackRows.find((t) => t.id === battle.championTrackId);
+      const artistRows = await db.select().from(schema.artists);
+      const artistNameOf = (artistId: number) => artistRows.find((a) => a.id === artistId)?.name ?? "Unknown artist";
+
+      // 1. Mark the song out of battles so syncBattles never puts it back in
+      // as champion or challenger. The track itself stays on the platform.
+      await db.update(schema.tracks).set({ battleOptOut: 1 }).where(eq(schema.tracks.id, args.trackId));
+
+      // 2. Record the ended matchup in Battle History as ended, never a win.
+      await db.insert(schema.battleResults).values({
+        genre: battle.genre,
+        winnerTrackId: otherTrack ? otherTrack.id : null,
+        loserTrackId: removedTrack.id,
+        winnerTitle: otherTrack ? otherTrack.title : "",
+        winnerArtistName: otherTrack ? artistNameOf(otherTrack.artistId) : "",
+        loserTitle: removedTrack.title,
+        loserArtistName: artistNameOf(removedTrack.artistId),
+        winnerVotes: isChampion ? battle.challengerVotes : battle.championVotes,
+        loserVotes: isChampion ? battle.championVotes : battle.challengerVotes,
+        outcome: "withdrawn",
+      });
+
+      // 3. End the matchup. Challenger removed: the champion keeps the crown
+      // and waits for the next song to step up. Champion removed: the
+      // challenger does NOT auto-promote — both sides clear and the category
+      // has no champion until the next load re-forms the battle from the
+      // remaining songs (top song takes the crown by the normal rule). The
+      // round bumps so the ended matchup's votes stay on the record and can't
+      // block votes in the next matchup; nothing is deleted.
+      await db
+        .update(schema.battles)
+        .set({
+          championTrackId: isChampion ? null : battle.championTrackId,
+          challengerTrackId: null,
+          championVotes: 0,
+          challengerVotes: 0,
+          round: battle.round + 1,
+          status: "waiting",
+        })
+        .where(eq(schema.battles.id, battle.id));
+      ctx.invalidateQueries();
+      return { ok: true, role: isChampion ? "champion" : "challenger", removedTitle: removedTrack.title };
     },
   }),
 } satisfies ActionsModule;
