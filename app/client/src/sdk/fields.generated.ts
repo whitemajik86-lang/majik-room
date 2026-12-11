@@ -62,6 +62,15 @@ export const FIELDS: ActionFields<typeof Actions> = {
       }
     }
   },
+  "claimArtistProfile": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
   "updateArtist": {
     "id": {
       "name": "id",

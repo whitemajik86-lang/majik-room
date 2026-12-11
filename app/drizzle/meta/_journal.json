@@ -134,6 +134,13 @@
       "when": 1796953380771,
       "tag": "0019_add_battle_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796955138720,
+      "tag": "0020_add_auth_tables",
+      "breakpoints": true
     }
   ]
 }

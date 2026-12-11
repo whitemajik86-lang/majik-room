@@ -340,3 +340,31 @@ export const reports = sqliteTable("reports", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// Email + password accounts for artists and hosts. Browsing and listening
+// stay open — an account is only needed for artist/host actions. One
+// account owns at most one artist profile (artist_id); the profile's
+// private stats are only ever sent to that account.
+export const users = sqliteTable("users", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  email: text("email").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  displayName: text("display_name").notNull(),
+  artistId: integer("artist_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Server-side sessions: the browser holds only a random token in an
+// HttpOnly cookie; the token's sha256 is what's stored here, so a database
+// leak never hands out live sessions. Expired rows are pruned on lookup.
+export const sessions = sqliteTable("sessions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

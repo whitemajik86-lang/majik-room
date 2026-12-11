@@ -23,7 +23,8 @@
 //                     on Railway set to /data/majik-room.db, a volume)
 //   MEDIA_DIR       — uploaded-file directory (default <deploy>/data/media;
 //                     on Railway set to /data/media, the same volume)
-//   SESSION_SECRET  — reserved for future auth; not used by the app yet
+//   SESSION_SECRET  — not used: sessions are random bearer tokens stored
+//                     server-side (see server/src/auth.ts), not signed JWTs
 //   STRIPE_*        — Stripe keys; not used yet (money features stay
 //                     ledger-only until Stripe is connected)
 
@@ -32,12 +33,23 @@ import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { z } from "zod";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema";
 import { Actions } from "./actions";
 import { BlobStore } from "./blobs";
 import { runMigrations } from "./migrate";
+import {
+  SESSION_COOKIE,
+  SESSION_MAX_AGE_SECONDS,
+  createSession,
+  destroySession,
+  logInUser,
+  parseSessionCookie,
+  resolveSessionUser,
+  signUpUser,
+} from "./auth";
 import type { ActionDefinition, Ctx } from "./sdk";
 
 const DEPLOY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -102,10 +114,75 @@ async function main(): Promise<void> {
   if (seededDb) console.log("[majik-room] database seeded from the export");
 
   const app = express();
+  // Railway terminates TLS at the edge and forwards the proto — trust it so
+  // req.secure is right and the session cookie gets the Secure flag on HTTPS.
+  app.set("trust proxy", 1);
   app.use(express.json({ limit: "100mb" }));
 
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ ok: true, time: new Date().toISOString() });
+  });
+
+  // Email + password accounts for artists and hosts. Browsing and listening
+  // stay open — these endpoints are only for signing up / logging in. The
+  // session lives in an HttpOnly cookie (Secure on HTTPS); the browser never
+  // sees the token value in JavaScript.
+  const signUpBody = z.object({
+    email: z.string().min(3).max(120),
+    password: z.string().min(8).max(200),
+    displayName: z.string().trim().min(1).max(80),
+  });
+  const logInBody = z.object({
+    email: z.string().min(3).max(120),
+    password: z.string().min(1).max(200),
+  });
+  const setSessionCookie = (res: Response, token: string, req: Request) => {
+    const secure = req.secure ? "; Secure" : "";
+    res.setHeader(
+      "Set-Cookie",
+      `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}; SameSite=Lax${secure}`,
+    );
+  };
+  const authError = (res: Response, err: unknown) => {
+    res.status(400).json({ error: err instanceof Error ? err.message : "That didn't go through — try again." });
+  };
+
+  app.post("/auth/signup", async (req: Request, res: Response) => {
+    const parsed = signUpBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: readableZodMessage(parsed.error) });
+      return;
+    }
+    try {
+      const user = await signUpUser(db, parsed.data);
+      const session = await createSession(db, user.id);
+      setSessionCookie(res, session.token, req);
+      res.json({ user });
+    } catch (err) {
+      authError(res, err);
+    }
+  });
+
+  app.post("/auth/login", async (req: Request, res: Response) => {
+    const parsed = logInBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: readableZodMessage(parsed.error) });
+      return;
+    }
+    try {
+      const user = await logInUser(db, parsed.data);
+      const session = await createSession(db, user.id);
+      setSessionCookie(res, session.token, req);
+      res.json({ user });
+    } catch (err) {
+      authError(res, err);
+    }
+  });
+
+  app.post("/auth/logout", async (req: Request, res: Response) => {
+    await destroySession(db, parseSessionCookie(req.headers.cookie));
+    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
+    res.json({ ok: true });
   });
 
   // Typed RPC: the client POSTs { action, args, actionCallId } and reads
@@ -140,6 +217,9 @@ async function main(): Promise<void> {
       db: (() => db) as unknown as Ctx["db"],
       blobs,
       invalidateQueries: () => {},
+      // Whoever's session cookie this is — null when browsing logged out.
+      // Artist/host actions check it; listeners never need it.
+      user: await resolveSessionUser(db, parseSessionCookie(req.headers.cookie)),
     };
     try {
       const result = await def.handler(ctx, parsedArgs.data);
@@ -153,7 +233,15 @@ async function main(): Promise<void> {
       res.json({ data: parsedResult.data });
     } catch (err) {
       console.error(`[majik-room] action ${body.action} failed:`, err);
-      res.status(500).json({ error: err instanceof Error ? err.message : "action failed" });
+      const message = err instanceof Error ? err.message : "action failed";
+      // Auth refusals get their real status so the client treats them as
+      // permanent (no retry) and shows the plain sentence.
+      const status = message.startsWith("Log in")
+        ? 401
+        : message.startsWith("That's not your") || message.startsWith("Only the platform owner")
+          ? 403
+          : 500;
+      res.status(status).json({ error: message });
     }
   });
 

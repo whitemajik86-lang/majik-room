@@ -65,6 +65,14 @@ export type SpaceDb<TSchema extends Record<string, unknown> = Record<string, nev
 export type SpaceDbAccessor = <TSchema extends Record<string, unknown> = Record<string, never>>() => SpaceDb<TSchema>;
 
 /** Per-invocation context passed to every action handler. */
+export interface AuthUser {
+  readonly id: number;
+  readonly email: string;
+  readonly displayName: string;
+  /** The artist profile this account owns, or null if it has none yet. */
+  readonly artistId: number | null;
+}
+
 export interface Ctx {
   readonly slug: string;
   readonly invocationId: string;
@@ -72,6 +80,8 @@ export interface Ctx {
   readonly blobs: BlobClient;
   /** No-op standalone (see header comment). Kept so action code is untouched. */
   invalidateQueries(): void;
+  /** The logged-in artist/host account for this request, or null when browsing logged out. */
+  readonly user: AuthUser | null;
 }
 
 export interface ActionDefinition<

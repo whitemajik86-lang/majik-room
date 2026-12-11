@@ -27,6 +27,8 @@ Library,
 ListMusic,
 ListOrdered,
 ListPlus,
+LogIn,
+LogOut,
 Medal,
 MessageCircle,
 Mic2,
@@ -67,6 +69,7 @@ import defaultCover from "./assets/default-cover.webp";
 import defaultAvatar from "./assets/default-avatar.webp";
 
 type Platform = ApiResponse<typeof api, "getPlatform">;
+type Viewer = NonNullable<Platform["viewer"]>;
 type Artist = Platform["artists"][number];
 type Track = Platform["tracks"][number];
 type Tip = Platform["tips"][number];
@@ -153,6 +156,99 @@ function getListenerKey(): string {
   }
 }
 
+// Sign up / log in for artists and hosts. Listening stays free — an account
+// is only for running a profile, uploads, shop, and a station. The session
+// lives in an HttpOnly cookie set by /auth/*, so the client just calls those
+// endpoints and refreshes the platform data to pick up the viewer.
+function AuthModal({ mode, onClose, onModeChange }: {
+  mode: "login" | "signup";
+  onClose: () => void;
+  onModeChange: (mode: "login" | "signup") => void;
+}) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!email.trim() || !email.includes("@")) { setError("Enter a valid email address."); return; }
+    if (password.length < 8) { setError("Password needs at least 8 characters."); return; }
+    if (mode === "signup" && !displayName.trim()) { setError("Enter your artist name — that's the name on your profile."); return; }
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch(`./auth/${mode}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          mode === "signup"
+            ? { email: email.trim(), password, displayName: displayName.trim() }
+            : { email: email.trim(), password },
+        ),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
+      await queryClient.invalidateQueries({ queryKey: ["platform"] });
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't go through — try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={mode === "signup" ? "Sign up" : "Log in"}>
+      <div className="w-full max-w-md rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="font-display text-lg">{mode === "signup" ? "SIGN UP — ARTISTS & HOSTS" : "LOG IN"}</h3>
+            <p className="text-sm text-[var(--dim)]">
+              {mode === "signup"
+                ? "One account per artist. Listening stays free — this is only for running your profile, uploads, shop, and station."
+                : "Welcome back — your profile, uploads, and station are waiting."}
+            </p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="p-2 text-[var(--dim)]">
+            <X size={20} />
+          </button>
+        </div>
+        <form onSubmit={submit} className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="auth-email" className="text-sm font-medium">Email</label>
+            <input id="auth-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          {mode === "signup" && (
+            <div>
+              <label htmlFor="auth-name" className="text-sm font-medium">Artist name</label>
+              <input id="auth-name" type="text" autoComplete="nickname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="White Majik" maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <p className="mt-1 text-xs text-[var(--dim)]">This is the name on your artist profile — use the same name if you already have a profile here.</p>
+            </div>
+          )}
+          <div>
+            <label htmlFor="auth-password" className="text-sm font-medium">Password</label>
+            <input id="auth-password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            {mode === "signup" ? <UserPlus size={17} /> : <LogIn size={17} />} {busy ? "Hold on…" : mode === "signup" ? "Create my account" : "Log in"}
+          </button>
+        </form>
+        <p className="mt-3 text-center text-sm text-[var(--dim)]">
+          {mode === "signup" ? (
+            <>Already have an account? <button type="button" onClick={() => onModeChange("login")} className="font-bold text-[var(--accent)]">Log in</button></>
+          ) : (
+            <>New here? <button type="button" onClick={() => onModeChange("signup")} className="font-bold text-[var(--accent)]">Sign up</button></>
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({}) });
@@ -195,6 +291,15 @@ export function App() {
 
   const data = platform.data;
   const tracks = useMemo(() => data?.tracks ?? [], [data]);
+
+  // The logged-in artist/host account, or null when browsing logged out.
+  // Listening stays free — this only gates artist/host actions.
+  const viewer = data?.viewer ?? null;
+  const [authOpen, setAuthOpen] = useState<null | "login" | "signup">(null);
+  const logOut = async () => {
+    try { await fetch("./auth/logout", { method: "POST" }); } catch { /* already out */ }
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+  };
 
   // While any station is on air, keep the whole page breathing — the ticker,
   // the listening-now counts and the live boards refresh on their own.
@@ -349,6 +454,23 @@ export function App() {
             <button type="button" onClick={() => setTab("host")} className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
               <Radio size={16} /> Become a Host — $2.99/mo
             </button>
+            {viewer ? (
+              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--gold)] bg-black/60 px-4 py-2 text-sm font-bold text-[var(--gold)]">
+                <UserCheck size={16} /> {viewer.displayName}
+                <button type="button" onClick={() => void logOut()} className="inline-flex items-center gap-1 text-xs font-bold text-white underline underline-offset-2">
+                  <LogOut size={13} /> Log out
+                </button>
+              </span>
+            ) : (
+              <>
+                <button type="button" onClick={() => setAuthOpen("login")} className="inline-flex items-center gap-2 rounded-full border border-[var(--gold)] bg-black/60 px-4 py-2 text-sm font-bold text-[var(--gold)]">
+                  <LogIn size={16} /> Log in
+                </button>
+                <button type="button" onClick={() => setAuthOpen("signup")} className="inline-flex items-center gap-2 rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-bold text-black">
+                  <UserPlus size={16} /> Sign up
+                </button>
+              </>
+            )}
             {data && data.stats.liveNowCount > 0 && (
               <button type="button" onClick={() => setTab("live")} className="onair-badge inline-flex items-center gap-2 rounded-full bg-[#e8112d] px-4 py-2 text-sm font-bold text-white">
                 <span className="relative flex h-2 w-2">
@@ -634,6 +756,8 @@ export function App() {
             artists={data.artists}
             tracks={tracks}
             liveSessions={data.liveSessions}
+            viewer={viewer}
+            onNeedLogin={() => setAuthOpen("signup")}
             listenerName={listenerName}
             onListenerNameChange={saveListenerName}
             onPlay={playTrack}
@@ -719,11 +843,13 @@ export function App() {
           />
         )}
 
-        {data && tab === "upload" && <UploadTab artists={data.artists} onDone={() => setTab("listen")} />}
+        {data && tab === "upload" && <UploadTab artists={data.artists} viewer={viewer} onDone={() => setTab("listen")} onNeedLogin={() => setAuthOpen("login")} onGoArtists={() => setTab("artists")} />}
 
         {data && tab === "host" && (
           <HostTab
             artists={data.artists}
+            viewer={viewer}
+            onNeedLogin={() => setAuthOpen("login")}
             subscriptions={data.hostSubscriptions}
             hostPlan={data.hostPlan}
             hostCount={data.stats.hostCount}
@@ -805,6 +931,10 @@ export function App() {
           </p>
         </footer>
       </main>
+
+      {authOpen && (
+        <AuthModal mode={authOpen} onClose={() => setAuthOpen(null)} onModeChange={setAuthOpen} />
+      )}
 
       {tipTarget && (
         <TipPanel
@@ -2401,6 +2531,8 @@ function ArtistsTab({
   artists,
   tracks,
   liveSessions,
+  viewer,
+  onNeedLogin,
   listenerName,
   onListenerNameChange,
   onPlay,
@@ -2414,6 +2546,8 @@ function ArtistsTab({
   artists: Artist[];
   tracks: Track[];
   liveSessions: LiveSession[];
+  viewer: Viewer | null;
+  onNeedLogin: () => void;
   listenerName: string;
   onListenerNameChange: (n: string) => void;
   onPlay: (track: Track) => void;
@@ -2424,8 +2558,19 @@ function ArtistsTab({
   onReport: (track: Track) => void;
   onSeeTracks: (artistId: number) => void;
 }) {
+  const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [createHint, setCreateHint] = useState("");
+  const [claimError, setClaimError] = useState("");
+  const claim = useMutation({
+    mutationFn: (artistId: number) => api.claimArtistProfile({ artistId }),
+    onSuccess: () => {
+      setClaimError("");
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setClaimError(e instanceof Error ? e.message : "Couldn't claim that profile."),
+  });
 
   return (
     <section aria-label="Artists" className="pt-4">
@@ -2433,22 +2578,29 @@ function ArtistsTab({
         <h2 className="font-display text-xl">ARTISTS</h2>
         <button
           type="button"
-          onClick={() => setShowCreate((v) => !v)}
+          onClick={() => {
+            if (!viewer) { onNeedLogin(); return; }
+            if (viewer.artistId != null) { setCreateHint("Your account already has an artist profile — edit it below."); return; }
+            setCreateHint("");
+            setShowCreate((v) => !v);
+          }}
           className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
         >
           <Plus size={16} /> Add artist
         </button>
       </div>
+      {createHint && <p className="mt-2 text-sm text-[var(--dim)]">{createHint}</p>}
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Every profile carries its <span className="font-bold text-white">trophy case</span> — earned, never given. Win a Battle of the Songs and the <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">crown sits on your profile</span> while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.</p>
       {showCreate && <ArtistCreateForm onDone={() => setShowCreate(false)} />}
 
       <div className="mt-4 space-y-4">
         {artists.map((artist) => {
           const own = tracks.filter((t) => t.artistId === artist.id);
-          // Stats are private: only the artist themself sees them, matched by the
-          // viewer name they entered at the top of Listen. Everyone else sees the
-          // profile without the stats line.
-          const isOwnProfile = listenerName.trim().length > 0 && listenerName.trim().toLowerCase() === artist.name.trim().toLowerCase();
+          // Stats are private: only the logged-in account that owns this
+          // profile sees them. Everyone else sees the profile without the
+          // stats line — the numbers never even reach their browser.
+          const isOwnProfile = viewer?.artistId === artist.id;
+          const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
             <article key={artist.id} className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
               {artist.bannerUrl && <img src={artist.bannerUrl} alt="" className="h-28 w-full object-cover sm:h-36" />}
@@ -2495,6 +2647,7 @@ function ArtistsTab({
                   <p className="mt-1 whitespace-pre-wrap text-sm text-[#cfcfd4]">{artist.bio || "No bio yet — hit Edit profile and tell people who you are."}</p>
                   {isOwnProfile && (
                     <p className="mt-2 text-xs text-[var(--dim)]">
+                      <span className="font-bold text-white">Your stats — only you see these: </span>
                       {artist.trackCount} tracks · {artist.totalPlays.toLocaleString()} plays · {artist.followerCount} followers · {money(artist.tipsCents)} kept from tips
                       {artist.tipsGrossCents > 0 && (
                         <span> ({money(artist.tipsGrossCents)} tipped · platform 10% {money(artist.platformCutFromTipsCents)})</span>
@@ -2520,14 +2673,27 @@ function ArtistsTab({
                 <button type="button" onClick={() => onSeeTracks(artist.id)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
                   See tracks
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingId(editingId === artist.id ? null : artist.id)}
-                  className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
-                >
-                  <Pencil size={14} /> Edit profile
-                </button>
+                {canClaim && (
+                  <button
+                    type="button"
+                    onClick={() => claim.mutate(artist.id)}
+                    disabled={claim.isPending}
+                    className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"
+                  >
+                    <UserCheck size={14} /> {claim.isPending ? "Claiming…" : "Claim this profile"}
+                  </button>
+                )}
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(editingId === artist.id ? null : artist.id)}
+                    className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+                  >
+                    <Pencil size={14} /> Edit profile
+                  </button>
+                )}
               </div>
+              {claimError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{claimError}</p>}
               {editingId === artist.id && <ArtistEditForm artist={artist} onDone={() => setEditingId(null)} />}
               <ArtistGallery artist={artist} />
               {own.length > 0 && (
@@ -2912,10 +3078,11 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
   );
 }
 
-function UploadTab({ artists, onDone }: { artists: Artist[]; onDone: () => void }) {
+function UploadTab({ artists, viewer, onDone, onNeedLogin, onGoArtists }: { artists: Artist[]; viewer: Viewer | null; onDone: () => void; onNeedLogin: () => void; onGoArtists: () => void }) {
   const queryClient = useQueryClient();
   const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({}) });
-  const [artistId, setArtistId] = useState<number>(artists[0]?.id ?? 0);
+  // Uploads always go to the logged-in account's own profile — never anyone else's.
+  const artistId = viewer?.artistId ?? 0;
   const [title, setTitle] = useState("");
   const [genre, setGenre] = useState(GENRES[0] ?? "Hip-Hop / Rap");
   const [description, setDescription] = useState("");
@@ -2972,7 +3139,31 @@ function UploadTab({ artists, onDone }: { artists: Artist[]; onDone: () => void 
     upload.mutate();
   };
 
-  const myTracks = platform.data?.tracks ?? [];
+  const myTracks = (platform.data?.tracks ?? []).filter((t) => viewer?.artistId === t.artistId);
+
+  // Uploading is for artist accounts only — listeners keep browsing free.
+  if (!viewer) {
+    return (
+      <section aria-label="Upload and manage tracks" className="pt-4">
+        <h2 className="font-display text-xl">UPLOAD A TRACK</h2>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Uploading is for artist accounts — log in or sign up first. Listening stays free for everybody.</p>
+        <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+          <LogIn size={17} /> Log in / Sign up
+        </button>
+      </section>
+    );
+  }
+  if (viewer.artistId == null) {
+    return (
+      <section aria-label="Upload and manage tracks" className="pt-4">
+        <h2 className="font-display text-xl">UPLOAD A TRACK</h2>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You need an artist profile before you can upload — create yours first, then come back here.</p>
+        <button type="button" onClick={onGoArtists} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+          <Plus size={17} /> Create my artist profile
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Upload and manage tracks" className="pt-4">
@@ -2993,12 +3184,8 @@ function UploadTab({ artists, onDone }: { artists: Artist[]; onDone: () => void 
       <form onSubmit={submit} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="space-y-3">
           <div>
-            <label htmlFor="upload-artist" className="text-sm font-medium">Artist</label>
-            <select id="upload-artist" value={artistId} onChange={(e) => setArtistId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-              {artists.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
+            <span className="text-sm font-medium">Artist</span>
+            <p className="mt-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-semibold">{artists.find((a) => a.id === artistId)?.name ?? "Your profile"}</p>
           </div>
           <div>
             <label htmlFor="upload-title" className="text-sm font-medium">Track title</label>
@@ -3402,6 +3589,8 @@ function HostBoostPricingManager({
 
 function HostTab({
   artists,
+  viewer,
+  onNeedLogin,
   subscriptions,
   hostPlan,
   hostCount,
@@ -3415,6 +3604,8 @@ function HostTab({
   onSeeArtists,
 }: {
   artists: Artist[];
+  viewer: Viewer | null;
+  onNeedLogin: () => void;
   subscriptions: HostSub[];
   hostPlan: Platform["hostPlan"];
   hostCount: number;
@@ -3428,7 +3619,8 @@ function HostTab({
   onSeeArtists: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [artistId, setArtistId] = useState<number>(artists[0]?.id ?? 0);
+  // The host plan always signs up the logged-in account's own profile.
+  const artistId = viewer?.artistId ?? 0;
   const [subscriberName, setSubscriberName] = useState("");
   const [email, setEmail] = useState("");
   const [stationName, setStationName] = useState("");
@@ -3598,14 +3790,21 @@ function HostTab({
             <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">Your station “{stationName}” is recorded at {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
             <button type="button" onClick={onSeeArtists} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">See your profile</button>
           </div>
+        ) : !viewer ? (
+          <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4">
+            <p className="text-sm text-[#cfcfd4]">Hosting needs an artist account — log in or sign up first. Browsing stays free.</p>
+            <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
+              <LogIn size={16} /> Log in / Sign up
+            </button>
+          </div>
         ) : (
           <div className="mt-3 space-y-3">
             <div>
-              <label htmlFor="host-artist" className="text-sm font-medium">Artist profile</label>
-              <select id="host-artist" value={artistId} onChange={(e) => setArtistId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-                {artists.map((a) => (<option key={a.id} value={a.id}>{a.name}{a.isHost ? " — already a host" : ""}</option>))}
-              </select>
-              {artists.length === 0 && <p className="mt-1 text-xs text-[var(--dim)]">No artist profiles yet — add one in Artists first.</p>}
+              <span className="text-sm font-medium">Artist profile</span>
+              <p className="mt-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-semibold">
+                {artists.find((a) => a.id === artistId)?.name ?? "No profile yet"}{artists.find((a) => a.id === artistId)?.isHost ? " — already a host" : ""}
+              </p>
+              {viewer?.artistId == null && <p className="mt-1 text-xs text-[var(--dim)]">You don't have an artist profile yet — add one in Artists first.</p>}
             </div>
             <div>
               <label htmlFor="host-station" className="text-sm font-medium">Station name</label>
@@ -3681,7 +3880,7 @@ function HostTab({
                 <p className="mt-1 text-xs text-[var(--dim)]">
                   {sub.status === "pending_stripe" ? "Pending — starts charging when Stripe connects" : sub.status === "active" ? "Active" : "Cancelled"} · Signed up {new Date(sub.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                 </p>
-                {sub.status !== "cancelled" && (
+                {sub.status !== "cancelled" && viewer?.artistId === sub.artistId && (
                   confirmCancelId === sub.id ? (
                     <button type="button" onClick={() => cancel.mutate(sub.id)} className="mt-2 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)]">Tap again to cancel this host plan</button>
                   ) : (

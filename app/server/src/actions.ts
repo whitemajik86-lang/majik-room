@@ -1,6 +1,7 @@
-import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
+import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
 import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import * as schema from "./schema";
+import { claimArtistProfile } from "./auth";
 
 const fileInput = z.object({
   dataBase64: z.string().min(1).max(40_000_000),
@@ -560,6 +561,14 @@ const chartsOut = z.object({
 });
 
 const platformResponse = z.object({
+  viewer: z
+    .object({
+      id: z.number(),
+      email: z.string(),
+      displayName: z.string(),
+      artistId: z.number().nullable(),
+    })
+    .nullable(),
   artists: z.array(artistOut),
   tracks: z.array(trackOut),
   charts: chartsOut,
@@ -651,6 +660,40 @@ function decodeBase64(b64: string): Uint8Array {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
+}
+
+// Auth guards — browsing and listening stay open, artist/host actions don't.
+// Every guard throws a plain sentence the client shows as-is.
+function requireAuth(ctx: Ctx): AuthUser {
+  if (!ctx.user) throw new Error("Log in first — artist and host accounts only. Browsing and listening stay free.");
+  return ctx.user;
+}
+
+function requireOwnArtist(ctx: Ctx, artistId: number): AuthUser {
+  const user = requireAuth(ctx);
+  if (user.artistId !== artistId) {
+    throw new Error("That's not your artist profile — log in with the account that owns it.");
+  }
+  return user;
+}
+
+async function requireOwnTrack(ctx: Ctx, trackId: number): Promise<AuthUser> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, trackId)).limit(1);
+  const track = rows[0];
+  if (!track) throw new Error("That track doesn't exist anymore.");
+  return requireOwnArtist(ctx, track.artistId);
+}
+
+// The Review tab is the platform owner's moderation queue — only the
+// founder's account can resolve reports.
+async function requireFounder(ctx: Ctx): Promise<AuthUser> {
+  const user = requireAuth(ctx);
+  if (user.artistId == null) throw new Error("Only the platform owner can review reports.");
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1);
+  if (rows[0]?.isFounder !== 1) throw new Error("Only the platform owner can review reports.");
+  return user;
 }
 
 type Db = ReturnType<Ctx["db"]>;
@@ -1583,7 +1626,34 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   const badgesEarnedCount =
     artists.reduce((sum, a) => sum + a.badges.length, 0) + allListeners.reduce((sum, l) => sum + l.badges.length, 0);
 
+  // Private stats: money an artist keeps is only ever sent to the account
+  // that owns the profile. Everyone else gets the public profile with the
+  // money fields zeroed — the client only shows the stats line to the owner,
+  // and the numbers never reach anyone else's browser at all. Public counts
+  // (tracks, plays, followers) stay: plays already show on every track row
+  // and follower names already show on the profile. Charts stay public by
+  // White's call — they were computed above, before this strip.
+  const viewer = ctx.user
+    ? { id: ctx.user.id, email: ctx.user.email, displayName: ctx.user.displayName, artistId: ctx.user.artistId }
+    : null;
+  for (const a of artists) {
+    if (viewer?.artistId !== a.id) {
+      a.tipsCents = 0;
+      a.tipsGrossCents = 0;
+      a.platformCutFromTipsCents = 0;
+      a.boostEarningsCents = 0;
+      a.boostsGrossCents = 0;
+      a.platformCutFromBoostsCents = 0;
+      a.boostCount = 0;
+      a.shopGrossCents = 0;
+      a.shopEarningsCents = 0;
+      a.platformCutFromShopCents = 0;
+      a.shopSalesCount = 0;
+    }
+  }
+
   return {
+    viewer,
     charts,
     artists,
     tracks,
@@ -1908,6 +1978,10 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const user = requireAuth(ctx);
+      if (user.artistId != null) {
+        throw new Error("Your account already has an artist profile — edit that one from the Artists tab.");
+      }
       let avatarBlobKey: string | null = null;
       if (args.avatar) {
         avatarBlobKey = `avatars/${crypto.randomUUID()}`;
@@ -1933,8 +2007,26 @@ export const Actions = {
         })
         .returning();
       if (!row) throw new Error("createArtist: insert returned no rows");
+      // The new profile belongs to this account from the start.
+      await db.update(schema.users).set({ artistId: row.id }).where(eq(schema.users.id, user.id));
       ctx.invalidateQueries();
       return { id: row.id };
+    },
+  }),
+
+  claimArtistProfile: defineAction({
+    description:
+      "Links an existing artist profile to the logged-in account — how an artist claims a profile they already have (for example the founder profile). Only when the profile has no owner yet and its name matches the account's artist name.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean(), artistId: z.number() }),
+    async handler(ctx, args): Promise<{ ok: boolean; artistId: number }> {
+      const user = requireAuth(ctx);
+      const db = ctx.db<typeof schema>();
+      await claimArtistProfile(db, user, args.artistId);
+      ctx.invalidateQueries();
+      return { ok: true, artistId: args.artistId };
     },
   }),
 
@@ -1954,6 +2046,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.id);
       const patch: Partial<typeof schema.artists.$inferInsert> = {
         name: args.name,
         bio: args.bio,
@@ -1988,6 +2081,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       const existing = await db.select().from(schema.artistPhotos).where(eq(schema.artistPhotos.artistId, args.artistId));
@@ -2014,6 +2108,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.artistPhotos).where(eq(schema.artistPhotos.id, args.id)).limit(1);
       const photo = rows[0];
+      if (photo) requireOwnArtist(ctx, photo.artistId);
       if (photo) {
         await db.delete(schema.artistPhotos).where(eq(schema.artistPhotos.id, args.id));
         try {
@@ -2041,6 +2136,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       const stamp = crypto.randomUUID();
@@ -2082,6 +2178,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      await requireOwnTrack(ctx, args.id);
       await db
         .update(schema.tracks)
         .set({ title: args.title, genre: args.genre, description: args.description, explicit: args.explicit ? 1 : 0 })
@@ -2099,6 +2196,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.id)).limit(1);
       const track = rows[0];
+      if (track) await requireOwnTrack(ctx, args.id);
       if (track) {
         await db.delete(schema.comments).where(eq(schema.comments.trackId, args.id));
         await db.delete(schema.trackReactions).where(eq(schema.trackReactions.trackId, args.id));
@@ -2161,6 +2259,7 @@ export const Actions = {
     response: z.object({ id: z.number(), status: z.string(), priceCents: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       const artist = artistRows[0];
       if (!artist) throw new Error("That artist profile doesn't exist anymore.");
@@ -2202,6 +2301,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.id, args.subscriptionId)).limit(1);
       const sub = rows[0];
+      if (sub) requireOwnArtist(ctx, sub.artistId);
       if (sub) {
         await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, args.subscriptionId));
         // Only remove the badge if no other live subscription remains and they're not the founder
@@ -2357,6 +2457,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), tierCount: z.number() }),
     async handler(ctx, args): Promise<{ ok: boolean; tierCount: number }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
       const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
       const host = hostRows[0];
       if (!host) throw new Error("That host doesn't exist anymore.");
@@ -2389,6 +2490,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
       const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
       if (hostRows.length === 0) throw new Error("That host doesn't exist anymore.");
       await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, args.hostArtistId));
@@ -2434,6 +2536,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
       const rows = await db.select().from(schema.reports).where(eq(schema.reports.id, args.reportId)).limit(1);
       const report = rows[0];
       if (!report) throw new Error("That report doesn't exist anymore.");
@@ -2560,6 +2663,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       if (args.kind === "track") {
@@ -2601,6 +2705,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, args.id)).limit(1);
       const product = rows[0];
+      if (product) requireOwnArtist(ctx, product.artistId);
       if (product) {
         await db.delete(schema.shopProducts).where(eq(schema.shopProducts.id, args.id));
         if (product.imageBlobKey) {
@@ -2618,6 +2723,8 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      const productRows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, args.id)).limit(1);
+      if (productRows[0]) requireOwnArtist(ctx, productRows[0].artistId);
       await db.update(schema.shopProducts).set({ active: args.active ? 1 : 0 }).where(eq(schema.shopProducts.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -2702,6 +2809,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (rows.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       await db
@@ -2727,6 +2835,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), sessionId: z.number().nullable() }),
     async handler(ctx, args): Promise<{ ok: boolean; sessionId: number | null }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       const artist = rows[0];
       if (!artist) throw new Error("That artist profile doesn't exist anymore.");
@@ -2769,6 +2878,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
       const existing = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, args.artistId));
       for (const s of existing) {
         if (s.status === "live") {
@@ -2796,6 +2906,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
       const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
       if (!session) throw new Error("That host isn't live on the platform right now — go live on-site first.");
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
@@ -2822,6 +2933,7 @@ export const Actions = {
       if (item) {
         const sessionRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, item.sessionId)).limit(1);
         const session = sessionRows[0];
+        if (session) requireOwnArtist(ctx, session.hostArtistId);
         if (session && session.currentQueueItemId === item.id) {
           await db
             .update(schema.liveSessions)
@@ -2844,6 +2956,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
       const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
       if (!session) throw new Error("That host isn't live on the platform right now.");
       const itemRows = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.id, args.queueItemId)).limit(1);
@@ -2865,6 +2978,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), hasNext: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean; hasNext: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
       const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
       if (!session) throw new Error("That host isn't live on the platform right now.");
       if (session.currentQueueItemId != null) {
@@ -2894,6 +3008,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), autoDj: z.boolean(), playing: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean; autoDj: boolean; playing: boolean }> {
       const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
       const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
       if (!session) throw new Error("Your station isn't live on the platform right now — go live right here first, then turn on Auto DJ.");
       await db.update(schema.liveSessions).set({ autoDj: args.enabled ? 1 : 0 }).where(eq(schema.liveSessions.id, session.id));
@@ -3013,6 +3128,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.songRequests).where(eq(schema.songRequests.id, args.id)).limit(1);
       if (rows.length === 0) throw new Error("That request doesn't exist anymore.");
+      requireOwnArtist(ctx, rows[0]!.hostArtistId);
       await db.update(schema.songRequests).set({ status: args.decision }).where(eq(schema.songRequests.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -3028,6 +3144,7 @@ export const Actions = {
       const rows = await db.select().from(schema.songRequests).where(eq(schema.songRequests.id, args.id)).limit(1);
       const req = rows[0];
       if (!req) throw new Error("That request doesn't exist anymore.");
+      requireOwnArtist(ctx, req.hostArtistId);
       let queued = false;
       if (req.trackId != null) {
         const session = await loadLiveSessionForHost(ctx, req.hostArtistId);
@@ -3509,6 +3626,7 @@ export const Actions = {
     }),
     async handler(ctx, args): Promise<{ ok: boolean; role: "champion" | "challenger"; removedTitle: string }> {
       const db = ctx.db<typeof schema>();
+      await requireOwnTrack(ctx, args.trackId);
       // Sync first so the removal lands on the current matchup (e.g. a song
       // was uploaded or removed since the page loaded).
       const allTracks = await db.select().from(schema.tracks);
