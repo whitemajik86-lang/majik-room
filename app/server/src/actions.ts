@@ -982,9 +982,10 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       explicit: t.explicit === 1,
       plays: t.plays,
       likes: t.likes,
-      // Profile-only tracks never leave the server for anyone but the
-      // artist who owns them — other viewers don't even get the row, so
-      // the audio URL can't be played from a payload they never receive.
+      // Profile-only only controls where the song shows up, not who can
+      // play it: it lives on the artist's own profile and never appears
+      // in the feed or public lists, but anyone opening that profile
+      // gets the row and can play it.
       profileOnly: t.profileOnly === 1,
       audioUrl: await ctx.blobs.getUrl(t.audioBlobKey),
       coverUrl: t.coverBlobKey ? await ctx.blobs.getUrl(t.coverBlobKey) : null,
@@ -995,11 +996,12 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       createdAt: t.createdAt.toISOString(),
     });
   }
-  // The track list the response carries is the public one: every public
-  // track, plus the viewer's own tracks (public and profile-only) so an
-  // artist sees their full catalog on their own profile. Everyone else's
-  // profile-only tracks are dropped here — the feed, ticker and charts
-  // below are all computed from this list, so they never see them.
+  // The public list: every public track, plus the viewer's own tracks
+  // (public and profile-only). The feed and charts below are computed
+  // from this list, so a profile-only track never shows in a public
+  // ranking. The response itself carries the full track list — a
+  // profile-only song lives only on its artist's profile, but everyone
+  // who opens that profile can see and play it.
   const viewerArtistId = ctx.user?.artistId ?? null;
   const publicTracks = tracks.filter((t) => !t.profileOnly || t.artistId === viewerArtistId);
 
@@ -1675,8 +1677,10 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
     viewer,
     charts,
     artists,
-    // The public track list (plus the viewer's own profile-only tracks).
-    tracks: publicTracks,
+    // The full track list: profile-only songs are visible and playable
+    // to everyone on their artist's profile — they only stay out of the
+    // feed and the public lists (charts), which are computed separately.
+    tracks,
     liveSessions,
     boosts: boostRows.map((b) => {
       const split = boostSplitForRow(b);
