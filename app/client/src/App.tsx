@@ -9,6 +9,7 @@ ArrowUp,
 Award,
 BadgeDollarSign,
 BarChart3,
+Bell,
 Bookmark,
 BookmarkCheck,
 Bot,
@@ -40,8 +41,8 @@ Play,
 Plus,
 Radio,
 RadioTower,
-Search,
 Send,
+Share2,
 ShieldAlert,
 ShoppingBag,
 SkipBack,
@@ -68,6 +69,7 @@ Zap,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 import burningSkyline from "./assets/burning-skyline.webp";
+import wmLogoMini from "./assets/wm-logo-mini.jpg";
 import defaultCover from "./assets/default-cover.webp";
 import defaultAvatar from "./assets/default-avatar.webp";
 
@@ -266,13 +268,12 @@ export function App() {
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
   const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "charts" | "battles" | "community" | "live">("listen");
   const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
-  const [search, setSearch] = useState("");
-  const [genre, setGenre] = useState<string>("All");
-  const [artistFilter, setArtistFilter] = useState<number | null>(null);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
   });
-  const [expandedTrackId, setExpandedTrackId] = useState<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const feedRef = useRef<HTMLElement | null>(null);
   const saveListenerName = (name: string) => {
     setListenerName(name);
     try { localStorage.setItem("mp-listener-name", name); } catch { /* private mode */ }
@@ -337,19 +338,47 @@ export function App() {
     const t = setInterval(() => { void queryClient.invalidateQueries({ queryKey: ["platform"] }); }, 20000);
     return () => clearInterval(t);
   }, [liveNowCount, queryClient]);
-  const visibleTracks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return tracks.filter((t) => {
-      // Songs live on profiles: the Listen feed shows public tracks only.
-      // Profile-only songs play from their artist's profile, never here.
-      if (t.profileOnly) return false;
-      if (genre !== "All" && t.genre !== genre) return false;
-      if (artistFilter != null && t.artistId !== artistFilter) return false;
-      // Search is for songs, not artists — artists are found on profiles.
-      if (q && !`${t.title} ${t.genre}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [tracks, search, genre, artistFilter]);
+
+  // Notifications: the founder's pending review queue is the closest thing
+  // this platform has to an inbox — the bell badge counts it, and the bell
+  // panel lists the stations live right now.
+  const founderPending = useMemo(() => {
+    if (!data || !viewer) return 0;
+    const me = data.artists.find((a) => a.id === viewer.artistId);
+    if (!me?.isFounder) return 0;
+    return data.reports.filter((r) => r.status === "pending").length;
+  }, [data, viewer]);
+  const viewerAvatar = viewer ? (data?.artists.find((a) => a.id === viewer.artistId)?.avatarUrl ?? defaultAvatar) : defaultAvatar;
+  const liveArtists = useMemo(() => (data?.artists ?? []).filter((a) => a.isLive), [data]);
+
+  // "Submit a track" goes to the Live tab, tuned to the first live session
+  // when one is on air.
+  const goSubmitTrack = () => {
+    const firstLive = data?.liveSessions[0] ?? null;
+    if (firstLive) setTunedSessionId(firstLive.id);
+    setTab("live");
+  };
+
+  // Per-artist totals for the Home feed rail — likes summed off the
+  // artist's tracks, comments counted off those tracks.
+  const artistTotals = useMemo(() => {
+    const map = new Map<number, { likes: number; comments: number }>();
+    for (const a of data?.artists ?? []) map.set(a.id, { likes: 0, comments: 0 });
+    for (const t of tracks) {
+      const entry = map.get(t.artistId);
+      if (entry) entry.likes += t.likes;
+    }
+    const trackArtist = new Map(tracks.map((t) => [t.id, t.artistId]));
+    for (const c of data?.comments ?? []) {
+      const artistId = trackArtist.get(c.trackId);
+      const entry = artistId != null ? map.get(artistId) : undefined;
+      if (entry) entry.comments += 1;
+    }
+    return map;
+  }, [data, tracks]);
+  // The player walks public tracks for Next/Previous. Songs live on
+  // profiles — profile-only songs play from their artist's profile.
+  const visibleTracks = useMemo(() => tracks.filter((t) => !t.profileOnly), [tracks]);
 
   const currentTrack = tracks.find((t) => t.id === currentId) ?? null;
 
@@ -468,73 +497,128 @@ export function App() {
         <div className="skyline-near" />
       </div>
 
-      {/* Hero — the burning skyline */}
-      <header className="relative z-10 overflow-hidden border-b-2 border-[var(--gold)]/50">
-        <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full scale-105 object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
-        <div className="hero-copy-shadow relative px-4 pb-8 pt-12 sm:px-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-[var(--gold)]">Majik Made Entertainment</p>
-            <span className="inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ Majik&apos;s Funhouse Studio ★</span>
-          </div>
-          <h1 className="font-display fire-title mt-2 text-[1.9rem] leading-[0.95] min-[420px]:text-4xl sm:text-5xl">
-            YOUR MUSIC.
-            <br />
-            <span className="fire-gradient-text">YOUR PLATFORM.</span>
-          </h1>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
-              <Radio size={16} /> Become a Host — $2.99/mo
-            </button>
-            {viewer ? (
-              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--gold)] bg-black/60 px-4 py-2 text-sm font-bold text-[var(--gold)]">
-                <UserCheck size={16} />
-                <button type="button" onClick={openMyProfile} title="Open my profile" className="underline underline-offset-2">
-                  {viewer.displayName}
-                </button>
-                <button type="button" onClick={() => void logOut()} className="inline-flex items-center gap-1 text-xs font-bold text-white underline underline-offset-2">
-                  <LogOut size={13} /> Log out
-                </button>
-              </span>
-            ) : (
-              <>
-                <button type="button" onClick={() => setAuthOpen("login")} className="inline-flex items-center gap-2 rounded-full border border-[var(--gold)] bg-black/60 px-4 py-2 text-sm font-bold text-[var(--gold)]">
-                  <LogIn size={16} /> Log in
-                </button>
-                <button type="button" onClick={() => setAuthOpen("signup")} className="inline-flex items-center gap-2 rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-bold text-black">
-                  <UserPlus size={16} /> Sign up
-                </button>
-              </>
-            )}
+      {/* Sticky app header — Loudman-style three rows: brand + live + bell +
+          avatar, a wide Submit-a-track pill, then the segmented tab bar. */}
+      <div className="sticky top-0 z-30 border-b border-[var(--border)] bg-[#140a20f5] shadow-[0_10px_36px_rgba(185,103,255,0.16)] backdrop-blur">
+        {/* Row 1: logo, wordmark, live now, notifications, menu */}
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-3 pt-2.5 sm:px-6">
+          <button type="button" onClick={() => setTab("listen")} aria-label="The Majik Room — home" className="flex min-w-0 shrink-0 items-center gap-2">
+            <img src={wmLogoMini} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+            <span className="font-display truncate text-base leading-none sm:text-lg">THE MAJIK ROOM</span>
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {data && data.stats.liveNowCount > 0 && (
-              <button type="button" onClick={() => setTab("live")} className="onair-badge inline-flex items-center gap-2 rounded-full bg-[#e8112d] px-4 py-2 text-sm font-bold text-white">
+              <button type="button" onClick={() => setTab("live")} className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-3 py-2 text-xs font-bold text-white">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
                 </span>
-                ON AIR — {data.stats.liveNowCount} station{data.stats.liveNowCount === 1 ? "" : "s"} live · {data.stats.listeningNowCount} listening now — tune in
+                LIVE NOW
+                <span className="rounded-full bg-black/30 px-1.5 text-[10px]">{data.stats.liveNowCount}</span>
               </button>
             )}
+            <div className="relative">
+              <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label="Notifications" className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
+                <Bell size={18} />
+                {founderPending > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white">{founderPending}</span>
+                )}
+              </button>
+              {bellOpen && (
+                <div className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[85vw] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-2xl">
+                  <p className="font-display text-sm">NOTIFICATIONS</p>
+                  {liveArtists.length > 0 ? (
+                    <ul className="mt-2 space-y-2">
+                      {liveArtists.map((a) => {
+                        const session = data?.liveSessions.find((s) => s.hostArtistId === a.id);
+                        return (
+                          <li key={a.id} className="flex items-center gap-2">
+                            <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{a.stationName || a.name} · live now</span>
+                            {session && (
+                              <button type="button" onClick={() => { setTunedSessionId(session.id); setBellOpen(false); setTab("live"); }} className="shrink-0 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
+                                Tune in
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-sm text-[var(--dim)]">No stations live right now.</p>
+                  )}
+                  {founderPending > 0 && (
+                    <button type="button" onClick={() => { setBellOpen(false); openMyProfile(); }} className="mt-3 w-full rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-left text-sm font-semibold">
+                      <Flag size={14} className="mr-1 inline text-[var(--accent)]" /> {founderPending} track{founderPending === 1 ? "" : "s"} waiting for review — open your profile
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label="Open menu" className="h-10 w-10 shrink-0 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
+              <img src={viewerAvatar} alt="" className="h-full w-full object-cover" />
+            </button>
           </div>
         </div>
-      </header>
-
-      {/* Tabs — pinned across the top so the room feels live on every tab */}
-      <div className="sticky top-0 z-20 shadow-[0_10px_36px_rgba(185,103,255,0.16)]">
-        <nav aria-label="Platform sections" className="border-b-2 border-[var(--accent)]/60 bg-[#140a20f5] px-2 py-2 backdrop-blur sm:px-6">
-        <div className="mx-auto flex max-w-5xl gap-0.5 overflow-x-auto sm:gap-1">
-          <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={16} />} label="Listen" />
-          <TabButton active={tab === "library"} onClick={() => setTab("library")} icon={<Library size={16} />} label="Library" badge={myQueue.length} badgeLabel={`${myQueue.length} tracks in your queue`} />
-          <TabButton active={tab === "profile"} onClick={openMyProfile} icon={<User size={16} />} label="Profile" />
-          <TabButton active={tab === "charts"} onClick={() => setTab("charts")} icon={<BarChart3 size={16} />} label="Charts" />
-          <TabButton active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={16} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
-          <TabButton active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={16} />} label="Community" />
-
-          <TabButton active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={16} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
+        {/* Row 2: submit a track */}
+        <div className="mx-auto max-w-5xl px-3 pt-2 sm:px-6">
+          <button type="button" onClick={goSubmitTrack} className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+            <Send size={16} /> Submit a track
+          </button>
         </div>
+        {/* Row 3: segmented pill tab bar */}
+        <nav aria-label="Platform sections" className="mx-auto max-w-5xl px-3 py-2 sm:px-6">
+          <div className="flex gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
+            <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={16} />} label="Home" />
+            <TabButton active={tab === "library"} onClick={() => setTab("library")} icon={<Library size={16} />} label="Library" badge={myQueue.length} badgeLabel={`${myQueue.length} tracks in your queue`} />
+            <TabButton active={tab === "profile"} onClick={openMyProfile} icon={<User size={16} />} label="Profile" />
+            <TabButton active={tab === "charts"} onClick={() => setTab("charts")} icon={<BarChart3 size={16} />} label="Charts" />
+            <TabButton active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={16} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
+            <TabButton active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={16} />} label="Community" />
+            <TabButton active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={16} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
+          </div>
         </nav>
       </div>
+
+
+      {tab === "listen" && (
+        <section aria-label="Welcome to The Majik Room" className="relative overflow-hidden border-b-2 border-[var(--gold)]/50">
+          <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
+          <div className="hero-copy-shadow relative mx-auto flex min-h-[82vh] max-w-5xl flex-col items-center justify-center px-4 py-10 text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.25em] text-[var(--gold)]">Majik Made Entertainment</p>
+            <h1 className="font-display fire-title mt-2 text-[1.9rem] leading-[0.95] min-[420px]:text-4xl sm:text-5xl">
+              YOUR MUSIC.
+              <br />
+              <span className="fire-gradient-text">YOUR PLATFORM.</span>
+            </h1>
+            <span className="mt-3 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ The City Is Burning ★</span>
+            <div className="relative mt-8">
+              <img src={wmLogoMini} alt="White Majik" className="hero-ring h-60 w-60 rounded-full object-cover sm:h-72 sm:w-72" />
+              {(() => {
+                const artists = data?.artists ?? [];
+                const positions = ["left-0 top-4", "right-0 top-0", "left-1 bottom-8", "right-1 bottom-14", "left-6 -top-3", "right-6 -bottom-3"];
+                return positions.map((pos, i) => {
+                  const src = artists.length > 0 ? (artists[i % artists.length]?.avatarUrl ?? defaultAvatar) : defaultAvatar;
+                  return (
+                    <span key={i} aria-hidden="true" className={`bubble-float absolute ${pos} h-10 w-10 overflow-hidden rounded-full ring-2 ring-[var(--accent)]`} style={{ animationDelay: `${i * 0.7}s` }}>
+                      <img src={src} alt="" className="h-full w-full object-cover" />
+                    </span>
+                  );
+                });
+              })()}
+            </div>
+            <button type="button" onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })} className="mt-8 inline-flex flex-col items-center gap-1 text-xs font-bold uppercase tracking-[0.25em] text-white">
+              Tap or swipe
+              <ArrowDown size={18} className="animate-bounce" />
+            </button>
+            <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+              <Radio size={16} /> Become a Host — $2.99/mo
+            </button>
+          </div>
+        </section>
+      )}
 
       <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-44" : "pb-16"}`}>
         {platform.isPending && <p className="py-10 text-sm text-[var(--dim)]">Loading the platform…</p>}
@@ -548,211 +632,25 @@ export function App() {
         )}
 
         {data && tab === "listen" && (
-          <section aria-label="Track feed" className="pt-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <label className="relative flex-1">
-                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
-                <input
-                  aria-label="Search tracks"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search tracks…"
-                  className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] py-2 pl-9 pr-3 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
-                />
-              </label>
-              {artistFilter != null && (
-                <button
-                  type="button"
-                  onClick={() => setArtistFilter(null)}
-                  className="inline-flex items-center gap-1 self-start rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]"
-                >
-                  {data.artists.find((a) => a.id === artistFilter)?.name ?? "Artist"} <X size={13} />
-                </button>
-              )}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by genre">
-              {["All", ...GENRES].map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  aria-pressed={genre === g}
-                  onClick={() => setGenre(g)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold ${genre === g ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--surface)] text-[var(--dim)] border border-[var(--border)]"}`}
-                >
-                  {g}
-                </button>
-              ))}
-            </div>
-
-            {visibleTracks.length === 0 && (
-              <div className="mt-10 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-10 text-center">
+          <section aria-label="Artists" ref={feedRef} className="scroll-mt-44 pt-6">
+            <h2 className="font-display text-xl">THE ARTISTS</h2>
+            <p className="mt-1 text-sm text-[var(--dim)]">Pick an artist and their music is right there on their page, ready to play.</p>
+            {data.artists.length === 0 ? (
+              <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-10 text-center">
                 <Disc3 size={32} className="mx-auto text-[var(--dim)]" />
-                <p className="mt-3 font-semibold">{tracks.length === 0 ? "No tracks up yet." : "Nothing matches that search."}</p>
-                <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">
-                  {tracks.length === 0 ? "Be the first — upload a track and it lands right here, ready to play." : "Try a different search or genre."}
-                </p>
-                {tracks.length === 0 && (
-                  <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
-                    Upload a track
-                  </button>
-                )}
+                <p className="mt-3 font-semibold">No artists up yet.</p>
+                <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">Be the first — sign up and build your page.</p>
+                <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
+                  Create your profile
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-6">
+                {data.artists.map((artist) => (
+                  <ArtistFeedCard key={artist.id} artist={artist} listenerName={listenerName} totalLikes={artistTotals.get(artist.id)?.likes ?? 0} totalComments={artistTotals.get(artist.id)?.comments ?? 0} onOpenProfile={() => openProfile(artist.id)} />
+                ))}
               </div>
             )}
-
-            {(() => {
-              const liveArtists = data.artists.filter((a) => a.isLive);
-              if (liveArtists.length === 0) return null;
-              const totalListening = data.liveSessions.reduce((sum, s) => sum + s.listeningNow, 0);
-              return (
-                <div className="mt-5 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[#1c0509] p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <RadioTower size={18} className="text-[#ff4d5e]" />
-                    <h3 className="font-display text-base text-white">LIVE NOW</h3>
-                    <LiveBadge />
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[10px] font-bold text-white">
-                      <Headphones size={11} /> {totalListening} LISTENING NOW
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-[#f0d4d8]">These stations are on air right now. Tune in here on the platform, or watch on the host's stream.</p>
-                  <ul className="mt-3 space-y-2">
-                    {liveArtists.map((artist) => {
-                      const session = data.liveSessions.find((s) => s.hostArtistId === artist.id);
-                      const nowPlaying = session?.queue.find((q) => q.isCurrent);
-                      return (
-                        <li key={artist.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] bg-[var(--surface)] px-3 py-2">
-                          <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold leading-tight">{artist.stationName || artist.name}</p>
-                            <p className="truncate text-xs text-[var(--dim)]">
-                              {artist.name}
-                              {artist.liveTitle && <> · {artist.liveTitle}</>}
-                              {session && nowPlaying && <> · Now playing: {nowPlaying.trackTitle ?? "a track"}</>}
-                              {session && !nowPlaying && <> · Live on this platform</>}
-                              {session && <> · {session.listeningNow} listening now</>}
-                              {!session && <> · Streaming off-platform</>}
-                            </p>
-                          </div>
-                          {session ? (
-                            <span className="inline-flex shrink-0 flex-wrap items-center gap-1.5">
-                              <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">ACCEPTING SUBMISSIONS</span>
-                              {session.autoDj && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Bot size={10} /> AUTO DJ</span>}
-                              <button
-                                type="button"
-                                onClick={() => { setTunedSessionId(session.id); setTab("live"); }}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-3.5 py-2 text-xs font-bold text-white"
-                              >
-                                <RadioTower size={14} /> Tune in
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => { setTunedSessionId(session.id); setTab("live"); }}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold text-white"
-                              >
-                                <Disc3 size={14} /> Request a song
-                              </button>
-                            </span>
-                          ) : (
-                            <span className="inline-flex shrink-0 flex-wrap items-center gap-1.5">
-                              <StreamLinkButtons artist={artist} showWatchLabel />
-                              <button
-                                type="button"
-                                onClick={() => setTab("live")}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold text-white"
-                              >
-                                <Disc3 size={14} /> Request a song
-                              </button>
-                            </span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })()}
-
-            {(() => {
-              const boosted = tracks
-                .filter((t) => t.boostTotalCents > 0)
-                .sort((a, b) => b.boostTotalCents - a.boostTotalCents);
-              if (boosted.length === 0) return null;
-              return (
-                <div className="mt-5 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Zap size={18} className="text-[var(--accent)]" />
-                    <h3 className="font-display text-base text-white">BOOSTED — FEATURED &amp; GUARANTEED PLAY</h3>
-                    <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">HOST KEEPS 90%</span>
-                  </div>
-                  <p className="mt-1 text-sm text-[#e8d9cf]">These tracks were boosted onto a host's station. A boost here means the track is featured up top <span className="font-bold text-white">and the host must play it</span> — that's the fairness rule, no exceptions.</p>
-                  <ul className="mt-3 space-y-2">
-                    {boosted.map((track) => {
-                      const latest = data.boosts.find((b) => b.trackId === track.id);
-                      return (
-                        <li key={track.id} className="flex items-center gap-3 rounded-[var(--radius)] bg-[var(--surface)] px-3 py-2">
-                          <img src={track.coverUrl ?? defaultCover} alt="" className="h-11 w-11 shrink-0 rounded object-cover" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold leading-tight">
-                              {track.title}
-                              <span className="ml-2 align-middle rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">BOOSTED {money(track.boostTotalCents)}</span>
-                            </p>
-                            <p className="truncate text-xs text-[var(--dim)]">
-                              {track.artistName}
-                              {latest && <> · on {latest.stationName || latest.hostName} · guaranteed play</>}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            aria-label={playing && currentId === track.id ? `Pause boosted track ${track.title}` : `Play boosted track ${track.title}`}
-                            onClick={() => playTrack(track)}
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
-                          >
-                            {playing && currentId === track.id ? <Pause size={17} /> : <Play size={17} className="ml-0.5" />}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })()}
-
-            {myQueue.length > 0 && (
-              <div className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[#1a0f08] px-3 py-2.5">
-                <p className="flex flex-wrap items-center gap-2 text-sm"><ListOrdered size={15} className="text-[var(--accent)]" /><span className="font-bold">Up Next for you:</span> <span className="text-[#e8d9cf]">{myQueue.slice(0, 3).map((q) => q.trackTitle ?? "Track").join(" → ")}{myQueue.length > 3 ? ` · +${myQueue.length - 3} more` : ""}</span> <button type="button" onClick={() => setTab("library")} className="ml-auto text-xs font-bold text-[var(--accent)]">Manage queue</button></p>
-              </div>
-            )}
-
-            <ul className="mt-4 divide-y divide-[var(--border)]">
-              {visibleTracks.map((track) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  comments={data.comments.filter((c) => c.trackId === track.id)}
-                  listenerName={listenerName}
-                  onListenerNameChange={saveListenerName}
-                  expanded={expandedTrackId === track.id}
-                  onToggleComments={() => setExpandedTrackId(expandedTrackId === track.id ? null : track.id)}
-                  isCurrent={track.id === currentId}
-                  playing={playing && track.id === currentId}
-                  liked={liked.has(track.id)}
-                  isSaved={mySavedTrackIds.has(track.id)}
-                  onPlay={() => playTrack(track)}
-                  onLike={() => {
-                    setLiked((prev) => new Set(prev).add(track.id));
-                    like.mutate(track.id);
-                  }}
-                  onTip={() => {
-                    const artist = data.artists.find((a) => a.id === track.artistId);
-                    if (artist) setTipTarget({ artist, track });
-                  }}
-                  onBoost={() => setBoostTarget(track)}
-                  onReport={() => setReportTarget(track)}
-                  onOpenPlaylists={() => setPlaylistTarget(track)}
-                  onArtist={() => openProfile(track.artistId)}
-                  championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
-                />
-              ))}
-            </ul>
           </section>
         )}
 
@@ -775,10 +673,14 @@ export function App() {
               const t = tracks.find((x) => x.id === trackId);
               if (t) playTrack(t);
             }}
-            onSeeTracks={(artistId) => {
-              setArtistFilter(artistId);
-              setTab("listen");
+            likedTrackIds={liked}
+            savedTrackIds={mySavedTrackIds}
+            onLikeTrack={(track) => {
+              setLiked((prev) => new Set(prev).add(track.id));
+              like.mutate(track.id);
             }}
+            onOpenPlaylists={(track) => setPlaylistTarget(track)}
+            onOpenArtist={(artistId) => openProfile(artistId)}
             onGoLive={() => setTab("live")}
             onBack={closeProfile}
           />
@@ -826,8 +728,8 @@ export function App() {
             onListenerNameChange={saveListenerName}
             onPlay={playTrack}
             onGoListen={(trackId) => {
-              setExpandedTrackId(trackId);
-              setTab("listen");
+              const t = tracks.find((x) => x.id === trackId);
+              if (t) openProfile(t.artistId);
             }}
             onSeeArtist={(artistId) => {
               openProfile(artistId);
@@ -935,6 +837,57 @@ export function App() {
         />
       )}
 
+      {menuOpen && (
+        <div className="fixed inset-0 z-50">
+          <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="absolute inset-0 bg-black/60" />
+          <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col border-l border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex items-center justify-between">
+              <span className="font-display text-base">MENU</span>
+              <button type="button" onClick={() => setMenuOpen(false)} aria-label="Close menu" className="rounded-full p-1 text-[var(--dim)]">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="mt-4 flex items-center gap-3">
+              <img src={viewerAvatar} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              <div className="min-w-0">
+                <p className="truncate font-bold">{viewer ? viewer.displayName : "Browsing"}</p>
+                <p className="text-xs text-[var(--dim)]">{viewer ? "Artist account" : "Log in to run a station"}</p>
+              </div>
+            </div>
+            <nav className="mt-6 flex flex-col gap-1" aria-label="Account menu">
+              {viewer ? (
+                <>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <User size={17} /> Profile
+                  </button>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <BarChart3 size={17} /> My Stats
+                  </button>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <ShoppingBag size={17} /> My Shop
+                  </button>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <RadioTower size={17} /> Host controls
+                  </button>
+                  <button type="button" onClick={() => { setMenuOpen(false); void logOut(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <LogOut size={17} /> Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={() => { setMenuOpen(false); setAuthOpen("login"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <LogIn size={17} /> Log in
+                  </button>
+                  <button type="button" onClick={() => { setMenuOpen(false); setAuthOpen("signup"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <UserPlus size={17} /> Sign up
+                  </button>
+                </>
+              )}
+            </nav>
+          </aside>
+        </div>
+      )}
+
       {currentTrack && (
         <PlayerBar
           track={currentTrack}
@@ -963,7 +916,7 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel }: { active
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius)] px-2.5 py-2 text-[13px] font-semibold sm:gap-1.5 sm:px-4 sm:text-sm ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] font-semibold sm:gap-1.5 sm:px-4 sm:text-sm ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
     >
       {icon}
       {label}
@@ -985,6 +938,105 @@ function LiveBadge() {
       </span>
       ON AIR
     </span>
+  );
+}
+
+// Loudman-style artist card: one artist per near-full-height card in a
+// single-column feed. Songs live on profiles — the card shows the artist,
+// and tapping it opens their profile where the music plays.
+function ArtistFeedCard({ artist, listenerName, totalLikes, totalComments, onOpenProfile }: { artist: Artist; listenerName: string; totalLikes: number; totalComments: number; onOpenProfile: () => void }) {
+  const queryClient = useQueryClient();
+  const [copied, setCopied] = useState(false);
+  const myName = listenerName.trim();
+  const isFollowing = myName.length > 0 && artist.followers.some((f) => f.trim().toLowerCase() === myName.toLowerCase());
+  const follow = useMutation({
+    mutationFn: (name: string) => api.followArtist({ artistId: artist.id, followerName: name }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
+  const unfollow = useMutation({
+    mutationFn: () => api.unfollowArtist({ artistId: artist.id, followerName: myName }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
+  const handleFollow = () => {
+    if (isFollowing) { unfollow.mutate(); return; }
+    if (myName) { follow.mutate(myName); return; }
+    onOpenProfile();
+  };
+  const handleShare = async () => {
+    const url = `${window.location.origin}${window.location.pathname}`;
+    const text = `${artist.name} on The Majik Room — ${artist.trackCount} songs on their profile.`;
+    try {
+      if (navigator.share) { await navigator.share({ title: `${artist.name} — The Majik Room`, text, url }); return; }
+      throw new Error("share unavailable");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      } catch { /* clipboard unavailable — nothing to do */ }
+    }
+  };
+  const champion = artist.crowns[0];
+  return (
+    <article className="relative overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+      <div className="flex min-h-[78vh] flex-col items-center justify-center px-4 py-10 pr-16 text-center">
+        <div className="relative">
+          <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="block">
+            <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="hero-ring h-56 w-56 rounded-full object-cover sm:h-64 sm:w-64" />
+          </button>
+          {champion ? (
+            <span className="absolute -left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1 text-[10px] font-bold text-[var(--on-accent)]">
+              <Crown size={12} /> {champion.genre.toUpperCase()} CHAMPION
+            </span>
+          ) : artist.isLive ? (
+            <span className="absolute -left-3 top-3"><LiveBadge /></span>
+          ) : null}
+        </div>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
+          {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-3 py-1 text-xs font-semibold">{artist.genre}</span>}
+          {artist.isLive ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-3 py-1 text-xs font-bold text-white"><span className="h-1.5 w-1.5 rounded-full bg-white" /> LIVE NOW</span>
+          ) : artist.isHost ? (
+            <span className="rounded-full border border-[var(--gold)] px-3 py-1 text-xs font-bold text-[var(--gold)]">HOST</span>
+          ) : null}
+        </div>
+        <h3 className="font-display mt-4 text-2xl leading-tight">{artist.name}</h3>
+        {artist.tagline && <p className="mt-1 text-sm font-semibold">{artist.tagline}</p>}
+        {artist.bio && <p className="mt-2 max-w-md text-sm leading-relaxed text-[#cfcfd4] line-clamp-2">{artist.bio}</p>}
+        <p className="mt-2 text-xs text-[var(--dim)]">{artist.trackCount} song{artist.trackCount === 1 ? "" : "s"} on their profile · {artist.followerCount} follower{artist.followerCount === 1 ? "" : "s"}</p>
+        <button type="button" onClick={onOpenProfile} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+          <User size={16} /> View profile
+        </button>
+      </div>
+      {/* Action rail — floats on the right edge, like Loudman's. */}
+      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3">
+        <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="h-11 w-11 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
+          <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-full w-full object-cover" />
+        </button>
+        <span className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]" aria-label={`${totalLikes} likes`}>
+          <Heart size={20} className="text-[var(--accent)]" />
+          {totalLikes}
+        </span>
+        <button type="button" onClick={handleFollow} disabled={follow.isPending || unfollow.isPending} aria-label={isFollowing ? `Unfollow ${artist.name}` : `Follow ${artist.name}`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)] disabled:opacity-50">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
+            {isFollowing ? <UserCheck size={19} className="text-[var(--accent)]" /> : <UserPlus size={19} />}
+          </span>
+          {isFollowing ? "Following" : "Follow"}
+        </button>
+        <button type="button" onClick={onOpenProfile} aria-label={`Comments on ${artist.name}'s tracks`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
+            <MessageCircle size={19} />
+          </span>
+          {totalComments}
+        </button>
+        <button type="button" onClick={() => void handleShare()} aria-label={`Share ${artist.name}'s profile`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
+            <Share2 size={19} />
+          </span>
+          {copied ? "Copied" : "Share"}
+        </button>
+      </div>
+    </article>
   );
 }
 
@@ -1247,7 +1299,7 @@ function TrackRow({
     onError: (e) => setLibHint(e instanceof Error ? e.message : "Couldn't add that to your queue."),
   });
   const requireName = (): boolean => {
-    if (!listenerName.trim()) { setLibHint("Set your name at the top of Listen first — that's whose library, playlists and queue these go to."); return false; }
+    if (!listenerName.trim()) { setLibHint("Set your name in the Library tab first — that's whose library, playlists and queue these go to."); return false; }
     return true;
   };
   return (
@@ -1262,6 +1314,9 @@ function TrackRow({
             )}
             {track.boostTotalCents > 0 && (
               <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 align-middle text-[10px] font-bold text-[var(--on-accent)]">BOOSTED {money(track.boostTotalCents)}</span>
+            )}
+            {track.profileOnly && (
+              <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 align-middle text-[10px] font-bold text-[var(--accent)]">PROFILE ONLY</span>
             )}
             {championGenre && (
               <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[10px] font-bold text-[#ffb38a]"><Crown size={10} /> {championGenre.toUpperCase()} CHAMPION</span>
@@ -1479,8 +1534,8 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
         <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-10 text-center">
           <Library size={32} className="mx-auto text-[var(--dim)]" />
           <p className="mt-3 font-semibold">Set your name to start your library</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">Your saved tracks, playlists and queue are kept under your name — same name you use for comments and follows. Type it above, then hit Save on any track in Listen.</p>
-          <button type="button" onClick={onGoListen} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">Go to Listen</button>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">Your saved tracks, playlists and queue are kept under your name — same name you use for comments and follows. Type it above, then hit Save on any track on an artist's profile.</p>
+          <button type="button" onClick={onGoListen} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">Go to Home</button>
         </div>
       ) : (
         <>
@@ -1518,7 +1573,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
               <span className="text-xs text-[var(--dim)]">In order · Next button and track-end play from here first</span>
               {myQueue.length > 0 && (confirmClearQueue ? <button type="button" onClick={() => clearQueueMut.mutate()} disabled={clearQueueMut.isPending} className="ml-auto rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">Tap again to clear all</button> : <button type="button" onClick={() => setConfirmClearQueue(true)} className="ml-auto rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">Clear queue</button>)}
             </div>
-            {myQueue.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">Your queue is empty. Hit <span className="font-semibold text-[var(--text)]">Queue</span> on any track in Listen, or Play All on a playlist, and it lines up here.</p> : (
+            {myQueue.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">Your queue is empty. Hit <span className="font-semibold text-[var(--text)]">Queue</span> on any track on an artist's profile, or Play All on a playlist, and it lines up here.</p> : (
               <ul className="mt-3 space-y-2">
                 {myQueue.map((q, idx) => (
                   <li key={q.id} className="flex items-center gap-3 rounded-[var(--radius)] bg-[var(--bg)] px-3 py-2">
@@ -1539,7 +1594,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
           <h3 className="font-display mt-8 text-base">SAVED TRACKS — YOUR LIBRARY</h3>
           <p className="mt-1 text-sm text-[var(--dim)]">Every track you saved. Play it anytime, add it to a playlist, or line it up next.</p>
           {mySaves.length === 0 ? (
-            <div className="mt-3 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center"><Bookmark size={28} className="mx-auto text-[var(--dim)]" /><p className="mt-2 font-semibold">Nothing saved yet</p><p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">Hit Save on any track in Listen and it lands here, ready whenever you are.</p><button type="button" onClick={onGoListen} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Browse tracks</button></div>
+            <div className="mt-3 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center"><Bookmark size={28} className="mx-auto text-[var(--dim)]" /><p className="mt-2 font-semibold">Nothing saved yet</p><p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">Hit Save on any track on an artist's profile and it lands here, ready whenever you are.</p><button type="button" onClick={onGoListen} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Browse artists</button></div>
           ) : (
             <ul className="mt-3 space-y-2">
               {mySaves.map((s) => { const t = tracks.find((x) => x.id === s.trackId); return (
@@ -1599,7 +1654,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
                       </form>
                     )}
                     {expanded && (
-                      pl.items.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">This playlist is empty — hit Playlist on any track in Listen to add to it.</p> : (
+                      pl.items.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">This playlist is empty — hit Playlist on any track on an artist's profile to add to it.</p> : (
                         <ul className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
                           {pl.items.map((item, idx) => { const t = tracks.find((x) => x.id === item.trackId); return (
                             <li key={item.id} className="flex items-center gap-3 py-2">
@@ -2094,7 +2149,7 @@ function ChartsTab({
         <div className="mt-4 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6 text-center">
           <p className="font-semibold">No listeners charted yet.</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">The first tip, comment, reaction, follow, save, playlist, request or purchase under a name puts that listener on this chart.</p>
-          <button type="button" onClick={onGoListen} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Go listen &amp; support</button>
+          <button type="button" onClick={onGoListen} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Go to Home</button>
         </div>
       ) : (
         <ol className="mt-4 space-y-2">
@@ -2218,7 +2273,7 @@ function CommunityTab({
 
         <div>
           <h3 className="font-display text-base">LATEST COMMENTS</h3>
-          {comments.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">No comments yet. Open any track in Listen and start the conversation.</p>}
+          {comments.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">No comments yet. Open any track on an artist's profile and start the conversation.</p>}
           <ul className="mt-3 space-y-2">
             {comments.slice(0, 30).map((c) => { const authorProfile = profileByName.get(c.authorName.trim().toLowerCase()); const topBadge = authorProfile?.badges[0]; return (
               <li key={c.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
@@ -2239,7 +2294,7 @@ function CommunityTab({
               </li>
             ))}
           </ul>
-          <p className="mt-4 flex items-start gap-2 text-xs text-[var(--dim)]"><Star size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" /><span>Reactions are Fire, Love, Hype and Respect — tap one on any track in Listen and the count moves right away. Follows use your name above, so an artist can see exactly who is riding for them.</span></p>
+          <p className="mt-4 flex items-start gap-2 text-xs text-[var(--dim)]"><Star size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" /><span>Reactions are Fire, Love, Hype and Respect — tap one on any track on an artist's profile and the count moves right away. Follows use your name above, so an artist can see exactly who is riding for them.</span></p>
         </div>
       </div>
     </section>
@@ -2389,7 +2444,11 @@ function ProfileView({
   onReport,
   onBuy,
   onPlayTrack,
-  onSeeTracks,
+  likedTrackIds,
+  savedTrackIds,
+  onLikeTrack,
+  onOpenPlaylists,
+  onOpenArtist,
   onGoLive,
   onBack,
 }: {
@@ -2407,7 +2466,11 @@ function ProfileView({
   onReport: (track: Track) => void;
   onBuy: (p: ShopProduct) => void;
   onPlayTrack: (trackId: number) => void;
-  onSeeTracks: (artistId: number) => void;
+  likedTrackIds: Set<number>;
+  savedTrackIds: Set<number>;
+  onLikeTrack: (track: Track) => void;
+  onOpenPlaylists: (track: Track) => void;
+  onOpenArtist: (artistId: number) => void;
   onGoLive: () => void;
   onBack: () => void;
 }) {
@@ -2417,6 +2480,7 @@ function ProfileView({
   const liveSessions = data.liveSessions;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showReview, setShowReview] = useState(false);
+  const [expandedTrackId, setExpandedTrackId] = useState<number | null>(null);
   const [claimError, setClaimError] = useState("");
   const claim = useMutation({
     mutationFn: (artistId: number) => api.claimArtistProfile({ artistId }),
@@ -2545,9 +2609,6 @@ function ProfileView({
                 <button type="button" onClick={() => onTip(artist, null)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
                   <BadgeDollarSign size={16} /> Tip {artist.name.split(" ")[0]}
                 </button>
-                <button type="button" onClick={() => onSeeTracks(artist.id)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
-                  See tracks
-                </button>
                 {canClaim && (
                   <button
                     type="button"
@@ -2574,38 +2635,27 @@ function ProfileView({
               {own.length > 0 && (
                 <ul className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
                   {own.map((track) => (
-                    <li key={track.id} className="flex items-center gap-3 py-2">
-                      <img src={track.coverUrl ?? defaultCover} alt="" className="h-9 w-9 rounded object-cover" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                        {track.title}
-                        {track.profileOnly && <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">PROFILE ONLY</span>}
-                      </span>
-                      <span className="text-xs text-[var(--dim)]">{track.plays.toLocaleString()} plays · {track.commentCount} comments · {track.reactions.total} reactions</span>
-                      <button
-                        type="button"
-                        aria-label={`Boost ${track.title} onto a host station`}
-                        onClick={() => onBoost(track)}
-                        className="p-1.5 text-[var(--dim)]"
-                      >
-                        <Zap size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Report ${track.title}`}
-                        onClick={() => onReport(track)}
-                        className="p-1.5 text-[var(--dim)]"
-                      >
-                        <Flag size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={playing && currentId === track.id ? `Pause ${track.title}` : `Play ${track.title}`}
-                        onClick={() => onPlay(track)}
-                        className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface2)] text-[var(--text)]"
-                      >
-                        {playing && currentId === track.id ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
-                      </button>
-                    </li>
+                    <TrackRow
+                      key={track.id}
+                      track={track}
+                      comments={data.comments.filter((c) => c.trackId === track.id)}
+                      listenerName={listenerName}
+                      onListenerNameChange={onListenerNameChange}
+                      expanded={expandedTrackId === track.id}
+                      onToggleComments={() => setExpandedTrackId(expandedTrackId === track.id ? null : track.id)}
+                      isCurrent={track.id === currentId}
+                      playing={playing && track.id === currentId}
+                      liked={likedTrackIds.has(track.id)}
+                      isSaved={savedTrackIds.has(track.id)}
+                      onPlay={() => onPlay(track)}
+                      onLike={() => onLikeTrack(track)}
+                      onTip={() => onTip(artist, track)}
+                      onBoost={() => onBoost(track)}
+                      onReport={() => onReport(track)}
+                      onOpenPlaylists={() => onOpenPlaylists(track)}
+                      onArtist={() => onOpenArtist(track.artistId)}
+                      championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
+                    />
                   ))}
                 </ul>
               )}
@@ -5412,7 +5462,7 @@ function BoostPanel({
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">Platform takes ({platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-2 flex justify-between border-t border-[var(--border)] pt-2"><span>Total boost</span><span className="font-bold">{money(amount)}</span></p>
             </div>
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">The track is featured up top in Listen and the host must play it — guaranteed play is the rule here. The boost is in the ledger now; payouts go live when Stripe is connected.</p>
+            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. The boost is in the ledger now; payouts go live when Stripe is connected.</p>
             <button type="button" onClick={onClose} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">
               Done
             </button>
@@ -6045,7 +6095,7 @@ function BattlesTab({
         <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center">
           <Swords size={28} className="mx-auto text-[var(--dim)]" />
           <p className="mt-3 text-sm text-[var(--dim)]">No battles yet — a category's battle starts as soon as it has songs on the platform. Two songs in a category and the fight is on.</p>
-          <button type="button" onClick={onGoListen} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Go listen</button>
+          <button type="button" onClick={onGoListen} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Go to Home</button>
         </div>
       )}
 

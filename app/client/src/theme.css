@@ -236,6 +236,24 @@ input[type="range"].seek::-moz-range-thumb {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.8);
 }
 
+/* Loudman-style hero: breathing glow ring on the big circle, floating
+   listening-now bubbles. */
+.hero-ring {
+  box-shadow: 0 0 0 4px var(--accent), 0 0 44px rgba(255, 90, 31, 0.55), 0 0 110px rgba(255, 60, 10, 0.35);
+  animation: ring-breathe 3.2s ease-in-out infinite;
+}
+@keyframes ring-breathe {
+  0%, 100% { box-shadow: 0 0 0 4px var(--accent), 0 0 34px rgba(255, 90, 31, 0.45), 0 0 90px rgba(255, 60, 10, 0.3); }
+  50% { box-shadow: 0 0 0 5px #ff7a1a, 0 0 54px rgba(255, 90, 31, 0.7), 0 0 130px rgba(255, 60, 10, 0.45); }
+}
+.bubble-float {
+  animation: bubble-float 5s ease-in-out infinite;
+}
+@keyframes bubble-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
 /* Cards get a faint stage-light lift so the feed pops off the room. */
 .pop-lift {
   box-shadow:
@@ -279,7 +297,9 @@ input[type="range"].seek::-moz-range-thumb {
   .onair-badge,
   .eq-bar,
   .ember,
-  .fire-column {
+  .fire-column,
+  .hero-ring,
+  .bubble-float {
     animation: none;
   }
 }
