@@ -744,20 +744,6 @@ export function App() {
               );
             })()}
 
-            {/* Listener identity for comments, reactions, follows, library & playlists */}
-            <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
-              <label htmlFor="listener-name" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold"><Library size={15} className="text-[var(--accent)]" /> Your name — library, playlists &amp; comments</label>
-              <input
-                id="listener-name"
-                value={listenerName}
-                onChange={(e) => saveListenerName(e.target.value)}
-                placeholder="e.g. Alex — used for your library, playlists, queue, comments & follows"
-                maxLength={60}
-                className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
-              />
-              <span className="text-xs text-[var(--dim)]">{mySaves.length} saved · {myPlaylists.length} playlists · {myQueue.length} in queue</span>
-              <button type="button" onClick={() => setTab("library")} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)]"><Library size={13} /> Open Library</button>
-            </div>
             {myQueue.length > 0 && (
               <div className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[#1a0f08] px-3 py-2.5">
                 <p className="flex flex-wrap items-center gap-2 text-sm"><ListOrdered size={15} className="text-[var(--accent)]" /><span className="font-bold">Up Next for you:</span> <span className="text-[#e8d9cf]">{myQueue.slice(0, 3).map((q) => q.trackTitle ?? "Track").join(" → ")}{myQueue.length > 3 ? ` · +${myQueue.length - 3} more` : ""}</span> <button type="button" onClick={() => setTab("library")} className="ml-auto text-xs font-bold text-[var(--accent)]">Manage queue</button></p>
