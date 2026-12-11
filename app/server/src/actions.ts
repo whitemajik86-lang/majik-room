@@ -176,6 +176,7 @@ const artistOut = z.object({
   twitchUrl: z.string(),
   tiktokUrl: z.string(),
   youtubeUrl: z.string(),
+  spotifyUrl: z.string(),
   isLive: z.boolean(),
   liveTitle: z.string(),
   liveStartedAt: z.string().nullable(),
@@ -232,6 +233,10 @@ const trackOut = z.object({
   // True when the track is profile-only: it lives on the artist's own
   // profile and does not show in the Listen feed or any public list.
   profileOnly: z.boolean(),
+  // True when the artist turned battles on for this song: only then may
+  // it step up as champion or challenger in Battle of the Songs. New
+  // uploads default to false — battles are the artist's choice only.
+  battleOptIn: z.boolean(),
   audioUrl: z.string().nullable(),
   coverUrl: z.string().nullable(),
   boostCount: z.number(),
@@ -774,10 +779,11 @@ async function syncBattles(db: Db, trackRows: TrackRow[], resultRows: BattleResu
 
   const out: BattleRow[] = [];
   for (const [genre, allGenreTracks] of genres) {
-    // Songs pulled out of battles (see removeFromBattle) never fight again:
-    // they are left out of the eligible list, but the genre is still visited
-    // so a stale battle row gets parked as waiting instead of lingering.
-    const genreTracks = allGenreTracks.filter((t) => t.battleOptOut !== 1);
+    // Battles are opt-in per song: only tracks whose artist turned
+    // battles on for them fight. Songs not opted in are left out of the
+    // eligible list, but the genre is still visited so a stale battle
+    // row gets parked as waiting instead of lingering.
+    const genreTracks = allGenreTracks.filter((t) => t.battleOptIn === 1);
     const results = resultRows.filter((r) => r.genre === genre);
     const ranked = [...genreTracks].sort((a, b) => b.plays - a.plays || a.id - b.id);
     let battle = byGenre.get(genre) ?? null;
@@ -856,6 +862,52 @@ async function syncBattles(db: Db, trackRows: TrackRow[], resultRows: BattleResu
     out.push(battle);
   }
   return out;
+}
+
+// Pulls a song out of its Battle of the Songs matchup — the shared ending
+// used by removeFromBattle and by turning a song's Battles toggle off.
+// 1. Marks the song out of battles (battleOptIn 0, battleOptOut 1) so
+// syncBattles never puts it back in as champion or challenger. The track
+// itself stays on the platform. 2. Records the ended matchup in Battle
+// History as ended (outcome "withdrawn"), never a win. 3. Ends the
+// matchup: challenger removed, the champion keeps the crown and waits;
+// champion removed, the challenger does NOT auto-promote — both sides
+// clear and the category has no champion until the next load re-forms the
+// battle from the remaining songs. The round bumps so the ended matchup's
+// votes stay on the record and can't block votes in the next matchup;
+// nothing is deleted.
+async function withdrawTrackFromBattle(
+  db: Db,
+  battle: BattleRow,
+  removedTrack: TrackRow,
+  otherTrack: TrackRow | undefined,
+  artistNameOf: (artistId: number) => string,
+  isChampion: boolean,
+): Promise<void> {
+  await db.update(schema.tracks).set({ battleOptIn: 0, battleOptOut: 1 }).where(eq(schema.tracks.id, removedTrack.id));
+  await db.insert(schema.battleResults).values({
+    genre: battle.genre,
+    winnerTrackId: otherTrack ? otherTrack.id : null,
+    loserTrackId: removedTrack.id,
+    winnerTitle: otherTrack ? otherTrack.title : "",
+    winnerArtistName: otherTrack ? artistNameOf(otherTrack.artistId) : "",
+    loserTitle: removedTrack.title,
+    loserArtistName: artistNameOf(removedTrack.artistId),
+    winnerVotes: isChampion ? battle.challengerVotes : battle.championVotes,
+    loserVotes: isChampion ? battle.championVotes : battle.challengerVotes,
+    outcome: "withdrawn",
+  });
+  await db
+    .update(schema.battles)
+    .set({
+      championTrackId: isChampion ? null : battle.championTrackId,
+      challengerTrackId: null,
+      championVotes: 0,
+      challengerVotes: 0,
+      round: battle.round + 1,
+      status: "waiting",
+    })
+    .where(eq(schema.battles.id, battle.id));
 }
 
 async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>> {
@@ -970,6 +1022,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       twitchUrl: a.twitchUrl ?? "",
       tiktokUrl: a.tiktokUrl ?? "",
       youtubeUrl: a.youtubeUrl ?? "",
+      spotifyUrl: a.spotifyUrl ?? "",
       isLive: a.isLive === 1,
       liveTitle: a.liveTitle ?? "",
       liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
@@ -1015,6 +1068,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       // in the feed or public lists, but anyone opening that profile
       // gets the row and can play it.
       profileOnly: t.profileOnly === 1,
+      battleOptIn: t.battleOptIn === 1,
       audioUrl: await ctx.blobs.getUrl(t.audioBlobKey),
       coverUrl: t.coverBlobKey ? await ctx.blobs.getUrl(t.coverBlobKey) : null,
       boostCount: allBoosts.filter((b) => b.trackId === t.id).length,
@@ -2164,7 +2218,7 @@ export const Actions = {
   }),
 
   updateArtist: defineAction({
-    description: "Edits an artist profile — name, bio, tagline, genre, location, website link — and optionally replaces the profile picture or banner picture.",
+    description: "Edits an artist profile — name, bio, tagline, genre, location, website link, Spotify link — and optionally replaces the profile picture or banner picture.",
     request: z.object({
       id: z.number().int().positive(),
       name: z.string().trim().min(1).max(80),
@@ -2173,6 +2227,7 @@ export const Actions = {
       tagline: z.string().trim().max(120),
       genre: z.string().trim().max(40),
       website: z.string().trim().max(200),
+      spotifyUrl: z.string().trim().max(200),
       avatar: fileInput.optional(),
       banner: fileInput.optional(),
     }),
@@ -2187,6 +2242,7 @@ export const Actions = {
         tagline: args.tagline,
         genre: args.genre,
         website: args.website,
+        spotifyUrl: args.spotifyUrl,
       };
       if (args.avatar) {
         const key = `avatars/${crypto.randomUUID()}`;
@@ -2256,13 +2312,14 @@ export const Actions = {
   }),
 
   uploadTrack: defineAction({
-    description: "Uploads a track's audio file (and optional cover art) for an artist and publishes it to the platform feed.",
+    description: "Uploads a track's audio file (and optional cover art) for an artist and publishes it to the platform feed. Battles are opt-in: battleOptIn defaults to false, so a new song stays out of Battle of the Songs unless the artist checks it.",
     request: z.object({
       artistId: z.number().int().positive(),
       title: z.string().trim().min(1).max(120),
       genre: z.string().trim().min(1).max(40).default("Hip-Hop / Rap"),
       description: z.string().trim().max(600).default(""),
       explicit: z.boolean().default(false),
+      battleOptIn: z.boolean().default(false),
       audio: fileInput,
       cover: fileInput.optional(),
     }),
@@ -2288,6 +2345,7 @@ export const Actions = {
           genre: args.genre,
           description: args.description,
           explicit: args.explicit ? 1 : 0,
+          battleOptIn: args.battleOptIn ? 1 : 0,
           audioBlobKey,
           audioMime: args.audio.mimeType,
           coverBlobKey,
@@ -3807,7 +3865,7 @@ export const Actions = {
         loserVotes: isChampion ? challengerVotes : championVotes,
       });
       const allResults = await db.select().from(schema.battleResults);
-      const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre && t.battleOptOut !== 1);
+      const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre && t.battleOptIn === 1);
       const nextChallenger = pickBattleChallenger(genreTracks, winnerTrack.id, allResults.filter((r) => r.genre === battle.genre));
       await db
         .update(schema.battles)
@@ -3868,44 +3926,57 @@ export const Actions = {
       const artistRows = await db.select().from(schema.artists);
       const artistNameOf = (artistId: number) => artistRows.find((a) => a.id === artistId)?.name ?? "Unknown artist";
 
-      // 1. Mark the song out of battles so syncBattles never puts it back in
-      // as champion or challenger. The track itself stays on the platform.
-      await db.update(schema.tracks).set({ battleOptOut: 1 }).where(eq(schema.tracks.id, args.trackId));
-
-      // 2. Record the ended matchup in Battle History as ended, never a win.
-      await db.insert(schema.battleResults).values({
-        genre: battle.genre,
-        winnerTrackId: otherTrack ? otherTrack.id : null,
-        loserTrackId: removedTrack.id,
-        winnerTitle: otherTrack ? otherTrack.title : "",
-        winnerArtistName: otherTrack ? artistNameOf(otherTrack.artistId) : "",
-        loserTitle: removedTrack.title,
-        loserArtistName: artistNameOf(removedTrack.artistId),
-        winnerVotes: isChampion ? battle.challengerVotes : battle.championVotes,
-        loserVotes: isChampion ? battle.championVotes : battle.challengerVotes,
-        outcome: "withdrawn",
-      });
-
-      // 3. End the matchup. Challenger removed: the champion keeps the crown
-      // and waits for the next song to step up. Champion removed: the
-      // challenger does NOT auto-promote — both sides clear and the category
-      // has no champion until the next load re-forms the battle from the
-      // remaining songs (top song takes the crown by the normal rule). The
-      // round bumps so the ended matchup's votes stay on the record and can't
-      // block votes in the next matchup; nothing is deleted.
-      await db
-        .update(schema.battles)
-        .set({
-          championTrackId: isChampion ? null : battle.championTrackId,
-          challengerTrackId: null,
-          championVotes: 0,
-          challengerVotes: 0,
-          round: battle.round + 1,
-          status: "waiting",
-        })
-        .where(eq(schema.battles.id, battle.id));
+      // Mark the song out of battles, record the ended matchup, and end
+      // it — shared with the Battles toggle (see withdrawTrackFromBattle).
+      await withdrawTrackFromBattle(db, battle, removedTrack, otherTrack, artistNameOf, isChampion);
       ctx.invalidateQueries();
       return { ok: true, role: isChampion ? "champion" : "challenger", removedTitle: removedTrack.title };
+    },
+  }),
+
+  setTrackBattleOptIn: defineAction({
+    description: "Turns battles on or off for one song. Only the track's owner can change it. On: the song becomes battle-eligible and can step up as champion or challenger. Off: the song is pulled out of any matchup it is in, exactly like Remove from battle — the matchup ends, it is recorded as ended (never a win), and nobody auto-promotes.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      battleOptIn: z.boolean(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      battleOptIn: z.boolean(),
+      removedFromBattle: z.boolean(),
+    }),
+    async handler(ctx, args): Promise<{ ok: boolean; battleOptIn: boolean; removedFromBattle: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireOwnTrack(ctx, args.trackId);
+      const trackRows = await db.select().from(schema.tracks);
+      const track = trackRows.find((t) => t.id === args.trackId);
+      if (!track) throw new Error("That song isn't on the platform anymore.");
+      if (!args.battleOptIn) {
+        // Sync first so the toggle lands on the current matchup, then pull
+        // the song out of it if it is fighting — same ending as Remove
+        // from battle. Not in a battle: just flip the flags.
+        const allResultRows = await db.select().from(schema.battleResults);
+        await syncBattles(db, trackRows, allResultRows);
+        const battleRows = await db.select().from(schema.battles);
+        const battle = battleRows.find((b) => b.championTrackId === args.trackId || b.challengerTrackId === args.trackId) ?? null;
+        if (battle) {
+          const isChampion = battle.championTrackId === args.trackId;
+          const otherTrack = isChampion
+            ? trackRows.find((t) => t.id === battle.challengerTrackId)
+            : trackRows.find((t) => t.id === battle.championTrackId);
+          const artistRows = await db.select().from(schema.artists);
+          const artistNameOf = (artistId: number) => artistRows.find((a) => a.id === artistId)?.name ?? "Unknown artist";
+          await withdrawTrackFromBattle(db, battle, track, otherTrack, artistNameOf, isChampion);
+          ctx.invalidateQueries();
+          return { ok: true, battleOptIn: false, removedFromBattle: true };
+        }
+        await db.update(schema.tracks).set({ battleOptIn: 0, battleOptOut: 1 }).where(eq(schema.tracks.id, args.trackId));
+        ctx.invalidateQueries();
+        return { ok: true, battleOptIn: false, removedFromBattle: false };
+      }
+      await db.update(schema.tracks).set({ battleOptIn: 1, battleOptOut: 0 }).where(eq(schema.tracks.id, args.trackId));
+      ctx.invalidateQueries();
+      return { ok: true, battleOptIn: true, removedFromBattle: false };
     },
   }),
 } satisfies ActionsModule;

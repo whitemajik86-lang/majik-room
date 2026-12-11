@@ -16,6 +16,7 @@ export const artists = sqliteTable("artists", {
   twitchUrl: text("twitch_url").notNull().default(""),
   tiktokUrl: text("tiktok_url").notNull().default(""),
   youtubeUrl: text("youtube_url").notNull().default(""),
+  spotifyUrl: text("spotify_url").notNull().default(""),
   isLive: integer("is_live").notNull().default(0),
   liveTitle: text("live_title").notNull().default(""),
   liveStartedAt: integer("live_started_at", { mode: "timestamp_ms" }),
@@ -61,8 +62,18 @@ export const tracks = sqliteTable("tracks", {
   likes: integer("likes").notNull().default(0),
   // 1 = the song was pulled out of Battle of the Songs (see removeFromBattle)
   // and must never step up as champion or challenger again. The track stays
-  // on the platform — this only takes it out of battles.
+  // on the platform — this only takes it out of battles. Kept in step with
+  // battleOptIn: turning battles off sets this to 1, turning them on sets
+  // it back to 0. battleOptIn is the eligibility source; this is the legacy
+  // mirror.
   battleOptOut: integer("battle_opt_out").notNull().default(0),
+  // 1 = the artist chose this song for Battle of the Songs: it may step up
+  // as champion or challenger. 0 = not in battles. New uploads default to
+  // 0 — battles are the artist's choice only. Turning it off pulls the
+  // song out of any matchup it is in, the same way Remove from battle
+  // does. Tracks already in a battle when this shipped were grandfathered
+  // to 1 (see migration 0023) so no championship ends silently.
+  battleOptIn: integer("battle_opt_in").notNull().default(0),
   // 1 = profile-only: the song lives on the artist's own profile and does
   // not show in the Listen feed or any public list — but anyone who opens
   // that profile can see and play it. The owner can flip it public again.

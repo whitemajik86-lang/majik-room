@@ -35,6 +35,7 @@ LogOut,
 Medal,
 MessageCircle,
 Mic2,
+Music2,
 Pause,
 Pencil,
 Play,
@@ -97,7 +98,6 @@ type Charts = Platform["charts"];
 type TrackChart = Charts["topTracksByPlays"][number];
 type ArtistChart = Charts["topArtistsByPlays"][number];
 type HostChart = Charts["topHostsByBoostEarnings"][number];
-type ListenerChart = Charts["topListenersOverall"][number];
 type Badge = Artist["badges"][number];
 type ListenerProfile = Platform["listenerProfiles"][number];
 type ReactionType = "fire" | "love" | "hype" | "respect";
@@ -211,20 +211,21 @@ function getListenerKey(): string {
   }
 }
 
-// Sign up / log in for artists and hosts. Listening stays free — an account
+// Log in for artists and hosts. Listening stays free — an account
 // is only for running a profile, uploads, shop, and a station. The session
 // lives in an HttpOnly cookie set by /auth/*, so the client just calls those
 // endpoints and refreshes the platform data to pick up the viewer.
-function AuthModal({ mode, onClose, onModeChange }: {
-  mode: "login" | "signup";
+// (Sign-up lives on the front page — see HomeSignupSection.)
+// Log-in only — sign-up lives on the front page (HomeSignupSection).
+// Returning artists and hosts come back here; new ones join from Home.
+function LoginModal({ onClose, onGoSignup }: {
   onClose: () => void;
-  onModeChange: (mode: "login" | "signup") => void;
+  onGoSignup: () => void;
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -232,18 +233,13 @@ function AuthModal({ mode, onClose, onModeChange }: {
     event.preventDefault();
     if (!email.trim() || !email.includes("@")) { setError("Enter a valid email address."); return; }
     if (password.length < 8) { setError("Password needs at least 8 characters."); return; }
-    if (mode === "signup" && !displayName.trim()) { setError("Enter your artist name — that's the name on your profile."); return; }
     setError("");
     setBusy(true);
     try {
-      const res = await fetch(`./auth/${mode}`, {
+      const res = await fetch("./auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(
-          mode === "signup"
-            ? { email: email.trim(), password, displayName: displayName.trim() }
-            : { email: email.trim(), password },
-        ),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown };
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
@@ -257,16 +253,12 @@ function AuthModal({ mode, onClose, onModeChange }: {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={mode === "signup" ? "Sign up" : "Log in"}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label="Log in">
       <div className="w-full max-w-md rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
         <div className="flex items-start justify-between">
           <div>
-            <h3 className="font-display text-lg">{mode === "signup" ? "SIGN UP — ARTISTS & HOSTS" : "LOG IN"}</h3>
-            <p className="text-sm text-[var(--dim)]">
-              {mode === "signup"
-                ? "One account per artist. Listening stays free — this is only for running your profile, uploads, shop, and station."
-                : "Welcome back — your profile, uploads, and station are waiting."}
-            </p>
+            <h3 className="font-display text-lg">LOG IN</h3>
+            <p className="text-sm text-[var(--dim)]">Welcome back — your profile, uploads, and station are waiting.</p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="p-2 text-[var(--dim)]">
             <X size={20} />
@@ -274,20 +266,13 @@ function AuthModal({ mode, onClose, onModeChange }: {
         </div>
         <form onSubmit={submit} className="mt-4 space-y-3">
           <div>
-            <label htmlFor="auth-email" className="text-sm font-medium">Email</label>
-            <input id="auth-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            <label htmlFor="login-email" className="text-sm font-medium">Email</label>
+            <input id="login-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
-          {mode === "signup" && (
-            <div>
-              <label htmlFor="auth-name" className="text-sm font-medium">Artist name</label>
-              <input id="auth-name" type="text" autoComplete="nickname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="White Majik" maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <p className="mt-1 text-xs text-[var(--dim)]">This is the name on your artist profile — use the same name if you already have a profile here.</p>
-            </div>
-          )}
           <div>
-            <label htmlFor="auth-password" className="text-sm font-medium">Password</label>
+            <label htmlFor="login-password" className="text-sm font-medium">Password</label>
             <div className="relative mt-1">
-              <input id="auth-password" type={showPassword ? "text" : "password"} autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <input id="login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
               <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-[var(--dim)] hover:text-[var(--text)]">
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -295,18 +280,164 @@ function AuthModal({ mode, onClose, onModeChange }: {
           </div>
           {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
-            {mode === "signup" ? <UserPlus size={17} /> : <LogIn size={17} />} {busy ? "Hold on…" : mode === "signup" ? "Create my account" : "Log in"}
+            <LogIn size={17} /> {busy ? "Hold on…" : "Log in"}
           </button>
         </form>
         <p className="mt-3 text-center text-sm text-[var(--dim)]">
-          {mode === "signup" ? (
-            <>Already have an account? <button type="button" onClick={() => onModeChange("login")} className="font-bold text-[var(--accent)]">Log in</button></>
-          ) : (
-            <>New here? <button type="button" onClick={() => onModeChange("signup")} className="font-bold text-[var(--accent)]">Sign up</button></>
-          )}
+          New here? <button type="button" onClick={onGoSignup} className="font-bold text-[var(--accent)]">Sign up on the Home page</button>
         </p>
       </div>
     </div>
+  );
+}
+
+// Front-page sign-up for Hosts & Artists — the only place to sign up.
+// Email, password and artist name, plus the choice to join as an Artist
+// (free) or as a Host ($2.99/mo). Wired to the existing signup action:
+// signing up claims a matching artist profile, and Hosts get the host
+// plan straight away.
+function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
+  artists: Artist[];
+  onOpenProfile: (artistId: number | null) => void;
+  onGoLogin: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [role, setRole] = useState<"artist" | "host">("artist");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ artistId: number | null; hostStarted: boolean } | null>(null);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!email.trim() || !email.includes("@")) { setError("Enter a valid email address."); return; }
+    if (password.length < 8) { setError("Password needs at least 8 characters."); return; }
+    if (!displayName.trim()) { setError("Enter your artist name — that's the name on your profile."); return; }
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const res = await fetch("./auth/signup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password, displayName: displayName.trim() }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown; user?: { artistId?: number | null } };
+      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
+      // Claim a matching artist profile, same as the Claim button on a
+      // profile — same name, no owner yet. If there is none (or it is
+      // already owned), the account still stands and the artist makes
+      // their own profile from the Profile tab.
+      let artistId: number | null = body.user?.artistId ?? null;
+      if (artistId == null) {
+        const match = artists.find((a) => a.name.trim().toLowerCase() === displayName.trim().toLowerCase());
+        if (match) {
+          try {
+            await api.claimArtistProfile({ artistId: match.id });
+            artistId = match.id;
+          } catch {
+            setNotice("That artist name already has an owner — make your own profile from the Profile tab.");
+          }
+        } else {
+          setNotice("Account created — make your artist profile from the Profile tab.");
+        }
+      }
+      let hostStarted = false;
+      if (role === "host" && artistId != null) {
+        try {
+          await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
+          hostStarted = true;
+        } catch {
+          setNotice("Account created — your host plan didn't start, finish it from your profile's Host tab.");
+        }
+      } else if (role === "host") {
+        setNotice("Account created — make your artist profile from the Profile tab, then start your host plan there.");
+      }
+      await queryClient.invalidateQueries({ queryKey: ["platform"] });
+      setDone({ artistId, hostStarted });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't go through — try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section id="home-signup" aria-label="Sign up" className="scroll-mt-32 pt-3">
+      <div className="p-3 sm:p-4">
+        <h2 className="font-display text-lg">JOIN THE MAJIK ROOM</h2>
+        <p className="mt-0.5 text-[13px] text-[var(--dim)]">Sign up as an Artist or a Host. Listening stays free for everybody — this is only for running your profile, uploads, shop, and station.</p>
+        {done ? (
+          <div className="mt-3">
+            <p className="text-[13px] font-bold text-[var(--text)]">You're in — welcome to The Majik Room.</p>
+            {done.hostStarted && <p className="mt-1 text-[13px] text-[var(--dim)]">Your Host plan is on — $2.99/mo, and your station is ready.</p>}
+            {notice && <p className="mt-1 text-[13px] text-[var(--dim)]">{notice}</p>}
+            <button type="button" onClick={() => onOpenProfile(done.artistId)} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+              <User size={15} /> Open my profile
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="mt-3 space-y-2.5">
+            <div>
+              <span className="text-[13px] font-medium">Sign up as</span>
+              <div role="radiogroup" aria-label="Sign up as" className="mt-1 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={role === "artist"}
+                  onClick={() => setRole("artist")}
+                  className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "artist" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
+                >
+                  <span className="block text-[13px] font-bold">Artist — Free</span>
+                  <span className="mt-0.5 block text-[11px] text-[var(--dim)]">Upload, sell, get tipped</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={role === "host"}
+                  onClick={() => setRole("host")}
+                  className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "host" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
+                >
+                  <span className="block text-[13px] font-bold">Host — $2.99/mo</span>
+                  <span className="mt-0.5 block text-[11px] text-[var(--dim)]">Your own station, live</span>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="home-signup-email" className="text-[13px] font-medium">Email</label>
+              <input id="home-signup-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            </div>
+            <div>
+              <label htmlFor="home-signup-name" className="text-[13px] font-medium">Artist name</label>
+              <input id="home-signup-name" type="text" autoComplete="nickname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="White Majik" maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <p className="mt-1 text-[11px] text-[var(--dim)]">This is the name on your artist profile — use the same name if you already have a profile here.</p>
+            </div>
+            <div>
+              <label htmlFor="home-signup-password" className="text-[13px] font-medium">Password</label>
+              <div className="relative mt-1">
+                <input id="home-signup-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 pr-10 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+            {error && <p role="alert" className="text-[13px] text-[var(--accent)]">{error}</p>}
+            {notice && <p className="text-[13px] text-[var(--dim)]">{notice}</p>}
+            <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)] disabled:opacity-50">
+              <UserPlus size={15} /> {busy ? "Hold on…" : role === "host" ? "Create my account & start hosting" : "Create my account"}
+            </button>
+            <p className="text-[11px] text-[var(--dim)]">One account per artist. Uploads are always free — the Host plan is $2.99/month for your own station.</p>
+            <p className="text-center text-[13px] text-[var(--dim)]">
+              Already have an account? <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">Log in</button>
+            </p>
+          </form>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -315,9 +446,10 @@ export function App() {
   const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({}) });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
 
-  const [tab, setTab] = useState<"listen" | "library" | "profile" | "charts" | "battles" | "community" | "live">("listen");
+  const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live">("listen");
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
-  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "charts" | "battles" | "community" | "live">("listen");
+  const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({ tab: null, n: 0 });
+  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "battles" | "community" | "live">("listen");
   const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
@@ -342,14 +474,7 @@ export function App() {
   const [reportTarget, setReportTarget] = useState<Track | null>(null);
   const [buyTarget, setBuyTarget] = useState<ShopProduct | null>(null);
   const [playlistTarget, setPlaylistTarget] = useState<Track | null>(null);
-  const [liked, setLiked] = useState<Set<number>>(new Set());
-
   const recordPlay = useMutation({ mutationFn: (trackId: number) => api.recordPlay({ trackId }), onError: () => {}, onSettled: invalidate });
-  const like = useMutation({
-    mutationFn: (trackId: number) => api.likeTrack({ trackId }),
-    onError: () => {},
-    onSettled: invalidate,
-  });
 
   const data = platform.data;
   const tracks = useMemo(() => data?.tracks ?? [], [data]);
@@ -360,22 +485,32 @@ export function App() {
 
   // Profiles are the home for artist/host tools: opening a profile shows
   // that artist's page, and the artist's own uploads, shop, host controls
-  // and stats all live there.
-  const openProfile = (artistId: number) => {
+  // and stats all live there — behind their buttons. A caller can ask for
+  // a section up front (menu shortcuts); otherwise nothing opens.
+  const openProfile = (artistId: number, section: ProfileTab | null = null) => {
     setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
     setProfileArtistId(artistId);
+    setProfileTabRequest((r) => ({ tab: section, n: r.n + 1 }));
     setTab("profile");
   };
-  const openMyProfile = () => {
-    if (viewer?.artistId != null) openProfile(viewer.artistId);
+  const openMyProfile = (section: ProfileTab | null = null) => {
+    if (viewer?.artistId != null) openProfile(viewer.artistId, section);
     else {
       setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
       setProfileArtistId(null);
+      setProfileTabRequest((r) => ({ tab: section, n: r.n + 1 }));
       setTab("profile");
     }
   };
   const closeProfile = () => setTab(profileReturnTab);
-  const [authOpen, setAuthOpen] = useState<null | "login" | "signup">(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const goToSignup = () => {
+    setLoginOpen(false);
+    setMenuOpen(false);
+    setTab("listen");
+    // Let Home render first, then drop down to the sign-up section.
+    window.setTimeout(() => { document.getElementById("home-signup")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150);
+  };
   const logOut = async () => {
     try { await fetch("./auth/logout", { method: "POST" }); } catch { /* already out */ }
     void queryClient.invalidateQueries({ queryKey: ["platform"] });
@@ -552,14 +687,14 @@ export function App() {
           avatar, a wide Submit-a-track pill, then the segmented tab bar. */}
       <div className="sticky top-0 z-30 border-b border-[var(--border)] bg-[#140a20f5] shadow-[0_10px_36px_rgba(185,103,255,0.16)] backdrop-blur">
         {/* Row 1: logo, wordmark, live now, notifications, menu */}
-        <div className="mx-auto flex max-w-5xl items-center gap-2 px-3 pt-2.5 sm:px-6">
-          <button type="button" onClick={() => setTab("listen")} aria-label="The Majik Room — home" className="flex min-w-0 shrink-0 items-center gap-2">
-            <img src={wmLogoMini} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
-            <span className="font-display truncate text-base leading-none sm:text-lg">THE MAJIK ROOM</span>
+        <div className="mx-auto flex max-w-5xl items-center gap-1.5 px-3 pt-2 sm:px-6">
+          <button type="button" onClick={() => setTab("listen")} aria-label="The Majik Room — home" className="flex min-w-0 shrink-0 items-center gap-1.5">
+            <img src={wmLogoMini} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+            <span className="font-display truncate text-sm leading-none">THE MAJIK ROOM</span>
           </button>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {data && data.stats.liveNowCount > 0 && (
-              <button type="button" onClick={() => setTab("live")} className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-3 py-2 text-xs font-bold text-white">
+              <button type="button" onClick={() => setTab("live")} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-2.5 py-1.5 text-[11px] font-bold text-white">
                 <span className="relative flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
@@ -569,8 +704,8 @@ export function App() {
               </button>
             )}
             <div className="relative">
-              <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label="Notifications" className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
-                <Bell size={18} />
+              <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label="Notifications" className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
+                <Bell size={16} />
                 {founderPending > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white">{founderPending}</span>
                 )}
@@ -606,66 +741,70 @@ export function App() {
                 </div>
               )}
             </div>
-            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label="Open menu" className="h-10 w-10 shrink-0 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
+            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label="Open menu" className="h-9 w-9 shrink-0 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
               <img src={viewerAvatar} alt="" className="h-full w-full object-cover" />
             </button>
           </div>
         </div>
         {/* Row 2: submit a track */}
-        <div className="mx-auto max-w-5xl px-3 pt-2 sm:px-6">
-          <button type="button" onClick={goSubmitTrack} className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
-            <Send size={16} /> Submit a track
+        <div className="mx-auto max-w-5xl px-3 pt-1.5 sm:px-6">
+          <button type="button" onClick={goSubmitTrack} className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+            <Send size={15} /> Submit a track
           </button>
         </div>
         {/* Row 3: segmented pill tab bar */}
-        <nav aria-label="Platform sections" className="mx-auto max-w-5xl px-3 py-2 sm:px-6">
-          <div className="flex gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
-            <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={16} />} label="Home" />
-            <TabButton active={tab === "library"} onClick={() => setTab("library")} icon={<Library size={16} />} label="Library" badge={myQueue.length} badgeLabel={`${myQueue.length} tracks in your queue`} />
-            <TabButton active={tab === "profile"} onClick={openMyProfile} icon={<User size={16} />} label="Profile" />
-            <TabButton active={tab === "charts"} onClick={() => setTab("charts")} icon={<BarChart3 size={16} />} label="Charts" />
-            <TabButton active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={16} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
-            <TabButton active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={16} />} label="Community" />
-            <TabButton active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={16} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
+        <nav aria-label="Platform sections" className="mx-auto max-w-5xl px-3 py-1.5 sm:px-6">
+          <div className="flex gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
+            <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={14} />} label="Home" />
+            <TabButton active={tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label="Profile" />
+            <TabButton active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={14} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
+            <TabButton active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={14} />} label="Community" />
+            <TabButton active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={14} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
           </div>
         </nav>
       </div>
 
 
       {tab === "listen" && (
+        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+          <HomeSignupSection artists={data?.artists ?? []} onOpenProfile={(artistId) => { if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => setLoginOpen(true)} />
+        </div>
+      )}
+
+      {tab === "listen" && (
         <section aria-label="Welcome to The Majik Room" className="relative overflow-hidden border-b-2 border-[var(--gold)]/50">
           <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
-          <div className="hero-copy-shadow relative mx-auto flex min-h-[82vh] max-w-5xl flex-col items-center justify-center px-4 py-10 text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-[var(--gold)]">Majik Made Entertainment</p>
-            <h1 className="font-display fire-title mt-2 text-[1.9rem] leading-[0.95] min-[420px]:text-4xl sm:text-5xl">
+          <div className="hero-copy-shadow relative mx-auto flex min-h-[62vh] max-w-5xl flex-col items-center justify-center px-4 py-6 text-center">
+            <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[var(--gold)]">Majik Made Entertainment</p>
+            <h1 className="font-display fire-title mt-2 text-2xl leading-[0.95] min-[420px]:text-3xl sm:text-4xl">
               YOUR MUSIC.
               <br />
               <span className="fire-gradient-text">YOUR PLATFORM.</span>
             </h1>
             <span className="mt-3 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ The City Is Burning ★</span>
-            <div className="relative mt-8">
-              <img src={wmLogoMini} alt="White Majik" className="hero-ring h-60 w-60 rounded-full object-cover sm:h-72 sm:w-72" />
+            <div className="relative mt-5">
+              <img src={wmLogoMini} alt="White Majik" className="hero-ring h-40 w-40 rounded-full object-cover sm:h-48 sm:w-48" />
               {(() => {
                 const artists = data?.artists ?? [];
                 const positions = ["left-0 top-4", "right-0 top-0", "left-1 bottom-8", "right-1 bottom-14", "left-6 -top-3", "right-6 -bottom-3"];
                 return positions.map((pos, i) => {
                   const src = artists.length > 0 ? (artists[i % artists.length]?.avatarUrl ?? defaultAvatar) : defaultAvatar;
                   return (
-                    <span key={i} aria-hidden="true" className={`bubble-float absolute ${pos} h-10 w-10 overflow-hidden rounded-full ring-2 ring-[var(--accent)]`} style={{ animationDelay: `${i * 0.7}s` }}>
+                    <span key={i} aria-hidden="true" className={`bubble-float absolute ${pos} h-8 w-8 overflow-hidden rounded-full ring-2 ring-[var(--accent)]`} style={{ animationDelay: `${i * 0.7}s` }}>
                       <img src={src} alt="" className="h-full w-full object-cover" />
                     </span>
                   );
                 });
               })()}
             </div>
-            <button type="button" onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })} className="mt-8 inline-flex flex-col items-center gap-1 text-xs font-bold uppercase tracking-[0.25em] text-white">
+            <button type="button" onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })} className="mt-5 inline-flex flex-col items-center gap-1 text-[11px] font-bold uppercase tracking-[0.25em] text-white">
               Tap or swipe
-              <ArrowDown size={18} className="animate-bounce" />
+              <ArrowDown size={15} className="animate-bounce" />
             </button>
-            <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
-              <Radio size={16} /> Become a Host — $2.99/mo
+            <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+              <Radio size={14} /> Become a Host — $2.99/mo
             </button>
           </div>
         </section>
@@ -683,20 +822,20 @@ export function App() {
         )}
 
         {data && tab === "listen" && (
-          <section aria-label="Artists" ref={feedRef} className="scroll-mt-44 pt-6">
-            <h2 className="font-display text-xl">THE ARTISTS</h2>
-            <p className="mt-1 text-sm text-[var(--dim)]">Pick an artist and their music is right there on their page, ready to play.</p>
+          <section aria-label="Artists" ref={feedRef} className="scroll-mt-32 pt-4">
+            <h2 className="font-display text-lg">THE ARTISTS</h2>
+            <p className="mt-0.5 text-[13px] text-[var(--dim)]">Pick an artist and their music is right there on their page, ready to play.</p>
             {data.artists.length === 0 ? (
-              <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-10 text-center">
-                <Disc3 size={32} className="mx-auto text-[var(--dim)]" />
-                <p className="mt-3 font-semibold">No artists up yet.</p>
-                <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">Be the first — sign up and build your page.</p>
-                <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
+              <div className="mt-4 px-4 py-6 text-center">
+                <Disc3 size={26} className="mx-auto text-[var(--dim)]" />
+                <p className="mt-2 text-[13px] font-semibold">No artists up yet.</p>
+                <p className="mx-auto mt-1 max-w-xs text-[13px] text-[var(--dim)]">Be the first — sign up and build your page.</p>
+                <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-semibold text-[var(--on-accent)]">
                   Create your profile
                 </button>
               </div>
             ) : (
-              <div className="mt-4 space-y-6">
+              <div className="mt-3 space-y-4">
                 {data.artists.map((artist) => (
                   <ArtistFeedCard key={artist.id} artist={artist} listenerName={listenerName} totalLikes={artistTotals.get(artist.id)?.likes ?? 0} totalComments={artistTotals.get(artist.id)?.comments ?? 0} onOpenProfile={() => openProfile(artist.id)} />
                 ))}
@@ -710,7 +849,7 @@ export function App() {
             data={data}
             focusArtistId={profileArtistId}
             viewer={viewer}
-            onNeedLogin={() => setAuthOpen("signup")}
+            onNeedLogin={() => setLoginOpen(true)}
             listenerName={listenerName}
             onListenerNameChange={saveListenerName}
             onPlay={playTrack}
@@ -724,30 +863,13 @@ export function App() {
               const t = tracks.find((x) => x.id === trackId);
               if (t) playTrack(t);
             }}
-            likedTrackIds={liked}
             savedTrackIds={mySavedTrackIds}
-            onLikeTrack={(track) => {
-              setLiked((prev) => new Set(prev).add(track.id));
-              like.mutate(track.id);
-            }}
             onOpenPlaylists={(track) => setPlaylistTarget(track)}
             onOpenArtist={(artistId) => openProfile(artistId)}
             onGoLive={() => setTab("live")}
             onBack={closeProfile}
-          />
-        )}
-
-        {data && tab === "charts" && (
-          <ChartsTab
-            charts={data.charts}
-            stats={data.stats}
-            tracks={tracks}
-            artists={data.artists}
-            onPlay={playTrack}
-            onSeeArtist={(artistId) => {
-              openProfile(artistId);
-            }}
-            onGoListen={() => setTab("listen")}
+            initialTab={profileTabRequest.tab}
+            initialTabNonce={profileTabRequest.n}
           />
         )}
 
@@ -828,20 +950,20 @@ export function App() {
 
 
         {tab === "listen" && (
-        <footer className="border-t border-[var(--border)] pt-4 pb-2">
+        <footer className="border-t border-[var(--border)] pt-3 pb-2">
           <p className="flex items-start gap-2 text-xs text-[var(--dim)]">
             <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
             <span><span className="font-bold text-[var(--text)]">No copyrighted music allowed.</span> Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.</span>
           </p>
-          <p className="mt-4 text-sm leading-relaxed text-[#efe8fb]">
+          <p className="mt-3 text-[13px] leading-relaxed text-[#efe8fb]">
             On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the Charts — Top Plays, top artists and top hosts in every category, top listeners, and all the platform stats in one place. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 1,000 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.
           </p>
         </footer>
         )}
       </main>
 
-      {authOpen && (
-        <AuthModal mode={authOpen} onClose={() => setAuthOpen(null)} onModeChange={setAuthOpen} />
+      {loginOpen && (
+        <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} />
       )}
 
       {tipTarget && (
@@ -907,18 +1029,24 @@ export function App() {
               </div>
             </div>
             <nav className="mt-6 flex flex-col gap-1" aria-label="Account menu">
+              <button type="button" onClick={() => { setMenuOpen(false); setTab("library"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                <Library size={17} /> My Library
+                {myQueue.length > 0 && (
+                  <span className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]" aria-label={`${myQueue.length} tracks in your queue`}>{myQueue.length}</span>
+                )}
+              </button>
               {viewer ? (
                 <>
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <User size={17} /> Profile
                   </button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("stats"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <BarChart3 size={17} /> My Stats
                   </button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <ShoppingBag size={17} /> My Shop
                   </button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("host"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <RadioTower size={17} /> Host controls
                   </button>
                   <button type="button" onClick={() => { setMenuOpen(false); void logOut(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
@@ -927,11 +1055,8 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <button type="button" onClick={() => { setMenuOpen(false); setAuthOpen("login"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); setLoginOpen(true); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <LogIn size={17} /> Log in
-                  </button>
-                  <button type="button" onClick={() => { setMenuOpen(false); setAuthOpen("signup"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <UserPlus size={17} /> Sign up
                   </button>
                 </>
               )}
@@ -968,12 +1093,12 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel }: { active
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] font-semibold sm:gap-1.5 sm:px-4 sm:text-sm ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-1.5 text-xs font-semibold sm:gap-1.5 sm:px-3 sm:text-[13px] ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
     >
       {icon}
       {label}
       {badge != null && badge > 0 && (
-        <span aria-label={badgeLabel ?? `${badge} waiting`} className={`absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
+        <span aria-label={badgeLabel ?? `${badge} waiting`} className={`absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-bold ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
           {badge}
         </span>
       )}
@@ -1030,60 +1155,60 @@ function ArtistFeedCard({ artist, listenerName, totalLikes, totalComments, onOpe
   };
   const champion = artist.crowns[0];
   return (
-    <article className="relative overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
-      <div className="flex min-h-[78vh] flex-col items-center justify-center px-4 py-10 pr-16 text-center">
+    <article className="relative overflow-hidden py-2">
+      <div className="flex flex-col items-center justify-center px-4 py-6 pr-14 text-center">
         <div className="relative">
           <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="block">
-            <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="hero-ring h-56 w-56 rounded-full object-cover sm:h-64 sm:w-64" />
+            <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="hero-ring h-36 w-36 rounded-full object-cover sm:h-44 sm:w-44" />
           </button>
           {champion ? (
-            <span className="absolute -left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1 text-[10px] font-bold text-[var(--on-accent)]">
-              <Crown size={12} /> {champion.genre.toUpperCase()} CHAMPION
+            <span className="absolute -left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[9px] font-bold text-[var(--on-accent)]">
+              <Crown size={11} /> {champion.genre.toUpperCase()} CHAMPION
             </span>
           ) : artist.isLive ? (
             <span className="absolute -left-3 top-3"><LiveBadge /></span>
           ) : null}
         </div>
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
-          {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-3 py-1 text-xs font-semibold">{artist.genre}</span>}
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+          {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2.5 py-0.5 text-[11px] font-semibold">{artist.genre}</span>}
           {artist.isLive ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-3 py-1 text-xs font-bold text-white"><span className="h-1.5 w-1.5 rounded-full bg-white" /> LIVE NOW</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white"><span className="h-1.5 w-1.5 rounded-full bg-white" /> LIVE NOW</span>
           ) : artist.isHost ? (
-            <span className="rounded-full border border-[var(--gold)] px-3 py-1 text-xs font-bold text-[var(--gold)]">HOST</span>
+            <span className="rounded-full border border-[var(--gold)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--gold)]">HOST</span>
           ) : null}
         </div>
-        <h3 className="font-display mt-4 text-2xl leading-tight">{artist.name}</h3>
-        {artist.tagline && <p className="mt-1 text-sm font-semibold">{artist.tagline}</p>}
-        {artist.bio && <p className="mt-2 max-w-md text-sm leading-relaxed text-[#cfcfd4] line-clamp-2">{artist.bio}</p>}
-        <p className="mt-2 text-xs text-[var(--dim)]">{artist.trackCount} song{artist.trackCount === 1 ? "" : "s"} on their profile · {artist.followerCount} follower{artist.followerCount === 1 ? "" : "s"}</p>
-        <button type="button" onClick={onOpenProfile} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-[var(--on-accent)]">
-          <User size={16} /> View profile
+        <h3 className="font-display mt-3 text-xl leading-tight">{artist.name}</h3>
+        {artist.tagline && <p className="mt-1 text-[13px] font-semibold">{artist.tagline}</p>}
+        {artist.bio && <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-[#cfcfd4] line-clamp-2">{artist.bio}</p>}
+        <p className="mt-1.5 text-[11px] text-[var(--dim)]">{artist.trackCount} song{artist.trackCount === 1 ? "" : "s"} on their profile · {artist.followerCount} follower{artist.followerCount === 1 ? "" : "s"}</p>
+        <button type="button" onClick={onOpenProfile} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+          <User size={14} /> View profile
         </button>
       </div>
       {/* Action rail — floats on the right edge, like Loudman's. */}
-      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3">
-        <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="h-11 w-11 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
+      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2.5">
+        <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="h-9 w-9 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
           <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-full w-full object-cover" />
         </button>
         <span className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]" aria-label={`${totalLikes} likes`}>
-          <Heart size={20} className="text-[var(--accent)]" />
+          <Heart size={17} className="text-[var(--accent)]" />
           {totalLikes}
         </span>
         <button type="button" onClick={handleFollow} disabled={follow.isPending || unfollow.isPending} aria-label={isFollowing ? `Unfollow ${artist.name}` : `Follow ${artist.name}`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)] disabled:opacity-50">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
-            {isFollowing ? <UserCheck size={19} className="text-[var(--accent)]" /> : <UserPlus size={19} />}
+          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
+            {isFollowing ? <UserCheck size={16} className="text-[var(--accent)]" /> : <UserPlus size={16} />}
           </span>
           {isFollowing ? "Following" : "Follow"}
         </button>
         <button type="button" onClick={onOpenProfile} aria-label={`Comments on ${artist.name}'s tracks`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
-            <MessageCircle size={19} />
+          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
+            <MessageCircle size={16} />
           </span>
           {totalComments}
         </button>
         <button type="button" onClick={() => void handleShare()} aria-label={`Share ${artist.name}'s profile`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
-            <Share2 size={19} />
+          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
+            <Share2 size={16} />
           </span>
           {copied ? "Copied" : "Share"}
         </button>
@@ -1129,7 +1254,7 @@ function ReactionBar({ track, listenerName }: { track: Track; listenerName: stri
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
   });
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Reactions for ${track.title}`}>
+    <span className="inline-flex items-center gap-0.5" role="group" aria-label={`Reactions for ${track.title}`}>
       {REACTIONS.map(({ type, label, icon: Icon }) => {
         const count = track.reactions[type];
         return (
@@ -1139,15 +1264,13 @@ function ReactionBar({ track, listenerName }: { track: Track; listenerName: stri
             aria-label={`React ${label} to ${track.title}`}
             onClick={() => react.mutate(type)}
             disabled={react.isPending}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text)] disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-1.5 text-[11px] font-semibold text-[var(--text)] disabled:opacity-50"
           >
-            <Icon size={14} className="text-[var(--accent)]" /> {label}
-            <span className="text-[var(--dim)]">{count}</span>
+            <Icon size={13} className="text-[var(--accent)]" />{count > 0 ? count : ""}
           </button>
         );
       })}
-      <span className="inline-flex items-center px-1 text-xs text-[var(--dim)]">{track.reactions.total} reactions</span>
-    </div>
+    </span>
   );
 }
 
@@ -1184,7 +1307,7 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange }: 
   };
 
   return (
-    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+    <div className="p-3">
       <p className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">Comments on “{track.title}” · {comments.length}</p>
       {comments.length === 0 ? (
         <p className="mt-2 text-sm text-[var(--dim)]">No comments yet — be the first to say something about this track.</p>
@@ -1302,10 +1425,8 @@ function TrackRow({
   onToggleComments,
   isCurrent,
   playing,
-  liked,
   isSaved,
   onPlay,
-  onLike,
   onTip,
   onBoost,
   onReport,
@@ -1322,10 +1443,8 @@ function TrackRow({
   onToggleComments: () => void;
   isCurrent: boolean;
   playing: boolean;
-  liked: boolean;
   isSaved: boolean;
   onPlay: () => void;
-  onLike: () => void;
   onTip: () => void;
   onBoost: () => void;
   onReport: () => void;
@@ -1355,11 +1474,11 @@ function TrackRow({
     return true;
   };
   return (
-    <li className={`py-3 ${isCurrent ? "bg-[var(--surface)] -mx-2 px-2 rounded-[var(--radius)]" : ""}`}>
-      <div className="flex items-center gap-3">
-        <img src={track.coverUrl ?? defaultCover} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+    <li className={`py-2 ${isCurrent ? "bg-[var(--surface)] -mx-2 px-2 rounded-[var(--radius)]" : ""}`}>
+      <div className="flex items-center gap-2">
+        <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold leading-tight">
+          <p className="break-words text-sm font-semibold leading-tight">
             {track.title}
             {track.explicit === true && (
               <span className="ml-2 rounded border border-[var(--dim)] px-1 align-middle text-[10px] font-bold text-[var(--dim)]">E</span>
@@ -1374,10 +1493,10 @@ function TrackRow({
               <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[10px] font-bold text-[#ffb38a]"><Crown size={10} /> {championGenre.toUpperCase()} CHAMPION</span>
             )}
           </p>
-          <button type="button" onClick={onArtist} className="truncate text-sm text-[var(--accent)]">
+          <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
             {track.artistName}
           </button>
-          <p className="text-xs text-[var(--dim)]">
+          <p className="text-[11px] text-[var(--dim)]">
             {track.genre} · {track.plays.toLocaleString()} plays · {track.likes.toLocaleString()} likes · {track.commentCount} comments · {track.reactions.total} reactions
           </p>
         </div>
@@ -1385,45 +1504,37 @@ function TrackRow({
           type="button"
           aria-label={playing ? `Pause ${track.title}` : `Play ${track.title}`}
           onClick={onPlay}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
         >
-          {playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
+          {playing ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
         </button>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 pl-[68px]">
-        <button
-          type="button"
-          aria-label={liked ? `Liked ${track.title}` : `Like ${track.title}`}
-          disabled={liked}
-          onClick={onLike}
-          className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-70 ${liked ? "text-[var(--accent)]" : "text-[var(--text)]"}`}
-        >
-          <Heart size={14} fill={liked ? "currentColor" : "none"} /> Like {track.likes > 0 ? track.likes : ""}
-        </button>
+      {/* One tight row of small icon buttons — every action, no labels, counts kept where they mean something. */}
+      <div className="mt-1.5 flex items-center gap-0.5">
         <button
           type="button"
           aria-label={isSaved ? `Remove ${track.title} from your library` : `Save ${track.title} to your library`}
           aria-pressed={isSaved}
           onClick={() => { if (!requireName()) return; if (isSaved) unsaveMut.mutate(); else saveMut.mutate(); }}
           disabled={saveMut.isPending || unsaveMut.isPending}
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${isSaved ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${isSaved ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
         >
-          {isSaved ? <BookmarkCheck size={14} /> : <Bookmark size={14} className="text-[var(--accent)]" />} {isSaved ? "Saved" : "Save"}
+          {isSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} className="text-[var(--accent)]" />}
         </button>
-        <button type="button" aria-label={`Add ${track.title} to a playlist`} onClick={() => { if (!requireName()) return; onOpenPlaylists(); }} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text)]">
-          <ListPlus size={14} className="text-[var(--accent)]" /> Playlist
+        <button type="button" aria-label={`Add ${track.title} to a playlist`} onClick={() => { if (!requireName()) return; onOpenPlaylists(); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+          <ListPlus size={13} className="text-[var(--accent)]" />
         </button>
-        <button type="button" aria-label={`Add ${track.title} to your queue`} onClick={() => { if (!requireName()) return; queueMut.mutate(); }} disabled={queueMut.isPending} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${queueAdded ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}>
-          <ListOrdered size={14} className={queueAdded ? "" : "text-[var(--accent)]"} /> {queueAdded ? "Queued ✓" : "Queue"}
+        <button type="button" aria-label={`Add ${track.title} to your queue`} onClick={() => { if (!requireName()) return; queueMut.mutate(); }} disabled={queueMut.isPending} className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border disabled:opacity-50 ${queueAdded ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}>
+          <ListOrdered size={13} className={queueAdded ? "" : "text-[var(--accent)]"} />
         </button>
-        <button type="button" aria-label={`Tip for ${track.title}`} onClick={onTip} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text)]">
-          <BadgeDollarSign size={14} className="text-[var(--accent)]" /> Tip
+        <button type="button" aria-label={`Tip for ${track.title}`} onClick={onTip} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+          <BadgeDollarSign size={13} className="text-[var(--accent)]" />
         </button>
-        <button type="button" aria-label={`Boost ${track.title} onto a host station`} onClick={onBoost} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text)]">
-          <Zap size={14} className="text-[var(--accent)]" /> Boost
+        <button type="button" aria-label={`Boost ${track.title} onto a host station`} onClick={onBoost} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+          <Zap size={13} className="text-[var(--accent)]" />
         </button>
-        <button type="button" aria-label={`Report ${track.title}`} onClick={onReport} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text)]">
-          <Flag size={13} className="text-[var(--accent)]" /> Report
+        <button type="button" aria-label={`Report ${track.title}`} onClick={onReport} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+          <Flag size={12} className="text-[var(--accent)]" />
         </button>
         <ReactionBar track={track} listenerName={listenerName} />
         <button
@@ -1431,14 +1542,14 @@ function TrackRow({
           aria-expanded={expanded}
           aria-label={expanded ? `Hide comments for ${track.title}` : `Show comments for ${track.title}`}
           onClick={onToggleComments}
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold ${expanded ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] font-semibold ${expanded ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
         >
-          <MessageCircle size={14} /> Comments ({track.commentCount})
+          <MessageCircle size={13} />{track.commentCount}
         </button>
       </div>
-      {libHint && <p role="alert" className="mt-1.5 pl-[68px] text-xs text-[var(--accent)]">{libHint}</p>}
+      {libHint && <p role="alert" className="mt-1 text-xs text-[var(--accent)]">{libHint}</p>}
       {expanded && (
-        <div className="mt-2 pl-[68px]">
+        <div className="mt-1.5">
           <TrackComments track={track} comments={comments} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
         </div>
       )}
@@ -1662,7 +1773,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
           )}
 
           {/* Create playlist */}
-          <form onSubmit={(e) => { e.preventDefault(); if (!plTitle.trim()) { setPlError("Give your playlist a name first."); return; } setPlError(""); createPl.mutate(); }} className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <form onSubmit={(e) => { e.preventDefault(); if (!plTitle.trim()) { setPlError("Give your playlist a name first."); return; } setPlError(""); createPl.mutate(); }} className="mt-8 p-4">
             <h3 className="font-display text-base">CREATE A PLAYLIST</h3>
             <p className="mt-1 text-sm text-[var(--dim)]">Your collection, your order. Name it for a mood, a drive, a workout — whatever it's for.</p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -1746,12 +1857,6 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
   );
 }
 
-function RankBadge({ rank }: { rank: number }) {
-  if (rank === 0) return <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><Crown size={16} /></span>;
-  if (rank === 1) return <span className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#c0c0c8] text-black text-sm">2</span>;
-  if (rank === 2) return <span className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#b87333] text-white text-sm">3</span>;
-  return <span className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] text-sm text-[var(--dim)]">{rank + 1}</span>;
-}
 
 function BadgeIcon({ icon, size = 12 }: { icon: string; size?: number }) {
   switch (icon) {
@@ -1831,7 +1936,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><Crown size={20} /></span>
           <div className="min-w-0 flex-1">
             <p className="font-display text-sm text-white">{c.genre.toUpperCase()} BATTLE CHAMPION</p>
-            <p className="truncate text-xs text-[#e8d9cf]">“{c.trackTitle}” holds the crown{c.streak >= 2 ? ` — ${c.streak} straight wins` : ""} · crown sits on this profile while they defend it</p>
+            <p className="break-words text-xs text-[#e8d9cf]">“{c.trackTitle}” holds the crown{c.streak >= 2 ? ` — ${c.streak} straight wins` : ""} · crown sits on this profile while they defend it</p>
           </div>
           <Trophy size={18} className="shrink-0 text-[var(--accent)]" />
         </div>
@@ -1882,15 +1987,6 @@ function ListenerBadgeShelf({ badges, emptyText }: { badges: Badge[]; emptyText?
   );
 }
 
-function ChartBar({ value, max }: { value: number; max: number }) {
-  const pct = max > 0 ? Math.max(4, Math.round((value / max) * 100)) : 0;
-  return (
-    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface2)]" aria-hidden="true">
-      <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
-
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
@@ -1898,332 +1994,6 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
       <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{value}</p>
       {sub && <p className="mt-1 text-[11px] leading-snug text-[var(--dim)]">{sub}</p>}
     </div>
-  );
-}
-
-function ChartsTab({
-  charts,
-  stats,
-  tracks,
-  artists,
-  onPlay,
-  onSeeArtist,
-  onGoListen,
-}: {
-  charts: Charts;
-  stats: Platform["stats"];
-  tracks: Track[];
-  artists: Artist[];
-  onPlay: (t: Track) => void;
-  onSeeArtist: (artistId: number) => void;
-  onGoListen: () => void;
-}) {
-  const artistById = new Map(artists.map((a) => [a.id, a]));
-  const crownHolders = artists.filter((a) => a.crowns.length > 0);
-  const trophyHosts = artists.filter((a) => a.isHost && a.badges.some((b) => b.kind === "trophy"));
-  const topListener = charts.topListenersOverall[0];
-  const [artistCat, setArtistCat] = useState<"plays" | "followers" | "tips" | "earnings" | "reactions">("plays");
-  const [hostCat, setHostCat] = useState<"boostEarnings" | "followers" | "plays" | "tuneIns">("boostEarnings");
-  const [listenerCat, setListenerCat] = useState<"overall" | "support" | "tips" | "comments" | "reactions">("overall");
-
-  const playById = (id: number) => {
-    const t = tracks.find((x) => x.id === id);
-    if (t) onPlay(t);
-  };
-
-  const artistList = artistCat === "plays" ? charts.topArtistsByPlays : artistCat === "followers" ? charts.topArtistsByFollowers : artistCat === "tips" ? charts.topArtistsByTips : artistCat === "earnings" ? charts.topArtistsByEarnings : charts.topArtistsByReactions;
-  const artistMetric = (a: ArtistChart) => artistCat === "plays" ? `${a.totalPlays.toLocaleString()} plays` : artistCat === "followers" ? `${a.followerCount} followers` : artistCat === "tips" ? `${money(a.tipsGrossCents)} tipped` : artistCat === "earnings" ? `${money(a.totalEarningsCents)} earned` : `${a.totalReactions} reactions`;
-  const artistValue = (a: ArtistChart) => artistCat === "plays" ? a.totalPlays : artistCat === "followers" ? a.followerCount : artistCat === "tips" ? a.tipsGrossCents : artistCat === "earnings" ? a.totalEarningsCents : a.totalReactions;
-  const artistMax = Math.max(1, ...artistList.map(artistValue));
-
-  const hostList = hostCat === "boostEarnings" ? charts.topHostsByBoostEarnings : hostCat === "followers" ? charts.topHostsByFollowers : hostCat === "plays" ? charts.topHostsByPlays : charts.topHostsByTuneIns;
-  const hostMetric = (h: HostChart) => hostCat === "boostEarnings" ? `${money(h.boostEarningsCents)} kept from boosts` : hostCat === "followers" ? `${h.followerCount} followers` : hostCat === "plays" ? `${h.totalPlays.toLocaleString()} plays` : `${h.tunedInCount} tune-ins`;
-  const hostValue = (h: HostChart) => hostCat === "boostEarnings" ? h.boostEarningsCents : hostCat === "followers" ? h.followerCount : hostCat === "plays" ? h.totalPlays : h.tunedInCount;
-  const hostMax = Math.max(1, ...hostList.map(hostValue));
-
-  const listenerList = listenerCat === "overall" ? charts.topListenersOverall : listenerCat === "support" ? charts.topListenersBySupport : listenerCat === "tips" ? charts.topListenersByTips : listenerCat === "comments" ? charts.topListenersByComments : charts.topListenersByReactions;
-  const listenerMetric = (l: ListenerChart) => listenerCat === "overall" ? `${l.score} pts` : listenerCat === "support" ? `${money(l.totalSpendCents)} spent supporting` : listenerCat === "tips" ? `${money(l.tipsCents)} tipped` : listenerCat === "comments" ? `${l.commentsCount} comments` : `${l.reactionsCount} reactions`;
-  const listenerValue = (l: ListenerChart) => listenerCat === "overall" ? l.score : listenerCat === "support" ? l.totalSpendCents : listenerCat === "tips" ? l.tipsCents : listenerCat === "comments" ? l.commentsCount : l.reactionsCount;
-  const listenerMax = Math.max(1, ...listenerList.map(listenerValue));
-
-  const topPlays = charts.topTracksByPlays.slice(0, 20);
-  const topPlaysMax = Math.max(1, ...topPlays.map((t) => t.plays));
-
-  const miniTrackCharts: { title: string; list: TrackChart[]; metric: (t: TrackChart) => string; value: (t: TrackChart) => number }[] = [
-    { title: "TOP 20 TRACKS BY LIKES", list: charts.topTracksByLikes.slice(0, 20), metric: (t) => `${t.likes} likes`, value: (t) => t.likes },
-    { title: "TOP 20 TRACKS BY REACTIONS", list: charts.topTracksByReactions.slice(0, 20), metric: (t) => `${t.reactionsTotal} reactions`, value: (t) => t.reactionsTotal },
-    { title: "TOP 20 MOST TALKED ABOUT", list: charts.topTracksByComments.slice(0, 20), metric: (t) => `${t.commentCount} comments`, value: (t) => t.commentCount },
-    { title: "TOP 20 TRACKS BY BOOSTS", list: charts.topTracksByBoosts.slice(0, 20), metric: (t) => `${money(t.boostTotalCents)} boosted`, value: (t) => t.boostTotalCents },
-  ];
-
-  return (
-    <section aria-label="Charts" className="pt-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">CHARTS</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">TOP 20 IN EVERY CATEGORY</span>
-      </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">All-time charts from what's actually happening on the platform — every chart shows its top 20, and every play, like, reaction, comment, tip, boost, follow, save and sale counts. No fake numbers: play a track, tip an artist, or boost a station and the charts move.</p>
-
-      {/* ALL THE STATS */}
-      <h3 className="font-display mt-6 flex items-center gap-2 text-base"><BarChart3 size={18} className="text-[var(--accent)]" /> ALL THE STATS</h3>
-      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-        <StatCard label="Tracks" value={String(stats.trackCount)} sub="Uploaded on the platform" />
-        <StatCard label="Artists" value={String(stats.artistCount)} sub="Profiles created" />
-        <StatCard label="Hosts" value={String(stats.hostCount)} sub={`${money(stats.hostMrrCents)}/mo in host plans`} />
-        <StatCard label="Live now" value={String(stats.liveNowCount)} sub="Stations on air right now" />
-        <StatCard label="Listening now" value={String(stats.listeningNowCount)} sub="People tuned in to a live station at this moment" />
-        <StatCard label="Auto DJ on" value={String(stats.autoDjCount)} sub="Stations playing themselves right now — host stepped away, music keeps going" />
-        <StatCard label="Total plays" value={stats.totalPlays.toLocaleString()} sub="Every play counted on play" />
-        <StatCard label="Total likes" value={stats.totalLikes.toLocaleString()} sub="Likes on tracks" />
-        <StatCard label="Tips — gross" value={money(stats.tipsGrossCents)} sub={`${money(stats.artistTipsCents)} kept by artists · ${money(stats.platformCutCents)} platform 10%`} />
-        <StatCard label="Boosts" value={String(stats.boostCount)} sub={`${money(stats.boostsGrossCents)} boosted · ${stats.boostedTrackCount} tracks boosted`} />
-        <StatCard label="Hosts keep from boosts" value={money(stats.hostBoostEarningsCents)} sub={`${money(stats.boostPlatformCutCents)} platform 10%`} />
-        <StatCard label="Shop items" value={String(stats.shopProductCount)} sub={`${stats.shopOrderCount} orders`} />
-        <StatCard label="Shop sales — gross" value={money(stats.shopGrossCents)} sub={`${money(stats.shopArtistEarningsCents)} kept by artists · ${money(stats.shopPlatformCutCents)} platform 10%`} />
-        <StatCard label="Comments" value={String(stats.commentCount)} sub="Posted on tracks" />
-        <StatCard label="Reactions" value={String(stats.reactionCount)} sub="Fire · Love · Hype · Respect" />
-        <StatCard label="Follows" value={String(stats.followCount)} sub="Listeners following artists" />
-        <StatCard label="Playlists" value={String(stats.playlistCount)} sub={`${stats.librarySaveCount} tracks saved to libraries`} />
-        <StatCard label="In queues" value={String(stats.queueItemCount)} sub="Tracks lined up Up Next" />
-        <StatCard label="Song requests" value={String(stats.songRequestCount)} sub={`${stats.pendingSongRequestCount} waiting on hosts`} />
-        <StatCard label="Battles decided" value={String(stats.battlesDecidedCount)} sub={`${stats.activeBattleCount} matchups live · ${stats.battleVoteCount.toLocaleString()} battle votes cast — first to 1,000 wins`} />
-        <StatCard label="Crowns held" value={String(stats.crownsHeldCount)} sub="Battle crowns sitting on profiles right now" />
-        <StatCard label="Trophies earned" value={String(stats.trophiesEarnedCount)} sub="Top-tier achievements by artists, hosts & listeners" />
-        <StatCard label="Badges earned" value={String(stats.badgesEarnedCount)} sub="Crowns, trophies & badges earned from real activity" />
-        <StatCard label="Reports waiting" value={String(stats.pendingReports)} sub="In the owner review queue" />
-      </div>
-
-      {/* HALL OF FAME — crowns, host trophies, top listener badges */}
-      <div className="mt-8 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Crown size={20} className="text-[var(--accent)]" />
-          <h3 className="font-display text-lg text-white">HALL OF FAME — CROWNS, TROPHIES &amp; BADGES</h3>
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">EARNED, NEVER GIVEN</span>
-        </div>
-        <p className="mt-1 max-w-2xl text-sm text-[#e8d9cf]">Battle champions wear the crown on their profile. Hosts stack station trophies. Top listeners carry badges. Every one of them comes from real plays, votes, tips, boosts, follows and sales on this platform — the full shelf lives on each profile.</p>
-        <div className="mt-4 grid gap-3 lg:grid-cols-3">
-          <div className="rounded-[var(--radius)] bg-[var(--surface)] p-3">
-            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--dim)]"><Crown size={13} className="text-[var(--accent)]" /> Crown holders</p>
-            {crownHolders.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">No crown held yet — the first battle decided in any category puts a crown on the winner's profile.</p> : (
-              <ul className="mt-2 space-y-2">
-                {crownHolders.map((a) => (
-                  <li key={a.id} className="flex items-center gap-2">
-                    <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
-                    <div className="min-w-0 flex-1">
-                      <button type="button" onClick={() => onSeeArtist(a.id)} className="truncate text-sm font-bold text-[var(--accent)]">{a.name}</button>
-                      <p className="truncate text-xs text-[var(--dim)]">{a.crowns.map((c) => `${c.genre} — “${c.trackTitle}”`).join(" · ")}</p>
-                    </div>
-                    <Crown size={15} className="shrink-0 text-[var(--accent)]" />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="rounded-[var(--radius)] bg-[var(--surface)] p-3">
-            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--dim)]"><Trophy size={13} className="text-[var(--accent)]" /> Host trophies</p>
-            {trophyHosts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">No host trophies yet — boosts kept, tune-ins and live sessions earn them.</p> : (
-              <ul className="mt-2 space-y-2.5">
-                {trophyHosts.slice(0, 5).map((a) => (
-                  <li key={a.id}>
-                    <p className="truncate text-sm font-bold">{a.stationName || a.name} <span className="text-xs font-semibold text-[var(--dim)]">· {a.name}</span></p>
-                    <div className="mt-1"><BadgeRow badges={a.badges.filter((b) => b.kind === "trophy")} limit={3} /></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="rounded-[var(--radius)] bg-[var(--surface)] p-3">
-            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--dim)]"><Medal size={13} className="text-[var(--accent)]" /> Top listener</p>
-            {!topListener ? <p className="mt-2 text-sm text-[var(--dim)]">No listener badges yet — the first tip, comment, reaction, save or battle vote starts a listener's shelf.</p> : (
-              <>
-                <p className="mt-2 text-sm font-bold">{topListener.displayName} <span className="text-xs font-semibold text-[var(--dim)]">· {topListener.score} pts · {topListener.badges.length} badges earned</span></p>
-                <div className="mt-1.5"><BadgeRow badges={topListener.badges} limit={5} /></div>
-                <p className="mt-2 text-xs text-[var(--dim)]">Your own badges live in your Library — set your name there and everything you earn shows on your shelf.</p>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* TOP PLAYS */}
-      <div className="mt-8 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Trophy size={20} className="text-[var(--accent)]" />
-          <h3 className="font-display text-lg text-white">TOP 20 PLAYS — #1 TRACKS CHART</h3>
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">MOST PLAYED</span>
-        </div>
-        <p className="mt-1 text-sm text-[#e8d9cf]">The most played tracks on the platform, ranked by real plays. Hit play and your listen counts.</p>
-        {topPlays.length === 0 || stats.trackCount === 0 ? (
-          <p className="mt-4 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6 text-center text-sm text-[var(--dim)]">No tracks up yet — upload a track in the Upload tab and it charts here the first time someone plays it.</p>
-        ) : (
-          <ol className="mt-4 space-y-2">
-            {topPlays.map((t, i) => (
-              <li key={t.id} className="rounded-[var(--radius)] bg-[var(--surface)] px-3 py-2.5">
-                <div className="flex items-center gap-3">
-                  <RankBadge rank={i} />
-                  <img src={t.coverUrl ?? defaultCover} alt="" className="h-11 w-11 shrink-0 rounded object-cover" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold leading-tight">{t.title} <span className="ml-1 rounded-full border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--dim)]">{t.genre}</span></p>
-                    <p className="truncate text-xs text-[var(--dim)]"><button type="button" onClick={() => onSeeArtist(t.artistId)} className="font-semibold text-[var(--accent)]">{t.artistName}</button> · {t.likes} likes · {t.reactionsTotal} reactions · {t.commentCount} comments{t.boostTotalCents > 0 ? ` · ${money(t.boostTotalCents)} boosted` : ""}</p>
-                    <ChartBar value={t.plays} max={topPlaysMax} />
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="font-display text-lg leading-none text-[var(--accent)]">{t.plays.toLocaleString()}</p>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--dim)]">plays</p>
-                  </div>
-                  <button type="button" aria-label={`Play chart track ${t.title}`} onClick={() => playById(t.id)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><Play size={17} className="ml-0.5" /></button>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-
-      {/* More track charts */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {miniTrackCharts.map((chart) => {
-          const max = Math.max(1, ...chart.list.map(chart.value));
-          return (
-            <div key={chart.title}>
-              <h3 className="font-display flex items-center gap-2 text-base"><TrendingUp size={16} className="text-[var(--accent)]" /> {chart.title}</h3>
-              {chart.list.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">No tracks yet.</p> : (
-                <ol className="mt-3 space-y-2">
-                  {chart.list.map((t, i) => (
-                    <li key={t.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                      <div className="flex items-center gap-3">
-                        <span className="font-display w-6 shrink-0 text-center text-sm text-[var(--dim)]">{i + 1}</span>
-                        <img src={t.coverUrl ?? defaultCover} alt="" className="h-9 w-9 shrink-0 rounded object-cover" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold">{t.title}</p>
-                          <p className="truncate text-xs text-[var(--dim)]">{t.artistName} · {t.plays.toLocaleString()} plays</p>
-                          <ChartBar value={chart.value(t)} max={max} />
-                        </div>
-                        <span className="shrink-0 text-xs font-bold text-[var(--accent)]">{chart.metric(t)}</span>
-                        <button type="button" aria-label={`Play ${t.title} from ${chart.title.toLowerCase()}`} onClick={() => playById(t.id)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)]"><Play size={14} className="ml-0.5" /></button>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* TOP ARTISTS IN DIFFERENT CATEGORIES */}
-      <h3 className="font-display mt-10 flex items-center gap-2 text-lg"><Users size={19} className="text-[var(--accent)]" /> TOP 20 ARTISTS — BY CATEGORY</h3>
-      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">Same artists, different races — most played, most followed, most tipped, top earners, and most reacted. Pick a category.</p>
-      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Top artists category">
-        {([["plays", "Most Played"], ["followers", "Most Followed"], ["tips", "Most Tipped"], ["earnings", "Top Earners"], ["reactions", "Most Reacted"]] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={artistCat === key} onClick={() => setArtistCat(key)} className={`rounded-full px-3 py-1.5 text-xs font-bold ${artistCat === key ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}>{label}</button>
-        ))}
-      </div>
-      {artistList.length === 0 ? <p className="mt-4 text-sm text-[var(--dim)]">No artists yet.</p> : (
-        <ol className="mt-4 space-y-2">
-          {artistList.slice(0, 20).map((a, i) => (
-            <li key={a.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-              <div className="flex items-center gap-3">
-                <RankBadge rank={i} />
-                <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold"><button type="button" onClick={() => onSeeArtist(a.id)} className="text-[var(--accent)]">{a.name}</button>{a.genre && <span className="ml-2 text-xs font-semibold text-[var(--dim)]">{a.genre}</span>}</p>
-                  <p className="truncate text-xs text-[var(--dim)]">{a.trackCount} tracks · {a.totalPlays.toLocaleString()} plays · {a.followerCount} followers · {a.totalLikes} likes · {a.totalReactions} reactions · {a.totalComments} comments · {money(a.tipsGrossCents)} tipped · {money(a.totalEarningsCents)} earned total</p>
-                  {(artistById.get(a.id)?.badges.length ?? 0) > 0 && <div className="mt-1"><BadgeRow badges={artistById.get(a.id)!.badges} limit={3} /></div>}
-                  <ChartBar value={artistValue(a)} max={artistMax} />
-                </div>
-                <span className="font-display shrink-0 text-sm text-[var(--accent)] sm:text-base">{artistMetric(a)}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {/* Genre charts */}
-      <h4 className="font-display mt-6 text-base">BY GENRE</h4>
-      {charts.genreCharts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">No genres charted yet — genres appear when tracks are uploaded.</p> : (
-        <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {charts.genreCharts.map((g) => {
-            const gMax = Math.max(1, ...charts.genreCharts.map((x) => x.totalPlays));
-            return (
-              <div key={g.genre} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
-                <p className="font-display text-sm">{g.genre}</p>
-                <p className="mt-1 text-xs text-[var(--dim)]">{g.trackCount} tracks · {g.artistCount} artists · {g.totalLikes} likes · {g.totalReactions} reactions</p>
-                <p className="font-display mt-2 text-xl text-[var(--accent)]">{g.totalPlays.toLocaleString()} <span className="text-[10px] uppercase text-[var(--dim)]">plays</span></p>
-                <ChartBar value={g.totalPlays} max={gMax} />
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* TOP HOSTS */}
-      <h3 className="font-display mt-10 flex items-center gap-2 text-lg"><Radio size={19} className="text-[var(--accent)]" /> TOP 20 HOSTS</h3>
-      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">Hosts ranked their way — who earns most from boosts, who pulls the most followers and plays, and who gets the most tune-ins live.</p>
-      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Top hosts category">
-        {([["boostEarnings", "Boost Earnings"], ["followers", "Most Followed"], ["plays", "Most Played"], ["tuneIns", "Most Tune-Ins"]] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={hostCat === key} onClick={() => setHostCat(key)} className={`rounded-full px-3 py-1.5 text-xs font-bold ${hostCat === key ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}>{label}</button>
-        ))}
-      </div>
-      {hostList.length === 0 ? (
-        <div className="mt-4 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6 text-center">
-          <p className="font-semibold">No hosts charted yet.</p>
-          <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">Become a Host for $2.99/month and your station charts here.</p>
-        </div>
-      ) : (
-        <ol className="mt-4 space-y-2">
-          {hostList.slice(0, 20).map((h, i) => (
-            <li key={h.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-              <div className="flex items-center gap-3">
-                <RankBadge rank={i} />
-                <img src={h.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold">{h.stationName || h.name} {h.isLive && <span className="onair-badge ml-1 rounded-full bg-[#e8112d] px-2 py-0.5 text-[10px] font-bold text-white">ON AIR</span>}</p>
-                  <p className="truncate text-xs text-[var(--dim)]">{h.name} · {h.boostCount} boosts ({money(h.boostsGrossCents)}) · {h.followerCount} followers · {h.totalPlays.toLocaleString()} plays · {h.tunedInCount} tune-ins · {money(h.tipsKeptCents)} kept from tips</p>
-                  {(artistById.get(h.id)?.badges.length ?? 0) > 0 && <div className="mt-1"><BadgeRow badges={artistById.get(h.id)!.badges} limit={3} /></div>}
-                  <ChartBar value={hostValue(h)} max={hostMax} />
-                </div>
-                <span className="font-display shrink-0 text-sm text-[var(--accent)] sm:text-base">{hostMetric(h)}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {/* TOP LISTENERS */}
-      <h3 className="font-display mt-10 flex items-center gap-2 text-lg"><Headphones size={19} className="text-[var(--accent)]" /> TOP 20 LISTENERS</h3>
-      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">Listeners chart by what they do — tipping, boosting, buying, commenting, reacting, following, saving, building playlists, requesting songs and voting in battles. Overall score weights support heaviest: tips &amp; boosts ×10, purchases ×8, playlists ×5, follows ×4, comments &amp; requests ×3, reactions, saves &amp; battle votes ×2, plus 1 point per $5 spent. The badges under each name are earned from that same activity — the full shelf is on their Library page.</p>
-      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Top listeners category">
-        {([["overall", "Overall"], ["support", "Biggest Supporters"], ["tips", "Top Tippers"], ["comments", "Most Comments"], ["reactions", "Most Reactions"]] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={listenerCat === key} onClick={() => setListenerCat(key)} className={`rounded-full px-3 py-1.5 text-xs font-bold ${listenerCat === key ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}>{label}</button>
-        ))}
-      </div>
-      {listenerList.length === 0 ? (
-        <div className="mt-4 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6 text-center">
-          <p className="font-semibold">No listeners charted yet.</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">The first tip, comment, reaction, follow, save, playlist, request or purchase under a name puts that listener on this chart.</p>
-          <button type="button" onClick={onGoListen} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">Go to Home</button>
-        </div>
-      ) : (
-        <ol className="mt-4 space-y-2">
-          {listenerList.slice(0, 20).map((l, i) => (
-            <li key={l.name} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-              <div className="flex items-center gap-3">
-                <RankBadge rank={i} />
-                <span className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] text-base text-[var(--accent)]">{(l.displayName.trim()[0] ?? "?").toUpperCase()}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold">{l.displayName}</p>
-                  <p className="text-xs leading-snug text-[var(--dim)]">{l.totalActions} actions · {money(l.totalSpendCents)} total support — tipped {money(l.tipsCents)} ({l.tipsCount}) · boosted {money(l.boostsCents)} ({l.boostsCount}) · bought {money(l.purchasesCents)} ({l.purchasesCount}) · {l.commentsCount} comments · {l.reactionsCount} reactions · {l.followsCount} follows · {l.savesCount} saved · {l.playlistsCount} playlists · {l.requestsCount} requests · {l.battleVotesCount} battle votes</p>
-                  {l.badges.length > 0 && <div className="mt-1"><BadgeRow badges={l.badges} limit={4} /></div>}
-                  <ChartBar value={listenerValue(l)} max={listenerMax} />
-                </div>
-                <span className="font-display shrink-0 text-sm text-[var(--accent)] sm:text-base">{listenerMetric(l)}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-      <p className="mt-4 flex items-start gap-2 text-xs text-[var(--dim)]"><Trophy size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" /><span>Charts are all-time and update every time the platform loads — plays, tips, boosts, shop sales, comments, reactions, follows, saves, playlists and requests all feed them directly from the platform's own records.</span></p>
-    </section>
   );
 }
 
@@ -2483,7 +2253,114 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "submit" | "tips" | "stats" | "host" | "studio" | "review";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "host" | "studio" | "review";
+
+// This artist's chart positions, from the public charts the platform
+// already computes — top 20 in each category, all-time. Nothing here is
+// private: charts are public, so every visitor sees the same positions.
+function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs }: {
+  artist: Artist;
+  charts: Charts;
+  ownTracks: Track[];
+  onOpenSongs: () => void;
+}) {
+  const findRank = <T extends { id: number }>(list: T[], id: number): { rank: number; entry: T } | null => {
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0) return null;
+    const entry = list[i];
+    return entry ? { rank: i + 1, entry } : null;
+  };
+  const artistRanks: { label: string; rank: number; metric: string }[] = [];
+  const pushArtistRank = (label: string, list: ArtistChart[], metric: (a: ArtistChart) => string) => {
+    const found = findRank(list, artist.id);
+    if (found) artistRanks.push({ label, rank: found.rank, metric: metric(found.entry) });
+  };
+  pushArtistRank("Top artists by plays", charts.topArtistsByPlays, (a) => `${a.totalPlays.toLocaleString()} plays`);
+  pushArtistRank("Most followed artists", charts.topArtistsByFollowers, (a) => `${a.followerCount} followers`);
+  pushArtistRank("Top artists by tips", charts.topArtistsByTips, (a) => `${money(a.tipsGrossCents)} tipped`);
+  pushArtistRank("Top artists by earnings", charts.topArtistsByEarnings, (a) => `${money(a.totalEarningsCents)} earned`);
+  pushArtistRank("Top artists by reactions", charts.topArtistsByReactions, (a) => `${a.totalReactions} reactions`);
+  const hostRanks: { label: string; rank: number; metric: string }[] = [];
+  if (artist.isHost) {
+    const pushHostRank = (label: string, list: HostChart[], metric: (h: HostChart) => string) => {
+      const found = findRank(list, artist.id);
+      if (found) hostRanks.push({ label, rank: found.rank, metric: metric(found.entry) });
+    };
+    pushHostRank("Top hosts by boost earnings", charts.topHostsByBoostEarnings, (h) => `${money(h.boostEarningsCents)} kept from boosts`);
+    pushHostRank("Most followed hosts", charts.topHostsByFollowers, (h) => `${h.followerCount} followers`);
+    pushHostRank("Most played hosts", charts.topHostsByPlays, (h) => `${h.totalPlays.toLocaleString()} plays`);
+    pushHostRank("Most tune-ins", charts.topHostsByTuneIns, (h) => `${h.tunedInCount} tune-ins`);
+  }
+  const trackRanks: { track: Track; label: string; rank: number; metric: string }[] = [];
+  const trackCats: { label: string; list: TrackChart[]; metric: (c: TrackChart) => string }[] = [
+    { label: "Top tracks by plays", list: charts.topTracksByPlays, metric: (c) => `${c.plays.toLocaleString()} plays` },
+    { label: "Top tracks by likes", list: charts.topTracksByLikes, metric: (c) => `${c.likes} likes` },
+    { label: "Top tracks by reactions", list: charts.topTracksByReactions, metric: (c) => `${c.reactionsTotal} reactions` },
+    { label: "Most talked about tracks", list: charts.topTracksByComments, metric: (c) => `${c.commentCount} comments` },
+    { label: "Top tracks by boosts", list: charts.topTracksByBoosts, metric: (c) => `${money(c.boostTotalCents)} boosted` },
+  ];
+  for (const t of ownTracks) {
+    for (const cat of trackCats) {
+      const found = findRank(cat.list, t.id);
+      if (found) trackRanks.push({ track: t, label: cat.label, rank: found.rank, metric: cat.metric(found.entry) });
+    }
+  }
+  const hasAny = artistRanks.length > 0 || hostRanks.length > 0 || trackRanks.length > 0;
+  return (
+    <div className="mt-4">
+      <h3 className="font-display text-lg">CHARTS</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{artist.name}'s chart positions — public, all-time, top 20 in each category.</p>
+      {!hasAny ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">Not on the charts yet — plays, likes, tips, follows and boosts move an artist up the charts.</p>
+      ) : (
+        <>
+          {artistRanks.length > 0 && (
+            <div className="mt-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">Artist</h4>
+              <ul className="mt-2 space-y-2">
+                {artistRanks.map((r) => (
+                  <li key={r.label} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-2 text-sm">
+                    <span className="font-display text-base text-[var(--accent)]">#{r.rank}</span>
+                    <span className="font-semibold">{r.label}</span>
+                    <span className="text-xs text-[var(--dim)]">{r.metric}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {hostRanks.length > 0 && (
+            <div className="mt-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">Station</h4>
+              <ul className="mt-2 space-y-2">
+                {hostRanks.map((r) => (
+                  <li key={r.label} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-2 text-sm">
+                    <span className="font-display text-base text-[var(--accent)]">#{r.rank}</span>
+                    <span className="font-semibold">{r.label}</span>
+                    <span className="text-xs text-[var(--dim)]">{r.metric}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {trackRanks.length > 0 && (
+            <div className="mt-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">Tracks</h4>
+              <ul className="mt-2 space-y-2">
+                {trackRanks.map((r) => (
+                  <li key={`${r.track.id}-${r.label}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-2 text-sm">
+                    <span className="font-display text-base text-[var(--accent)]">#{r.rank}</span>
+                    <button type="button" onClick={onOpenSongs} className="min-w-0 break-words text-left font-semibold text-[var(--accent)]">{r.track.title}</button>
+                    <span className="text-xs text-[var(--dim)]">{r.label} · {r.metric}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 function ProfileView({
   data,
@@ -2500,13 +2377,13 @@ function ProfileView({
   onReport,
   onBuy,
   onPlayTrack,
-  likedTrackIds,
   savedTrackIds,
-  onLikeTrack,
   onOpenPlaylists,
   onOpenArtist,
   onGoLive,
   onBack,
+  initialTab,
+  initialTabNonce,
 }: {
   data: Platform;
   focusArtistId: number | null;
@@ -2522,13 +2399,13 @@ function ProfileView({
   onReport: (track: Track) => void;
   onBuy: (p: ShopProduct) => void;
   onPlayTrack: (trackId: number) => void;
-  likedTrackIds: Set<number>;
   savedTrackIds: Set<number>;
-  onLikeTrack: (track: Track) => void;
   onOpenPlaylists: (track: Track) => void;
   onOpenArtist: (artistId: number) => void;
   onGoLive: () => void;
   onBack: () => void;
+  initialTab?: ProfileTab | null;
+  initialTabNonce?: number;
 }) {
   const queryClient = useQueryClient();
   const artists = data.artists;
@@ -2536,7 +2413,8 @@ function ProfileView({
   const liveSessions = data.liveSessions;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [expandedTrackId, setExpandedTrackId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<ProfileTab>("songs");
+  // Nothing open by default — every section waits behind its button.
+  const [activeTab, setActiveTab] = useState<ProfileTab | null>(initialTab ?? null);
   const [claimError, setClaimError] = useState("");
   const claim = useMutation({
     mutationFn: (artistId: number) => api.claimArtistProfile({ artistId }),
@@ -2554,17 +2432,18 @@ function ProfileView({
   let artist = effectiveId != null ? artists.find((a) => a.id === effectiveId) ?? null : null;
   if (!artist && viewer?.artistId != null) artist = artists.find((a) => a.id === viewer.artistId) ?? null;
 
-  // Back to Songs whenever a different profile is opened.
-  useEffect(() => { setActiveTab("songs"); }, [effectiveId]);
+  // A different profile — or a menu shortcut asking for a section —
+  // starts with nothing open unless a tab was requested.
+  useEffect(() => { setActiveTab(initialTab ?? null); }, [effectiveId, initialTab, initialTabNonce]);
 
   if (!artist) {
     if (!viewer) {
       return (
         <section aria-label="Profile" className="pt-4">
           <h2 className="font-display text-xl">PROFILE</h2>
-          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Profiles belong to artist accounts — log in or sign up first. Listening stays free for everybody.</p>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Profiles belong to artist accounts — log in first. Listening stays free for everybody.</p>
           <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
-            <LogIn size={17} /> Log in / Sign up
+            <LogIn size={17} /> Log in
           </button>
         </section>
       );
@@ -2588,11 +2467,16 @@ function ProfileView({
   const submittableHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && (liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
   const hostTakesSubmissions = artist.isHost && (liveSessions.some((s) => s.hostArtistId === artist.id) || artist.acceptOfflineSubmissions);
   // Buttons for the sections on this profile — owner-only buttons only
-  // exist for the owner; visitors get Songs, Shop, and Submit a track
-  // when this host takes submissions.
+  // exist for the owner; visitors get Songs, Shop, About, Photos,
+  // Trophies and Charts, plus Submit a track when this host takes
+  // submissions. Nothing on the profile shows without its button.
   const profileTabs: { id: ProfileTab; label: string; icon: ReactNode; badge?: number; badgeLabel?: string }[] = [
     { id: "songs", label: "Songs", icon: <ListMusic size={16} /> },
     { id: "shop", label: "Shop", icon: <ShoppingBag size={16} /> },
+    { id: "about", label: "About", icon: <User size={16} /> },
+    { id: "photos", label: "Photos", icon: <Camera size={16} />, badge: artist.photos.length, badgeLabel: `${artist.photos.length} pictures` },
+    { id: "trophies", label: "Trophies", icon: <Trophy size={16} />, badge: artist.badges.length + artist.crowns.length, badgeLabel: `${artist.badges.length + artist.crowns.length} earned` },
+    { id: "charts", label: "Charts", icon: <TrendingUp size={16} /> },
   ];
   if ((isOwnProfile && submittableHosts.length > 0) || (!isOwnProfile && hostTakesSubmissions)) {
     profileTabs.push({ id: "submit", label: "Submit a track", icon: <ListPlus size={16} /> });
@@ -2614,7 +2498,6 @@ function ProfileView({
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
         ← Back
       </button>
-      <p className="mt-3 max-w-2xl text-sm text-[#cfcfd4]">Every profile carries its <span className="font-bold text-white">trophy case</span> — earned, never given. Win a Battle of the Songs and the <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">crown sits on your profile</span> while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.</p>
 
       <div className="mt-4 space-y-4">
         {[artist].map((artist) => {
@@ -2624,11 +2507,11 @@ function ProfileView({
           const isOwnProfile = viewer?.artistId === artist.id;
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
-            <article key={artist.id} className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+            <article key={artist.id} className="overflow-hidden">
               {artist.bannerUrl && <img src={artist.bannerUrl} alt="" className="h-28 w-full object-cover sm:h-36" />}
               <div className="p-4">
               <div className="flex items-start gap-3">
-                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-10 h-20 w-20 ring-4 ring-[var(--surface)]" : ""}`} />
+                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-10 h-20 w-20 ring-4 ring-[var(--bg)]" : ""}`} />
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display text-lg leading-tight">
                     {artist.name}
@@ -2637,46 +2520,18 @@ function ProfileView({
                     {artist.isHost && <span className="ml-2 align-middle rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">HOST</span>}
                   </h3>
                   {artist.tagline && <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">{artist.tagline}</p>}
-                  {artist.isHost && artist.stationName && <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} /> {artist.stationName}{artist.usesCustomBoostPricing ? " · host's own boost prices" : ""}</p>}
-                  {artist.isLive && (
-                    <p className="mt-1.5 flex flex-wrap items-center gap-2">
-                      <LiveBadge />
-                      {artist.liveTitle && <span className="text-xs font-semibold text-[var(--text)]">{artist.liveTitle}</span>}
-                      {liveSessions.some((s) => s.hostArtistId === artist.id) ? <span className="text-xs text-[var(--dim)]">Live right here on the platform — tune in from the Live tab</span> : <span className="text-xs text-[var(--dim)]">Streaming now — watch on their channel</span>}
-                    </p>
-                  )}
-                  {artist.isHost && (artist.twitchUrl || artist.tiktokUrl || artist.youtubeUrl) && (
-                    <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[var(--dim)]">
-                      <span className="font-semibold">Streams:</span>
-                      <StreamLinkButtons artist={artist} showWatchLabel={artist.isLive} />
-                    </p>
-                  )}
-                  {artist.isHost && (
-                    <p className="mt-1 text-xs text-[var(--dim)]">
-                      Boosts on this station: {artist.boostTiers.map((t) => `${t.name} ${money(t.amountCents)}`).join(" · ")}
-                      {artist.usesCustomBoostPricing ? " — set by the host" : " — platform defaults"}
-                    </p>
-                  )}
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--dim)]">
-                    {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 font-semibold text-[var(--text)]">{artist.genre}</span>}
-                    {artist.location && <span>{artist.location}</span>}
-                    {artist.website && (
-                      <a href={websiteHref(artist.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
-                        <Globe size={12} /> {websiteLabel(artist.website)}
-                      </a>
-                    )}
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-[#cfcfd4]">{artist.bio || "No bio yet — hit Edit profile and tell people who you are."}</p>
-                  {artist.followers.length > 0 && <p className="mt-1 text-xs text-[var(--dim)]">Followed by {artist.followers.slice(0, 6).join(", ")}{artist.followers.length > 6 ? ` and ${artist.followers.length - 6} more` : ""}</p>}
-                  {artist.badges.length > 0 && <div className="mt-2"><BadgeRow badges={artist.badges} limit={5} /></div>}
                 </div>
               </div>
-              <TrophyCase artist={artist} />
               <div className="mt-3 flex flex-wrap items-start gap-2">
                 <FollowButton artist={artist} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
                 <button type="button" onClick={() => onTip(artist, null)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
                   <BadgeDollarSign size={16} /> Tip {artist.name.split(" ")[0]}
                 </button>
+                {artist.spotifyUrl && (
+                  <a href={streamHref(artist.spotifyUrl)} target="_blank" rel="noreferrer" aria-label={`Listen to ${artist.name} on Spotify`} className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
+                    <Music2 size={16} className="text-[var(--accent)]" /> Spotify
+                  </a>
+                )}
                 {canClaim && (
                   <button
                     type="button"
@@ -2699,7 +2554,6 @@ function ProfileView({
               </div>
               {claimError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{claimError}</p>}
               {editingId === artist.id && <ArtistEditForm artist={artist} onDone={() => setEditingId(null)} />}
-              <ArtistGallery artist={artist} />
               </div>
             </article>
           );
@@ -2712,13 +2566,73 @@ function ProfileView({
         ))}
       </div>
 
+      {activeTab == null && (
+        <p className="mt-4 text-sm text-[var(--dim)]">Everything on this profile sits behind a button — pick one above.</p>
+      )}
+
+      {activeTab === "about" && (
+        <div className="mt-4">
+          <h3 className="font-display text-lg">ABOUT</h3>
+          {artist.isHost && artist.stationName && <p className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-[var(--accent)]"><Radio size={14} /> {artist.stationName}{artist.usesCustomBoostPricing ? " · host's own boost prices" : ""}</p>}
+          {artist.isLive && (
+            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <LiveBadge />
+              {artist.liveTitle && <span className="font-semibold text-[var(--text)]">{artist.liveTitle}</span>}
+              {liveSessions.some((s) => s.hostArtistId === artist.id) ? <span className="text-[var(--dim)]">Live right here on the platform — tune in from the Live tab</span> : <span className="text-[var(--dim)]">Streaming now — watch on their channel</span>}
+            </p>
+          )}
+          {artist.isHost && (artist.twitchUrl || artist.tiktokUrl || artist.youtubeUrl) && (
+            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--dim)]">
+              <span className="font-semibold">Streams:</span>
+              <StreamLinkButtons artist={artist} showWatchLabel={artist.isLive} />
+            </p>
+          )}
+          {artist.isHost && (
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              Boosts on this station: {artist.boostTiers.map((t) => `${t.name} ${money(t.amountCents)}`).join(" · ")}
+              {artist.usesCustomBoostPricing ? " — set by the host" : " — platform defaults"}
+            </p>
+          )}
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--dim)]">
+            {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 font-semibold text-[var(--text)]">{artist.genre}</span>}
+            {artist.location && <span>{artist.location}</span>}
+            {artist.website && (
+              <a href={websiteHref(artist.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
+                <Globe size={12} /> {websiteLabel(artist.website)}
+              </a>
+            )}
+          </p>
+          <p className="mt-3 whitespace-pre-wrap text-sm text-[#cfcfd4]">{artist.bio || "No bio yet — hit Edit profile and tell people who you are."}</p>
+          {artist.followers.length > 0 && <p className="mt-2 text-sm text-[var(--dim)]">Followed by {artist.followers.slice(0, 6).join(", ")}{artist.followers.length > 6 ? ` and ${artist.followers.length - 6} more` : ""}</p>}
+        </div>
+      )}
+
+      {activeTab === "photos" && (
+        <div className="mt-4">
+          <h3 className="font-display text-lg">PHOTOS</h3>
+          <ArtistGallery artist={artist} isOwner={isOwnProfile} />
+        </div>
+      )}
+
+      {activeTab === "trophies" && (
+        <div className="mt-4">
+          <h3 className="font-display text-lg">TROPHIES</h3>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Every profile carries its <span className="font-bold text-white">trophy case</span> — earned, never given. Win a Battle of the Songs and the <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">crown sits on your profile</span> while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.</p>
+          <TrophyCase artist={artist} />
+        </div>
+      )}
+
+      {activeTab === "charts" && (
+        <ArtistChartsSection artist={artist} charts={data.charts} ownTracks={ownTracks} onOpenSongs={() => setActiveTab("songs")} />
+      )}
+
       {activeTab === "songs" && (
         <div className="mt-4">
           <h3 className="font-display text-lg">SONGS</h3>
           {ownTracks.length === 0 ? (
             <p className="mt-2 text-sm text-[var(--dim)]">No songs on this profile yet.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+            <ul className="mt-3 divide-y divide-[var(--border)]">
               {ownTracks.map((track) => (
                 <TrackRow
                   key={track.id}
@@ -2730,10 +2644,8 @@ function ProfileView({
                   onToggleComments={() => setExpandedTrackId(expandedTrackId === track.id ? null : track.id)}
                   isCurrent={track.id === currentId}
                   playing={playing && track.id === currentId}
-                  liked={likedTrackIds.has(track.id)}
                   isSaved={savedTrackIds.has(track.id)}
                   onPlay={() => onPlay(track)}
-                  onLike={() => onLikeTrack(track)}
                   onTip={() => onTip(artist, track)}
                   onBoost={() => onBoost(track)}
                   onReport={() => onReport(track)}
@@ -2760,7 +2672,7 @@ function ProfileView({
       )}
 
       {activeTab === "studio" && isOwnProfile && (
-        <UploadTrackForm artist={artist} tracks={ownTracks} />
+        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} />
       )}
 
       {activeTab === "tips" && isOwnProfile && (
@@ -2805,13 +2717,14 @@ function ProfileView({
 // These live on an artist's own profile (login + ownership gated):
 // uploads + track management, submit to host, shop, tips, host controls.
 
-function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }) {
+function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: Track[]; battles: Battle[] }) {
   const queryClient = useQueryClient();
   const [formKey, setFormKey] = useState(0);
   const [title, setTitle] = useState("");
   const [genre, setGenre] = useState(GENRES[0] ?? "Hip-Hop / Rap");
   const [description, setDescription] = useState("");
   const [explicit, setExplicit] = useState(false);
+  const [battleOptIn, setBattleOptIn] = useState(false);
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -2819,19 +2732,32 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
   const [notice, setNotice] = useState("");
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [confirmBattleOffId, setConfirmBattleOffId] = useState<number | null>(null);
+
+  // Songs fighting in Battle of the Songs right now — turning battles off
+  // for one of these ends its matchup, so that flip asks twice.
+  const inBattleTrackIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const b of battles) {
+      if (b.champion) ids.add(b.champion.trackId);
+      if (b.challenger) ids.add(b.challenger.trackId);
+    }
+    return ids;
+  }, [battles]);
 
   const upload = useMutation({
     mutationFn: async () => {
       if (!audioFile) throw new Error("Pick the audio file first.");
       const audio = await fileToBase64(audioFile);
       const cover = coverFile ? await fileToBase64(coverFile) : undefined;
-      return api.uploadTrack({ artistId: artist.id, title: title.trim(), genre, description: description.trim(), explicit, audio, cover });
+      return api.uploadTrack({ artistId: artist.id, title: title.trim(), genre, description: description.trim(), explicit, battleOptIn, audio, cover });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
       setTitle("");
       setDescription("");
       setExplicit(false);
+      setBattleOptIn(false);
       setRightsConfirmed(false);
       setAudioFile(null);
       setCoverFile(null);
@@ -2856,6 +2782,15 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
     mutationFn: (args: { trackId: number; profileOnly: boolean }) => api.setTrackVisibility(args),
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't change that track's visibility."),
     onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const battleToggle = useMutation({
+    mutationFn: (args: { trackId: number; battleOptIn: boolean }) => api.setTrackBattleOptIn(args),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't change that track's battles setting."),
+    onSettled: () => {
+      setConfirmBattleOffId(null);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
   });
@@ -2888,7 +2823,7 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
       </div>
       <p className="mt-2 text-sm text-[var(--dim)]">Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.</p>
 
-      <div role="note" aria-label="No copyrighted music allowed" className="mt-4 flex items-start gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] p-4">
+      <div role="note" aria-label="No copyrighted music allowed" className="mt-4 flex items-start gap-3 p-4">
         <ShieldAlert size={22} className="mt-0.5 shrink-0 text-[var(--accent)]" />
         <div>
           <p className="font-display text-base text-white">NO COPYRIGHTED MUSIC ALLOWED</p>
@@ -2896,11 +2831,11 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
         </div>
       </div>
 
-      <form key={formKey} onSubmit={submit} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <form key={formKey} onSubmit={submit} className="mt-4 p-4">
         <div className="space-y-3">
           <div>
             <span className="text-sm font-medium">Artist</span>
-            <p className="mt-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-semibold">{artist.name}</p>
+            <p className="mt-1 px-3 py-2 text-sm font-semibold">{artist.name}</p>
           </div>
           <div>
             <label htmlFor="upload-title" className="text-sm font-medium">Track title</label>
@@ -2931,6 +2866,10 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
             <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
             Explicit lyrics
           </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+            <span><span className="font-bold">Enter this song in battles</span> <span className="text-[var(--dim)]">Battle of the Songs is opt-in — leave this off and the song never fights for a crown. You can turn it on later from Manage Tracks.</span></span>
+          </label>
           <label className="flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
             <input type="checkbox" aria-label="I confirm I own this music or have the rights to upload it" checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
             <span><span className="font-bold">I own this music or have the rights to upload it.</span> <span className="text-[var(--dim)]">No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.</span></span>
@@ -2946,11 +2885,11 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
 
       <h3 className="font-display mt-8 text-lg">MANAGE TRACKS</h3>
       {tracks.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">Nothing uploaded yet.</p>}
-      <ul className="mt-3 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4">
+      <ul className="mt-3 divide-y divide-[var(--border)] px-4">
         {tracks.map((track) => (
-          <li key={track.id} className="py-3">
-            <div className="flex items-center gap-3">
-              <img src={track.coverUrl ?? defaultCover} alt="" className="h-11 w-11 rounded object-cover" />
+          <li key={track.id} className="py-2">
+            <div className="flex items-center gap-2">
+              <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 rounded object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{track.title}</p>
                 <p className="text-xs text-[var(--dim)]">{track.artistName} · {track.plays.toLocaleString()} plays</p>
@@ -2978,6 +2917,33 @@ function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }
                 <button type="button" aria-label={`Delete ${track.title}`} onClick={() => setConfirmDeleteId(track.id)} className="p-2 text-[var(--dim)]">
                   <Trash2 size={17} />
                 </button>
+              )}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-12">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]"><Swords size={12} /> Battles</span>
+              {confirmBattleOffId === track.id ? (
+                <button type="button" onClick={() => battleToggle.mutate({ trackId: track.id, battleOptIn: false })} className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">
+                  Tap again to pull out of battles
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={track.battleOptIn ? `Pull ${track.title} out of battles` : `Enter ${track.title} in battles`}
+                  aria-pressed={track.battleOptIn}
+                  title={track.battleOptIn ? "In battles — tap to pull this song out" : "Not in battles — tap to enter this song"}
+                  onClick={() => {
+                    if (track.battleOptIn && inBattleTrackIds.has(track.id)) setConfirmBattleOffId(track.id);
+                    else battleToggle.mutate({ trackId: track.id, battleOptIn: !track.battleOptIn });
+                  }}
+                  disabled={battleToggle.isPending}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
+                >
+                  <Swords size={13} />
+                  {track.battleOptIn ? "In battles" : "Not in battles"}
+                </button>
+              )}
+              {inBattleTrackIds.has(track.id) && (
+                <span className="text-[11px] font-semibold text-[var(--accent)]">Fighting now — turning this off ends the matchup</span>
               )}
             </div>
             {editingTrack?.id === track.id && <TrackEditForm track={track} onDone={() => setEditingTrack(null)} />}
@@ -3036,7 +3002,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions }: { artist: Artist; h
 
   if (liveSub) {
     return (
-      <div className="mt-8 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+      <div className="mt-8 p-4">
         <h3 className="font-display text-base">YOUR HOST PLAN — {price}/MO</h3>
         <p className="mt-2 text-sm text-[#cfcfd4]">Your station “{liveSub.stationName}” is on the {price}/month plan — {liveSub.status === "pending_stripe" ? "pending, starts charging when Stripe connects" : liveSub.status}. Cancel anytime — you keep your free artist account, your profile, and all your tracks.</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
@@ -3050,7 +3016,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions }: { artist: Artist; h
   }
 
   return (
-    <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="mt-8 p-4">
       <h3 className="font-display text-base">BECOME A HOST — {price}/MO</h3>
       <p className="mt-2 text-sm text-[#cfcfd4]">Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here: <span className="font-bold text-white">you must respect others</span>. If a song is submitted to a host, <span className="font-bold text-white">the host must play it</span> — refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.</p>
       {done ? (
@@ -3137,12 +3103,12 @@ function SubmitToHostPanel({
 
   if (!viewer) {
     return (
-      <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="mt-8 p-4">
         <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">Log in as an artist to send one of your tracks to this station's queue — the host has to play it.</p>
         {onNeedLogin && (
           <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
-            <LogIn size={16} /> Log in / Sign up
+            <LogIn size={16} /> Log in
           </button>
         )}
       </div>
@@ -3151,7 +3117,7 @@ function SubmitToHostPanel({
 
   if (ownTracks.length === 0) {
     return (
-      <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="mt-8 p-4">
         <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">Upload a track first — submissions send one of your own tracks to a host's live queue.</p>
       </div>
@@ -3160,7 +3126,7 @@ function SubmitToHostPanel({
 
   if (submittableHosts.length === 0) {
     return (
-      <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="mt-8 p-4">
         <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline.</p>
       </div>
@@ -3179,7 +3145,7 @@ function SubmitToHostPanel({
   }
 
   return (
-    <form onSubmit={submit} className="mt-8 space-y-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <form onSubmit={submit} className="mt-8 space-y-3 p-4">
       <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
       {submittableHosts.length > 1 && (
         <div>
@@ -3217,7 +3183,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
     <div className="mt-8">
       <h3 className="font-display text-lg">TIPS YOU'VE RECEIVED</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">You keep {tipSplit.artistPercent}% of every tip — the platform takes {tipSplit.platformPercent}%. Only you see this.</p>
-      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
+      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 text-sm">
         <span><span className="font-display text-lg">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Tipped total</span></span>
         <span><span className="font-display text-lg text-[var(--accent)]">{money(kept)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">You keep ({tipSplit.artistPercent}%)</span></span>
         <span><span className="font-display text-lg">{mine.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Tips</span></span>
@@ -3227,7 +3193,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
       ) : (
         <ul className="mt-3 space-y-2">
           {mine.map((tip) => (
-            <li key={tip.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+            <li key={tip.id} className="px-4 py-3">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-sm"><span className="font-bold">{tip.tipperName}</span> tipped you{tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}</p>
                 <span className="font-display text-[var(--accent)]">{money(tip.amountCents)}</span>
@@ -3309,7 +3275,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
           ) : (
             <ul className="mt-3 space-y-2">
               {ownOrders.map((o) => (
-                <li key={o.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                <li key={o.id} className="px-4 py-3">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="text-sm"><span className="font-bold">{o.buyerName}</span> bought <span className="font-semibold">{o.productTitle ?? "a shop item"}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
                     <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
@@ -3373,7 +3339,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
       <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">
         You decide how submissions reach your station. Turn on offline submissions and listeners can send tracks even when you're not live — they queue up and join your live queue when you go live on the platform. The fairness rule still applies: a submitted song must be played.
       </p>
-      <div className="mt-3 space-y-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="mt-3 space-y-3 p-4">
         <label className="flex cursor-pointer items-start gap-3 text-sm">
           <input
             type="checkbox"
@@ -3430,7 +3396,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
           <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Submissions waiting for your next live show ({pending.length})</h5>
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
-              <li key={s.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <li key={s.id} className="px-4 py-3">
                 <p className="text-sm"><span className="font-semibold">{s.trackTitle ?? "Untitled track"}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></p>
                 <p className="mt-1 text-xs text-[var(--dim)]">Sent by {s.submittedBy || "a listener"} · {new Date(s.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
               </li>
@@ -3466,7 +3432,7 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
           <h4 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Boosts on your station</h4>
           <ul className="mt-3 space-y-2">
             {boosts.map((boost) => (
-              <li key={boost.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <li key={boost.id} className="px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-sm"><span className="font-bold">{boost.boosterName}</span> boosted <span className="font-semibold">{boost.trackTitle ?? "a track"}</span></p>
                   <span className="font-display shrink-0 text-[var(--accent)]">{money(boost.amountCents)}</span>
@@ -3484,7 +3450,7 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
   );
 }
 
-function ArtistGallery({ artist }: { artist: Artist }) {
+function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean }) {
   const queryClient = useQueryClient();
   const [showAdd, setShowAdd] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -3525,13 +3491,15 @@ function ArtistGallery({ artist }: { artist: Artist }) {
         <h4 className="text-xs font-bold tracking-wide text-[var(--dim)]">
           PICTURES{artist.photos.length > 0 ? ` · ${artist.photos.length}` : ""}
         </h4>
-        <button
-          type="button"
-          onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold"
-        >
-          <ImagePlus size={14} /> Add picture
-        </button>
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold"
+          >
+            <ImagePlus size={14} /> Add picture
+          </button>
+        )}
       </div>
 
       {artist.photos.length > 0 ? (
@@ -3539,8 +3507,8 @@ function ArtistGallery({ artist }: { artist: Artist }) {
           {artist.photos.map((photo) => (
             <li key={photo.id} className="relative">
               <img src={photo.url} alt={photo.caption || `Picture on ${artist.name}'s profile`} className="aspect-square w-full rounded object-cover" />
-              {photo.caption && <p className="mt-1 truncate text-xs text-[var(--dim)]">{photo.caption}</p>}
-              {confirmRemoveId === photo.id ? (
+              {photo.caption && <p className="mt-1 break-words text-xs text-[var(--dim)]">{photo.caption}</p>}
+              {isOwner && (confirmRemoveId === photo.id ? (
                 <span className="absolute right-1 top-1 flex gap-1">
                   <button
                     type="button"
@@ -3569,12 +3537,12 @@ function ArtistGallery({ artist }: { artist: Artist }) {
                 >
                   <Trash2 size={13} />
                 </button>
-              )}
+              ))}
             </li>
           ))}
         </ul>
       ) : (
-        !showAdd && <p className="mt-1 text-xs text-[var(--dim)]">No pictures yet — add some so people can see who's behind the music.</p>
+        !showAdd && <p className="mt-1 text-xs text-[var(--dim)]">{isOwner ? "No pictures yet — add some so people can see who's behind the music." : "No pictures yet."}</p>
       )}
 
       {showAdd && (
@@ -3588,7 +3556,7 @@ function ArtistGallery({ artist }: { artist: Artist }) {
             setError("");
             add.mutate();
           }}
-          className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+          className="mt-2 p-3"
         >
           <div className="space-y-3">
             <ImagePicker id={`gallery-photo-${artist.id}`} label="Picture" file={photoFile} onPick={setPhotoFile} />
@@ -3677,7 +3645,7 @@ function ArtistCreateForm({ onDone }: { onDone: () => void }) {
   const inputCls = "mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
 
   return (
-    <form onSubmit={submit} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <form onSubmit={submit} className="mt-4 p-4">
       <h3 className="font-semibold">New artist profile</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">Fill out the whole profile — who you are, your sound, where you're from, your link, and your pictures. You can add more pictures to the gallery after.</p>
       <div className="mt-3 space-y-3">
@@ -3732,6 +3700,7 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
   const [genre, setGenre] = useState(artist.genre);
   const [location, setLocation] = useState(artist.location);
   const [website, setWebsite] = useState(artist.website);
+  const [spotifyUrl, setSpotifyUrl] = useState(artist.spotifyUrl);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [error, setError] = useState("");
@@ -3748,6 +3717,7 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
         tagline: tagline.trim(),
         genre: genre.trim(),
         website: website.trim(),
+        spotifyUrl: spotifyUrl.trim(),
         avatar,
         banner,
       });
@@ -3771,7 +3741,7 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
   const inputCls = "mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
 
   return (
-    <form onSubmit={submit} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+    <form onSubmit={submit} className="mt-3 p-3">
       <div className="space-y-3">
         <div>
           <label htmlFor={`edit-name-${artist.id}`} className="text-sm font-medium">Name</label>
@@ -3803,6 +3773,10 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
         <div>
           <label htmlFor={`edit-website-${artist.id}`} className="text-sm font-medium">Website / link</label>
           <input id={`edit-website-${artist.id}`} {...FIELDS.updateArtist.website} value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="yourlink.com" className={inputCls} />
+        </div>
+        <div>
+          <label htmlFor={`edit-spotify-${artist.id}`} className="text-sm font-medium">Spotify link</label>
+          <input id={`edit-spotify-${artist.id}`} {...FIELDS.updateArtist.spotifyUrl} value={spotifyUrl} onChange={(e) => setSpotifyUrl(e.target.value)} placeholder="https://open.spotify.com/artist/..." className={inputCls} />
         </div>
         <ImagePicker id={`edit-avatar-${artist.id}`} label="Profile picture" file={avatarFile} currentUrl={artist.avatarUrl} onPick={setAvatarFile} round />
         <ImagePicker id={`edit-banner-${artist.id}`} label="Banner picture — the wide photo across the top of your profile" file={bannerFile} currentUrl={artist.bannerUrl} onPick={setBannerFile} />
@@ -3994,7 +3968,7 @@ function HostBoostPricingManager({
 
   if (hosts.length === 0) {
     return (
-      <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="mt-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Zap size={18} className="text-[var(--accent)]" />
           <h3 className="font-display text-base">SET YOUR OWN BOOST PRICES</h3>
@@ -4005,7 +3979,7 @@ function HostBoostPricingManager({
   }
 
   return (
-    <div className="mt-4 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+    <div className="mt-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <Zap size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-base">YOUR STATION, YOUR PRICES — SET YOUR BOOST TIERS</h3>
@@ -4052,7 +4026,7 @@ function HostBoostPricingManager({
             const valid = Number.isFinite(cents) && cents >= 100 && cents <= 20000;
             const hostGets = valid ? cents - Math.round(cents * (platformPercent / 100)) : 0;
             return (
-              <div key={idx} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+              <div key={idx} className="p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">Tier {idx + 1}</p>
                   {draft.length > 1 && (
@@ -4243,13 +4217,13 @@ function LiveTab({
                     {session && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">ACCEPTING SUBMISSIONS</span>}
                     {session?.autoDj && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Bot size={10} /> AUTO DJ</span>}
                   </p>
-                  <p className="truncate text-xs text-[var(--dim)]">
+                  <p className="text-xs text-[var(--dim)]">
                     {artist.name}
                     {artist.liveTitle && <> · “{artist.liveTitle}”</>}
                     {artist.liveStartedAt && <> · on air since {new Date(artist.liveStartedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</>}
                   </p>
                   {session && (
-                    <p className="mt-0.5 truncate text-xs text-[var(--dim)]">
+                    <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
                       {nowPlaying ? <>Now playing: <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? "a track"}</span> by {nowPlaying.trackArtistName ?? "unknown"} · </> : "Live on this platform · "}
                       {session.autoDj && <>Auto DJ is running this station · </>}
                       {upNext} track{upNext === 1 ? "" : "s"} in the queue · <span className="font-semibold text-[#ff8fa0]">{session.listeningNow} listening now</span> · {session.tunedInCount} tune-in{session.tunedInCount === 1 ? "" : "s"} total
@@ -4332,7 +4306,7 @@ function LiveTab({
                       <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">ACCEPTING SUBMISSIONS</span>
                       {status.limitReached && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">SUBMISSIONS FULL</span>}
                     </p>
-                    <p className="truncate text-xs text-[var(--dim)]">
+                    <p className="break-words text-xs text-[var(--dim)]">
                       {artist.name} · offline — submissions queue up for their next live show
                       {pendingCount > 0 && <> · {pendingCount} waiting</>}
                     </p>
@@ -4378,11 +4352,11 @@ function LiveTab({
             <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
               <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 truncate font-semibold">
+                <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {a.stationName || a.name} {a.isLive && <LiveBadge />}
                   {offlineAccepting && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">ACCEPTING SUBMISSIONS</span>}
                 </p>
-                <p className="truncate text-xs text-[var(--dim)]">
+                <p className="break-words text-xs text-[var(--dim)]">
                   {a.name} · {a.trackCount} tracks · {a.followerCount} followers
                   {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline} submission{pendingOffline === 1 ? "" : "s"} waiting</>}
                   {status?.limitReached && <> · submissions full</>}
@@ -4544,8 +4518,8 @@ function SongRequestBoard({
     <li key={r.id} className={`flex flex-wrap items-center gap-2 rounded-[var(--radius)] px-2.5 py-2 text-sm ${r.status === "pending" ? "bg-[var(--surface)] text-[#d8d8dc]" : "bg-[var(--surface)] text-[var(--dim)] opacity-75"}`}>
       <img src={r.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-[var(--text)]">{r.trackTitle ?? r.requestedTitle}</span>
-        <span className="block truncate text-xs text-[var(--dim)]">
+        <span className="block break-words font-semibold text-[var(--text)]">{r.trackTitle ?? r.requestedTitle}</span>
+        <span className="block break-words text-xs text-[var(--dim)]">
           {(r.trackArtistName ?? r.requestedArtist) || "—"} · requested by {r.requesterName}
           {r.message && <> · “{r.message}”</>}
         </span>
@@ -4917,8 +4891,8 @@ function LiveRoom({
             )}
             {current ? "Now playing — live" : "On air"}
           </p>
-          <p className="truncate font-bold text-white">{current ? (current.trackTitle ?? "Untitled track") : "Waiting for the host to drop the first track…"}</p>
-          <p className="truncate text-xs text-[var(--dim)]">
+          <p className="break-words font-bold text-white">{current ? (current.trackTitle ?? "Untitled track") : "Waiting for the host to drop the first track…"}</p>
+          <p className="break-words text-xs text-[var(--dim)]">
             {current
               ? <>{current.trackArtistName ?? ""}{current.isSubmission && current.submittedBy && <> · submitted by {current.submittedBy}</>}</>
               : session.autoDj
@@ -4949,9 +4923,9 @@ function LiveRoom({
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">Nothing queued yet — submit a track and get it in line.</p>}
           <ul className="mt-2 space-y-1.5">
             {session.queue.map((q) => (
-              <li key={q.id} className={`flex items-center gap-2 rounded px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
+              <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
                 <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
-                <span className="min-w-0 flex-1 truncate">{q.trackTitle ?? "Untitled track"} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
+                <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? "Untitled track"} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
                 {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[10px] font-bold text-white">PLAYING NOW</span>}
                 {!q.isCurrent && q.played && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide">Played</span>}
                 {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">BOOSTED {money(q.boostTotalCents)}</span>}
@@ -4959,27 +4933,29 @@ function LiveRoom({
               </li>
             ))}
           </ul>
-          {submissionLimit?.limitReached ? (
-            <p className="mt-3 text-sm text-[var(--accent)]">{submissionLimit.limitReason}</p>
-          ) : (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {submissionLimit?.limitReached ? (
+              <p className="text-sm text-[var(--accent)]">{submissionLimit.limitReason}</p>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={showSubmit}
+                onClick={() => setShowSubmit((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]"
+              >
+                <ListPlus size={15} /> Submit a track to this station
+              </button>
+            )}
             <button
               type="button"
-              aria-expanded={showSubmit}
-              onClick={() => setShowSubmit((v) => !v)}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]"
+              aria-expanded={showRequest}
+              onClick={() => setShowRequest((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)]"
             >
-              <ListPlus size={15} /> Submit a track to this station
+              <Disc3 size={15} /> Request a song
             </button>
-          )}
+          </div>
           {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} />}
-          <button
-            type="button"
-            aria-expanded={showRequest}
-            onClick={() => setShowRequest((v) => !v)}
-            className="mt-2 ml-2 inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)]"
-          >
-            <Disc3 size={15} /> Request a song
-          </button>
           {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
           <div className="mt-4 border-t border-[var(--border)] pt-3">
             <p className="flex items-center gap-2 text-sm font-bold"><Disc3 size={15} className="text-[var(--accent)]" /> Song requests for this station</p>
@@ -5230,7 +5206,7 @@ function GoLivePanel({
                   {session.queue.map((q) => (
                     <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded-[var(--radius)] px-2.5 py-2 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : "bg-[var(--surface)] text-[#d8d8dc]"}`}>
                       <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
-                      <span className="min-w-0 flex-1 truncate">{q.trackTitle ?? "Untitled track"} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
+                      <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? "Untitled track"} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
                       {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">SUBMISSION{q.submittedBy ? ` · ${q.submittedBy}` : ""} — MUST PLAY</span>}
                       {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">BOOSTED {money(q.boostTotalCents)}</span>}
                       {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[10px] font-bold text-white">PLAYING NOW</span>}
@@ -5303,7 +5279,7 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, onToggleActi
   const img = product.imageUrl ?? product.coverUrl ?? (product.kind === "track" ? defaultCover : null);
   const artistKeeps = product.priceCents - Math.round(product.priceCents * 0.1);
   return (
-    <li className="flex flex-col overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+    <li className="flex flex-col overflow-hidden">
       {img ? <img src={img} alt="" className="aspect-[4/3] w-full object-cover" /> : (
         <span className="flex aspect-[4/3] w-full items-center justify-center bg-[var(--surface2)] text-[var(--dim)]"><Package size={36} /></span>
       )}
@@ -5962,7 +5938,7 @@ function ReviewTab({ reports, onPlayTrack }: { reports: Report[]; onPlayTrack: (
       {pending.length === 0 && <p className="mt-3 text-sm text-[var(--dim)]">Queue's clear — no reports waiting.</p>}
       <ul className="mt-3 space-y-2">
         {pending.map((report) => (
-          <li key={report.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+          <li key={report.id} className="px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-semibold leading-tight">
@@ -6009,7 +5985,7 @@ function ReviewTab({ reports, onPlayTrack }: { reports: Report[]; onPlayTrack: (
           <h3 className="mt-8 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Reviewed</h3>
           <ul className="mt-3 space-y-2">
             {reviewed.map((report) => (
-              <li key={report.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 opacity-75">
+              <li key={report.id} className="px-4 py-3 opacity-75">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-sm">
                     <span className="font-semibold">{report.trackTitle ?? "Track removed"}</span>

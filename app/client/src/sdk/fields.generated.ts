@@ -105,6 +105,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "name": "website",
       "maxLength": 200
     },
+    "spotifyUrl": {
+      "name": "spotifyUrl",
+      "maxLength": 200
+    },
     "avatar": {
       "dataBase64": {
         "name": "dataBase64",
@@ -191,6 +195,9 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "explicit": {
       "name": "explicit"
+    },
+    "battleOptIn": {
+      "name": "battleOptIn"
     },
     "audio": {
       "dataBase64": {
@@ -1113,6 +1120,18 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    }
+  },
+  "setTrackBattleOptIn": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "battleOptIn": {
+      "name": "battleOptIn"
     }
   }
 } as const;
