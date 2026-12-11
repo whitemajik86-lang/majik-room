@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
-import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 
@@ -179,6 +179,12 @@ const artistOut = z.object({
   isLive: z.boolean(),
   liveTitle: z.string(),
   liveStartedAt: z.string().nullable(),
+  // Host submission rules, set by the host on their own profile:
+  // whether they take submissions while offline, and their caps
+  // (null = no limit on that one).
+  acceptOfflineSubmissions: z.boolean(),
+  maxSubmissions: z.number().nullable(),
+  maxSubmissionsPerListenerPerDay: z.number().nullable(),
   followerCount: z.number(),
   followers: z.array(z.string()),
   trackCount: z.number(),
@@ -324,6 +330,23 @@ const liveQueueItemOut = z.object({
   submittedBy: z.string(),
   isSubmission: z.boolean(),
   boostTotalCents: z.number(),
+  // When the item entered the queue — the daily per-listener submission
+  // cap counts submissions sent today, so the client needs the instant.
+  createdAt: z.string(),
+});
+
+// One track submitted to a host while the host was offline. 'pending' =
+// waiting for the host's next on-platform live show; 'queued' = moved
+// into that live session's queue.
+const offlineSubmissionOut = z.object({
+  id: z.number(),
+  hostArtistId: z.number(),
+  trackId: z.number(),
+  trackTitle: z.string().nullable(),
+  trackArtistName: z.string().nullable(),
+  submittedBy: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
 });
 
 const liveChatMessageOut = z.object({
@@ -576,6 +599,7 @@ const platformResponse = z.object({
   tracks: z.array(trackOut),
   charts: chartsOut,
   liveSessions: z.array(liveSessionOut),
+  offlineSubmissions: z.array(offlineSubmissionOut),
   boosts: z.array(boostOut),
   tips: z.array(tipOut),
   reports: z.array(reportOut),
@@ -864,6 +888,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   }
   const allLiveSessionRows = await db.select().from(schema.liveSessions);
   const liveQueueRows = await db.select().from(schema.liveQueueItems).orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
+  const offlineSubmissionRows = await db.select().from(schema.offlineSubmissions).orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
   const liveChatRows = await db.select().from(schema.liveChatMessages).orderBy(desc(schema.liveChatMessages.id)).limit(300);
   const playlistRows = await db.select().from(schema.playlists).orderBy(desc(schema.playlists.id));
   const playlistTrackRows = await db.select().from(schema.playlistTracks).orderBy(asc(schema.playlistTracks.sortOrder), asc(schema.playlistTracks.id));
@@ -948,6 +973,9 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
       isLive: a.isLive === 1,
       liveTitle: a.liveTitle ?? "",
       liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
+      acceptOfflineSubmissions: a.acceptOfflineSubmissions === 1,
+      maxSubmissions: a.maxSubmissions ?? null,
+      maxSubmissionsPerListenerPerDay: a.maxSubmissionsPerListenerPerDay ?? null,
       followerCount: followerNames.length,
       followers: followerNames.slice(0, 50),
       trackCount: own.length,
@@ -1202,6 +1230,7 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
         submittedBy: q.submittedBy ?? "",
         isSubmission: q.isSubmission === 1,
         boostTotalCents: stationBoostByTrack.get(q.trackId) ?? 0,
+        createdAt: q.createdAt.toISOString(),
       });
     }
     const chat = liveChatRows
@@ -1682,6 +1711,23 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
     // feed and the public lists (charts), which are computed separately.
     tracks,
     liveSessions,
+    // Tracks sent to hosts while they were offline — 'pending' ones are
+    // waiting for the host's next live show; 'queued' ones already moved
+    // into a live session's queue. The host sees them on their profile;
+    // listeners see the queue state on the Live tab.
+    offlineSubmissions: offlineSubmissionRows.map((s) => {
+      const track = trackById.get(s.trackId);
+      return {
+        id: s.id,
+        hostArtistId: s.hostArtistId,
+        trackId: s.trackId,
+        trackTitle: track ? track.title : null,
+        trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
+        submittedBy: s.submittedBy ?? "",
+        status: s.status,
+        createdAt: s.createdAt.toISOString(),
+      };
+    }),
     boosts: boostRows.map((b) => {
       const split = boostSplitForRow(b);
       const trackOwnerId = trackArtistId.get(b.trackId);
@@ -1951,6 +1997,69 @@ async function runAutoDjAdvance(
     .set({ currentQueueItemId: next.id, currentStartedAt: new Date() })
     .where(eq(schema.liveSessions.id, session.id));
   return true;
+}
+
+// ---- Host submission limits (enforced server-side on every submit) ----
+// The queue cap counts a host's outstanding submissions: pending offline
+// submissions plus unplayed submission items in the live session. The
+// daily cap counts submissions this listener name sent to this host
+// today (UTC) — offline ones plus live-queue ones, played or not.
+// Both caps are host-set; null means the host set no limit on that one.
+const MAX_SUBMISSIONS_CAP = 500;
+const MAX_SUBMISSIONS_PER_LISTENER_PER_DAY_CAP = 100;
+
+function startOfTodayUtc(): Date {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  return d;
+}
+
+type SubmissionHostRow = {
+  id: number;
+  maxSubmissions: number | null;
+  maxSubmissionsPerListenerPerDay: number | null;
+};
+
+async function submissionCounts(
+  ctx: Ctx,
+  hostArtistId: number,
+  submitterName: string,
+): Promise<{ queueCount: number; myToday: number }> {
+  const db = ctx.db<typeof schema>();
+  const session = await loadLiveSessionForHost(ctx, hostArtistId);
+  const pendingOffline = await db
+    .select()
+    .from(schema.offlineSubmissions)
+    .where(and(eq(schema.offlineSubmissions.hostArtistId, hostArtistId), eq(schema.offlineSubmissions.status, "pending")));
+  let liveItems: (typeof schema.liveQueueItems.$inferSelect)[] = [];
+  if (session) {
+    liveItems = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
+  }
+  const unplayedLiveSubs = liveItems.filter((i) => i.isSubmission === 1 && i.played !== 1);
+  const queueCount = pendingOffline.length + unplayedLiveSubs.length;
+  const todayStart = startOfTodayUtc();
+  const offlineRows = await db.select().from(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.hostArtistId, hostArtistId));
+  const myToday =
+    offlineRows.filter((s) => s.submittedBy === submitterName && s.createdAt >= todayStart).length +
+    liveItems.filter((i) => i.isSubmission === 1 && i.submittedBy === submitterName && i.createdAt >= todayStart).length;
+  return { queueCount, myToday };
+}
+
+async function checkSubmissionLimits(
+  ctx: Ctx,
+  host: SubmissionHostRow,
+  submitterName: string,
+): Promise<{ queueCount: number; myToday: number }> {
+  const counts = await submissionCounts(ctx, host.id, submitterName);
+  if (host.maxSubmissions != null && counts.queueCount >= host.maxSubmissions) {
+    throw new Error(`This station's submission queue is full — the host caps it at ${host.maxSubmissions} submission${host.maxSubmissions === 1 ? "" : "s"}.`);
+  }
+  if (host.maxSubmissionsPerListenerPerDay != null && counts.myToday >= host.maxSubmissionsPerListenerPerDay) {
+    throw new Error(
+      `You've already sent ${host.maxSubmissionsPerListenerPerDay} submission${host.maxSubmissionsPerListenerPerDay === 1 ? "" : "s"} to this station today — try again tomorrow.`,
+    );
+  }
+  return counts;
 }
 
 export const Actions = {
@@ -2905,6 +3014,29 @@ export const Actions = {
           .returning();
         if (!row) throw new Error("goLive: insert returned no rows");
         sessionId = row.id;
+        // Submissions that came in while this host was offline join the
+        // new live queue in arrival order — the fairness rule still
+        // applies, so they must be played. A submission for a track that
+        // no longer exists is dropped instead of blocking the queue.
+        const pendingOffline = await db
+          .select()
+          .from(schema.offlineSubmissions)
+          .where(and(eq(schema.offlineSubmissions.hostArtistId, args.artistId), eq(schema.offlineSubmissions.status, "pending")))
+          .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
+        if (pendingOffline.length > 0) {
+          const existingTrackIds = new Set(
+            (await db.select({ id: schema.tracks.id }).from(schema.tracks).where(inArray(schema.tracks.id, pendingOffline.map((s) => s.trackId)))).map((t) => t.id),
+          );
+          let order = 0;
+          for (const sub of pendingOffline) {
+            if (existingTrackIds.has(sub.trackId)) {
+              await db
+                .insert(schema.liveQueueItems)
+                .values({ sessionId: row.id, trackId: sub.trackId, sortOrder: order++, played: 0, submittedBy: sub.submittedBy, isSubmission: 1 });
+            }
+            await db.update(schema.offlineSubmissions).set({ status: "queued" }).where(eq(schema.offlineSubmissions.id, sub.id));
+          }
+        }
       }
       await db
         .update(schema.artists)
@@ -3084,28 +3216,74 @@ export const Actions = {
     },
   }),
 
+  setSubmissionSettings: defineAction({
+    description: "Lets a host set their own submission rules for their station: whether they take submissions while offline, a max number of submissions in their queue, and a max per listener per day. Blank caps mean no limit on that one; everything is off/blank by default.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      acceptOfflineSubmissions: z.boolean(),
+      maxSubmissions: z.number().int().min(1).max(MAX_SUBMISSIONS_CAP).nullable(),
+      maxSubmissionsPerListenerPerDay: z.number().int().min(1).max(MAX_SUBMISSIONS_PER_LISTENER_PER_DAY_CAP).nullable(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts can set submission rules — become a host first.");
+      await db
+        .update(schema.artists)
+        .set({
+          acceptOfflineSubmissions: args.acceptOfflineSubmissions ? 1 : 0,
+          maxSubmissions: args.maxSubmissions,
+          maxSubmissionsPerListenerPerDay: args.maxSubmissionsPerListenerPerDay,
+        })
+        .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
   submitTrackToLive: defineAction({
-    description: "Submits a track to a live host's on-platform queue — the Live Now board marks stations that are accepting submissions. Per the platform fairness rule, a submitted song must be played by the host.",
+    description: "Submits a track to a host's queue — live on the platform, or while the host is offline when the host takes offline submissions. Live submissions land in the live session's queue; offline ones queue up and join the live queue when the host next goes live on the platform. Per the platform fairness rule, a submitted song must be played by the host. The host's own queue cap and per-listener daily cap are enforced here.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       trackId: z.number().int().positive(),
       submitterName: z.string().trim().min(1).max(60),
     }),
-    response: z.object({ id: z.number() }),
+    response: z.object({ id: z.number(), queuedOffline: z.boolean() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
-      if (!session) throw new Error("That station isn't live on the platform right now — submissions open while the host is on air here.");
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That station doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("That artist isn't a host — only hosts take submissions.");
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
-      const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
+      await checkSubmissionLimits(ctx, host, args.submitterName);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      if (session) {
+        const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
+        const [row] = await db
+          .insert(schema.liveQueueItems)
+          .values({ sessionId: session.id, trackId: args.trackId, sortOrder: existing.length, played: 0, submittedBy: args.submitterName, isSubmission: 1 })
+          .returning();
+        if (!row) throw new Error("submitTrackToLive: insert returned no rows");
+        ctx.invalidateQueries();
+        return { id: row.id, queuedOffline: false };
+      }
+      // No live session — only hosts who opted in take submissions offline.
+      if (host.acceptOfflineSubmissions !== 1) {
+        throw new Error("That station isn't live on the platform right now — and this host doesn't take submissions while offline.");
+      }
       const [row] = await db
-        .insert(schema.liveQueueItems)
-        .values({ sessionId: session.id, trackId: args.trackId, sortOrder: existing.length, played: 0, submittedBy: args.submitterName, isSubmission: 1 })
+        .insert(schema.offlineSubmissions)
+        .values({ hostArtistId: args.hostArtistId, trackId: args.trackId, submittedBy: args.submitterName, status: "pending" })
         .returning();
       if (!row) throw new Error("submitTrackToLive: insert returned no rows");
       ctx.invalidateQueries();
-      return { id: row.id };
+      return { id: row.id, queuedOffline: true };
     },
   }),
 

@@ -85,6 +85,7 @@ type Follow = Platform["follows"][number];
 type ShopProduct = Platform["shopProducts"][number];
 type ShopOrder = Platform["shopOrders"][number];
 type LiveSession = Platform["liveSessions"][number];
+type OfflineSubmission = Platform["offlineSubmissions"][number];
 type SongRequest = Platform["songRequests"][number];
 type Battle = Platform["battles"][number];
 type BattleSide = NonNullable<Battle["champion"]>;
@@ -100,6 +101,56 @@ type ListenerChart = Charts["topListenersOverall"][number];
 type Badge = Artist["badges"][number];
 type ListenerProfile = Platform["listenerProfiles"][number];
 type ReactionType = "fire" | "love" | "hype" | "respect";
+
+// Whether a listener can submit a track to a host right now, and why not
+// when they can't. Mirrors the server's submission limits exactly: a host
+// is accepting when they're live on the platform or take submissions
+// while offline; the queue cap counts their outstanding submissions
+// (pending offline ones plus unplayed submission items in the live
+// session) and the daily cap counts this listener's submissions to the
+// host today (UTC).
+type SubmissionStatus = {
+  accepting: boolean;
+  queueCount: number;
+  myToday: number;
+  limitReached: boolean;
+  limitReason: string | null;
+};
+
+function startOfTodayUtc(): Date {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  return d;
+}
+
+function submissionStatusFor(
+  host: Artist,
+  sessions: LiveSession[],
+  offlineSubmissions: OfflineSubmission[],
+  listenerName: string,
+): SubmissionStatus {
+  const session = sessions.find((s) => s.hostArtistId === host.id) ?? null;
+  const pendingOffline = offlineSubmissions.filter((s) => s.hostArtistId === host.id && s.status === "pending");
+  const liveSubs = session ? session.queue.filter((q) => q.isSubmission && !q.played) : [];
+  const queueCount = pendingOffline.length + liveSubs.length;
+  const todayStart = startOfTodayUtc();
+  const myToday =
+    offlineSubmissions.filter((s) => s.hostArtistId === host.id && s.submittedBy === listenerName && new Date(s.createdAt) >= todayStart).length +
+    (session
+      ? session.queue.filter((q) => q.isSubmission && q.submittedBy === listenerName && q.createdAt && new Date(q.createdAt) >= todayStart).length
+      : 0);
+  const accepting = !!session || host.acceptOfflineSubmissions;
+  let limitReached = false;
+  let limitReason: string | null = null;
+  if (host.maxSubmissions != null && queueCount >= host.maxSubmissions) {
+    limitReached = true;
+    limitReason = `This station's submission queue is full — the host caps it at ${host.maxSubmissions} submission${host.maxSubmissions === 1 ? "" : "s"}.`;
+  } else if (host.maxSubmissionsPerListenerPerDay != null && myToday >= host.maxSubmissionsPerListenerPerDay) {
+    limitReached = true;
+    limitReason = `You've already sent ${host.maxSubmissionsPerListenerPerDay} submission${host.maxSubmissionsPerListenerPerDay === 1 ? "" : "s"} to this station today — try again tomorrow.`;
+  }
+  return { accepting, queueCount, myToday, limitReached, limitReason };
+}
 
 const REACTIONS: { type: ReactionType; label: string; icon: typeof Flame }[] = [
   { type: "fire", label: "Fire", icon: Flame },
@@ -745,6 +796,7 @@ export function App() {
           <LiveTab
             artists={data.artists}
             sessions={data.liveSessions}
+            offlineSubmissions={data.offlineSubmissions}
             songRequests={data.songRequests}
             tracks={tracks}
             listenerName={listenerName}
@@ -2682,6 +2734,7 @@ function ProfileView({
           ownTracks={tracks.filter((t) => t.artistId === viewer?.artistId)}
           submitterName={viewer?.displayName ?? ""}
           sessions={liveSessions}
+          offlineSubmissions={data.offlineSubmissions}
           viewer={viewer}
           onNeedLogin={onNeedLogin}
         />
@@ -2991,6 +3044,7 @@ function SubmitToHostPanel({
   ownTracks,
   submitterName,
   sessions,
+  offlineSubmissions,
   viewer,
   onNeedLogin,
 }: {
@@ -2998,16 +3052,22 @@ function SubmitToHostPanel({
   ownTracks: Track[];
   submitterName: string;
   sessions: LiveSession[];
+  offlineSubmissions: OfflineSubmission[];
   viewer: Viewer | null;
   onNeedLogin?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const liveHosts = hosts.filter((h) => sessions.some((s) => s.hostArtistId === h.id));
-  const [hostId, setHostId] = useState<number>(liveHosts[0]?.id ?? 0);
+  // A station takes submissions when it's live on the platform, or when
+  // the host takes them while offline.
+  const submittableHosts = hosts.filter((h) => sessions.some((s) => s.hostArtistId === h.id) || h.acceptOfflineSubmissions);
+  const [hostId, setHostId] = useState<number>(submittableHosts[0]?.id ?? 0);
   const [trackId, setTrackId] = useState<number>(ownTracks[0]?.id ?? 0);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
-  const host = liveHosts.find((h) => h.id === hostId) ?? liveHosts[0] ?? null;
+  const [submittedOffline, setSubmittedOffline] = useState(false);
+  const host = submittableHosts.find((h) => h.id === hostId) ?? submittableHosts[0] ?? null;
+  const hostIsLive = host ? sessions.some((s) => s.hostArtistId === host.id) : false;
+  const status = host ? submissionStatusFor(host, sessions, offlineSubmissions, submitterName) : null;
   const stationLabel = hosts.length === 1 ? hosts[0]?.stationName || hosts[0]?.name || "this station" : "a host";
 
   const submitMut = useMutation({
@@ -3021,10 +3081,12 @@ function SubmitToHostPanel({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!host) { setError("No station is live right now — submissions open while a host is on air here."); return; }
+    if (!host) { setError("No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline."); return; }
     if (!trackId) { setError("Pick one of your tracks to submit."); return; }
     if (!submitterName.trim()) { setError("Log in so the host knows whose track this is."); return; }
+    if (status?.limitReached) { setError(status.limitReason ?? "This station isn't taking submissions right now."); return; }
     setError("");
+    setSubmittedOffline(!hostIsLive);
     submitMut.mutate();
   };
 
@@ -3032,7 +3094,7 @@ function SubmitToHostPanel({
     return (
       <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
-        <p className="mt-1 text-sm text-[var(--dim)]">Log in as an artist to send one of your tracks to this station's live queue — the host has to play it.</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">Log in as an artist to send one of your tracks to this station's queue — the host has to play it.</p>
         {onNeedLogin && (
           <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
             <LogIn size={16} /> Log in / Sign up
@@ -3051,11 +3113,11 @@ function SubmitToHostPanel({
     );
   }
 
-  if (liveHosts.length === 0) {
+  if (submittableHosts.length === 0) {
     return (
       <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
-        <p className="mt-1 text-sm text-[var(--dim)]">No station is live right now — submissions open while a host is on air here.</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline.</p>
       </div>
     );
   }
@@ -3065,7 +3127,7 @@ function SubmitToHostPanel({
       <div className="mt-8 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
         <p className="mt-1 font-semibold">Submitted to {host?.stationName || host?.name}.</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{submittedOffline ? "It's queued for the host's next live show — and the rule on this platform is the host must play submitted songs. Tune in when they go live and listen for it." : "It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it."}</p>
         <button type="button" onClick={() => setDone(false)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">Submit another</button>
       </div>
     );
@@ -3074,11 +3136,14 @@ function SubmitToHostPanel({
   return (
     <form onSubmit={submit} className="mt-8 space-y-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
       <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
-      {liveHosts.length > 1 && (
+      {submittableHosts.length > 1 && (
         <div>
           <label htmlFor="submit-host" className="text-sm font-medium">Station</label>
           <select id="submit-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-            {liveHosts.map((h) => (<option key={h.id} value={h.id}>{h.stationName || h.name} — {h.name}</option>))}
+            {submittableHosts.map((h) => {
+              const live = sessions.some((s) => s.hostArtistId === h.id);
+              return (<option key={h.id} value={h.id}>{h.stationName || h.name} — {h.name}{live ? " · live now" : " · offline — plays when they go live"}</option>);
+            })}
           </select>
         </div>
       )}
@@ -3088,12 +3153,13 @@ function SubmitToHostPanel({
           {ownTracks.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
         </select>
       </div>
-      <p className="text-sm text-[var(--dim)]">Submitting as <span className="font-semibold text-[var(--text)]">{submitterName}</span> to {host?.stationName || host?.name} — live now.</p>
+      <p className="text-sm text-[var(--dim)]">Submitting as <span className="font-semibold text-[var(--text)]">{submitterName}</span> to {host?.stationName || host?.name}{hostIsLive ? " — live now." : " — offline, plays when they go live."}</p>
+      {status?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{status.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={submitMut.isPending} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
-        <ListPlus size={16} /> {submitMut.isPending ? "Submitting…" : "Submit to the live queue"}
+      <button type="submit" disabled={submitMut.isPending || !!status?.limitReached} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <ListPlus size={16} /> {submitMut.isPending ? "Submitting…" : hostIsLive ? "Submit to the live queue" : "Submit — plays when they go live"}
       </button>
-      <p className="text-xs text-[var(--dim)]">Submissions land in the host's live queue in order. The fairness rule: a submitted song gets played — refusing may cost the host their station.</p>
+      <p className="text-xs text-[var(--dim)]">Submissions land in the host's queue in order{hostIsLive ? " — live now" : " — offline ones join the live queue when the host goes live"}. The fairness rule: a submitted song gets played — refusing may cost the host their station.</p>
     </form>
   );
 }
@@ -3201,6 +3267,123 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
   );
 }
 
+function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Artist; offlineSubmissions: OfflineSubmission[] }) {
+  const queryClient = useQueryClient();
+  const [acceptOffline, setAcceptOffline] = useState(artist.acceptOfflineSubmissions);
+  const [maxQueue, setMaxQueue] = useState(artist.maxSubmissions != null ? String(artist.maxSubmissions) : "");
+  const [maxPerDay, setMaxPerDay] = useState(artist.maxSubmissionsPerListenerPerDay != null ? String(artist.maxSubmissionsPerListenerPerDay) : "");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  // Keep the form in step with the saved settings after a save refreshes them.
+  useEffect(() => {
+    setAcceptOffline(artist.acceptOfflineSubmissions);
+    setMaxQueue(artist.maxSubmissions != null ? String(artist.maxSubmissions) : "");
+    setMaxPerDay(artist.maxSubmissionsPerListenerPerDay != null ? String(artist.maxSubmissionsPerListenerPerDay) : "");
+  }, [artist.id, artist.acceptOfflineSubmissions, artist.maxSubmissions, artist.maxSubmissionsPerListenerPerDay]);
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      const parseCap = (raw: string, label: string, max: number): number | null => {
+        const v = raw.trim();
+        if (v === "") return null;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${label} must be a whole number from 1 to ${max}, or leave it blank for no limit.`);
+        return n;
+      };
+      return api.setSubmissionSettings({
+        hostArtistId: artist.id,
+        acceptOfflineSubmissions: acceptOffline,
+        maxSubmissions: parseCap(maxQueue, "Max submissions in queue", 500),
+        maxSubmissionsPerListenerPerDay: parseCap(maxPerDay, "Max per listener per day", 100),
+      });
+    },
+    onSuccess: () => {
+      setError("");
+      setSaved(true);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Those settings didn't save."),
+  });
+
+  const pending = offlineSubmissions.filter((s) => s.hostArtistId === artist.id && s.status === "pending");
+
+  return (
+    <div className="mt-8">
+      <h4 className="font-display text-lg">SUBMISSION RULES</h4>
+      <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">
+        You decide how submissions reach your station. Turn on offline submissions and listeners can send tracks even when you're not live — they queue up and join your live queue when you go live on the platform. The fairness rule still applies: a submitted song must be played.
+      </p>
+      <div className="mt-3 space-y-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <label className="flex cursor-pointer items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={acceptOffline}
+            onChange={(e) => { setAcceptOffline(e.target.checked); setSaved(false); }}
+            className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+          />
+          <span>
+            <span className="font-semibold">Accept submissions while offline</span>
+            <span className="mt-0.5 block text-xs text-[var(--dim)]">Off by default. When it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.</span>
+          </span>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="sub-max-queue" className="text-sm font-medium">Max submissions in queue</label>
+            <input
+              id="sub-max-queue"
+              {...FIELDS.setSubmissionSettings.maxSubmissions}
+              value={maxQueue}
+              onChange={(e) => { setMaxQueue(e.target.value); setSaved(false); }}
+              placeholder="No limit"
+              inputMode="numeric"
+              className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+            />
+            <p className="mt-1 text-xs text-[var(--dim)]">Blank means no limit. Counts your outstanding submissions — waiting offline ones plus unplayed ones in the live queue.</p>
+          </div>
+          <div>
+            <label htmlFor="sub-max-per-day" className="text-sm font-medium">Max per listener per day</label>
+            <input
+              id="sub-max-per-day"
+              {...FIELDS.setSubmissionSettings.maxSubmissionsPerListenerPerDay}
+              value={maxPerDay}
+              onChange={(e) => { setMaxPerDay(e.target.value); setSaved(false); }}
+              placeholder="No limit"
+              inputMode="numeric"
+              className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+            />
+            <p className="mt-1 text-xs text-[var(--dim)]">Blank means no limit. One listener can only send this many tracks to your station each day.</p>
+          </div>
+        </div>
+        {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+        {saved && <p className="text-sm font-semibold text-[var(--accent)]">Saved — your submission rules are live.</p>}
+        <button
+          type="button"
+          onClick={() => saveMut.mutate()}
+          disabled={saveMut.isPending}
+          className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50"
+        >
+          <Check size={16} /> {saveMut.isPending ? "Saving…" : "Save submission rules"}
+        </button>
+      </div>
+      {pending.length > 0 && (
+        <div className="mt-4">
+          <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Submissions waiting for your next live show ({pending.length})</h5>
+          <ul className="mt-2 space-y-2">
+            {pending.map((s) => (
+              <li key={s.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                <p className="text-sm"><span className="font-semibold">{s.trackTitle ?? "Untitled track"}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></p>
+                <p className="mt-1 text-xs text-[var(--dim)]">Sent by {s.submittedBy || "a listener"} · {new Date(s.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-[var(--dim)]">They join your live queue in order the next time you go live on the platform.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artist; onGoLive: () => void }) {
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
   if (!artist.isHost) {
@@ -3215,8 +3398,9 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
           <RadioTower size={13} /> Open the Live tab
         </button>
       </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Your station “{artist.stationName || artist.name}” — run it live from here, set your own boost prices, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep {data.boostSplit.hostPercent}%, platform takes {data.boostSplit.platformPercent}%.</p>
+      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Your station “{artist.stationName || artist.name}” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep {data.boostSplit.hostPercent}%, platform takes {data.boostSplit.platformPercent}%.</p>
       <GoLivePanel artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} onBecomeHost={() => {}} />
+      <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
       {boosts.length > 0 && (
         <>
@@ -3250,11 +3434,11 @@ function OwnProfileTools({ data, artist, viewer, onBuy, onPlayTrack, onGoLive }:
   onGoLive: () => void;
 }) {
   const ownTracks = data.tracks.filter((t) => t.artistId === artist.id);
-  const liveHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && data.liveSessions.some((s) => s.hostArtistId === a.id));
+  const submittableHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && (data.liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
   return (
     <>
       <UploadTrackForm artist={artist} tracks={ownTracks} />
-      <SubmitToHostPanel hosts={liveHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={data.liveSessions} viewer={viewer} />
+      <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={data.liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} />
       <ShopManagerSection artist={artist} products={data.shopProducts} orders={data.shopOrders} tracks={data.tracks} shopSplit={data.shopSplit} onBuy={onBuy} onPlayTrack={onPlayTrack} />
       <TipsReceivedSection artist={artist} tips={data.tips} tipSplit={data.tipSplit} />
       <HostSection data={data} artist={artist} onGoLive={onGoLive} />
@@ -3935,6 +4119,7 @@ function HostBoostPricingManager({
 function LiveTab({
   artists,
   sessions,
+  offlineSubmissions,
   songRequests,
   tracks,
   listenerName,
@@ -3946,6 +4131,7 @@ function LiveTab({
 }: {
   artists: Artist[];
   sessions: LiveSession[];
+  offlineSubmissions: OfflineSubmission[];
   songRequests: SongRequest[];
   tracks: Track[];
   listenerName: string;
@@ -3957,8 +4143,12 @@ function LiveTab({
 }) {
   const liveArtists = artists.filter((a) => a.isLive);
   const hosts = artists.filter((a) => a.isHost);
+  const offlineAcceptingHosts = hosts.filter((a) => !a.isLive && a.acceptOfflineSubmissions);
   const tunedSession = sessions.find((s) => s.id === tunedSessionId) ?? null;
+  const tunedHost = tunedSession ? (artists.find((a) => a.id === tunedSession.hostArtistId) ?? null) : null;
+  const tunedStatus = tunedHost ? submissionStatusFor(tunedHost, sessions, offlineSubmissions, listenerName) : null;
   const [submitForId, setSubmitForId] = useState<number | null>(null);
+  const [submitOfflineForId, setSubmitOfflineForId] = useState<number | null>(null);
   const [requestForId, setRequestForId] = useState<number | null>(null);
 
   return (
@@ -3974,11 +4164,11 @@ function LiveTab({
         )}
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        Hosts run their station live two ways: <span className="font-bold text-white">right here on the platform</span> — the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or <span className="font-bold text-white">out on Twitch, TikTok or YouTube</span>, with the watch links on their station page. Stations live here show <span className="font-bold text-white">ACCEPTING SUBMISSIONS</span>: send a track into the live queue, and the fairness rule says the host must play it. Just listening? Hit <span className="font-bold text-white">Request a song</span> on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.
+        Hosts run their station live two ways: <span className="font-bold text-white">right here on the platform</span> — the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or <span className="font-bold text-white">out on Twitch, TikTok or YouTube</span>, with the watch links on their station page. Stations live here show <span className="font-bold text-white">ACCEPTING SUBMISSIONS</span>: send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit <span className="font-bold text-white">Request a song</span> on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.
       </p>
 
       {tunedSession && (
-        <LiveRoom session={tunedSession} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} />
+        <LiveRoom session={tunedSession} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} />
       )}
       {tunedSessionId != null && !tunedSession && (
         <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
@@ -4004,6 +4194,7 @@ function LiveTab({
           const nowPlaying = session?.queue.find((q) => q.isCurrent);
           const upNext = session?.queue.filter((q) => !q.isCurrent && !q.played).length ?? 0;
           const pendingRequests = songRequests.filter((r) => r.hostArtistId === artist.id && r.status === "pending").length;
+          const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
           return (
             <li key={artist.id} className="rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
@@ -4044,14 +4235,20 @@ function LiveTab({
                       >
                         <RadioTower size={14} /> {tunedSessionId === session.id ? "Tuned in" : "Tune in"}
                       </button>
-                      <button
-                        type="button"
-                        aria-expanded={submitForId === session.id}
-                        onClick={() => setSubmitForId(submitForId === session.id ? null : session.id)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold"
-                      >
-                        <ListPlus size={14} /> Submit a track
-                      </button>
+                      {status.limitReached ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold opacity-60">
+                          <ListPlus size={14} /> Submissions full
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-expanded={submitForId === session.id}
+                          onClick={() => setSubmitForId(submitForId === session.id ? null : session.id)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold"
+                        >
+                          <ListPlus size={14} /> Submit a track
+                        </button>
+                      )}
                     </>
                   ) : (
                     <StreamLinkButtons artist={artist} showWatchLabel />
@@ -4066,8 +4263,9 @@ function LiveTab({
                   </button>
                 </span>
               </div>
+              {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
               {session && submitForId === session.id && (
-                <SubmitToLiveForm session={session} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} />
+                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} />
               )}
               {requestForId === artist.id && (
                 <RequestSongForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setRequestForId(null)} />
@@ -4077,22 +4275,85 @@ function LiveTab({
         })}
       </ul>
 
+      {/* ACCEPTING SUBMISSIONS — OFFLINE HOSTS */}
+      <h3 className="font-display mt-8 text-lg">ACCEPTING SUBMISSIONS — OFFLINE HOSTS</h3>
+      {offlineAcceptingHosts.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">No offline host is taking submissions right now — hosts can turn it on from their own profile, and their station lands here.</p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {offlineAcceptingHosts.map((artist) => {
+            const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
+            const pendingCount = offlineSubmissions.filter((s) => s.hostArtistId === artist.id && s.status === "pending").length;
+            return (
+              <li key={artist.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      {artist.stationName || artist.name}
+                      <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">ACCEPTING SUBMISSIONS</span>
+                      {status.limitReached && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">SUBMISSIONS FULL</span>}
+                    </p>
+                    <p className="truncate text-xs text-[var(--dim)]">
+                      {artist.name} · offline — submissions queue up for their next live show
+                      {pendingCount > 0 && <> · {pendingCount} waiting</>}
+                    </p>
+                  </div>
+                  <span className="inline-flex flex-wrap gap-1.5">
+                    {status.limitReached ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold opacity-60">
+                        <ListPlus size={14} /> Submissions full
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-expanded={submitOfflineForId === artist.id}
+                        onClick={() => setSubmitOfflineForId(submitOfflineForId === artist.id ? null : artist.id)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold"
+                      >
+                        <ListPlus size={14} /> Submit a track
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
+                {submitOfflineForId === artist.id && (
+                  <SubmitToLiveForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} liveNow={false} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitOfflineForId(null)} limit={status} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
       <GoLivePanel artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} onBecomeHost={onBecomeHost} />
 
       {/* Stations & stream links */}
       <h3 className="font-display mt-8 text-lg">STATIONS &amp; STREAM LINKS</h3>
       {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">No stations yet — hosts get a station page with their stream links here.</p>}
       <ul className="mt-3 space-y-2">
-        {hosts.map((a) => (
-          <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-            <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
-            <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-center gap-2 truncate font-semibold">{a.stationName || a.name} {a.isLive && <LiveBadge />}</p>
-              <p className="truncate text-xs text-[var(--dim)]">{a.name} · {a.trackCount} tracks · {a.followerCount} followers</p>
-            </div>
-            {(a.twitchUrl || a.tiktokUrl || a.youtubeUrl) ? <StreamLinkButtons artist={a} /> : <span className="text-xs text-[var(--dim)]">No stream links yet</span>}
-          </li>
-        ))}
+        {hosts.map((a) => {
+          const offlineAccepting = !a.isLive && a.acceptOfflineSubmissions;
+          const pendingOffline = offlineSubmissions.filter((s) => s.hostArtistId === a.id && s.status === "pending").length;
+          const status = offlineAccepting ? submissionStatusFor(a, sessions, offlineSubmissions, listenerName) : null;
+          return (
+            <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 truncate font-semibold">
+                  {a.stationName || a.name} {a.isLive && <LiveBadge />}
+                  {offlineAccepting && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">ACCEPTING SUBMISSIONS</span>}
+                </p>
+                <p className="truncate text-xs text-[var(--dim)]">
+                  {a.name} · {a.trackCount} tracks · {a.followerCount} followers
+                  {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline} submission{pendingOffline === 1 ? "" : "s"} waiting</>}
+                  {status?.limitReached && <> · submissions full</>}
+                </p>
+              </div>
+              {(a.twitchUrl || a.tiktokUrl || a.youtubeUrl) ? <StreamLinkButtons artist={a} /> : <span className="text-xs text-[var(--dim)]">No stream links yet</span>}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -4296,17 +4557,23 @@ function SongRequestBoard({
 }
 
 function SubmitToLiveForm({
-  session,
+  hostArtistId,
+  stationLabel,
+  liveNow,
   tracks,
   listenerName,
   onListenerNameChange,
   onDone,
+  limit,
 }: {
-  session: LiveSession;
+  hostArtistId: number;
+  stationLabel: string;
+  liveNow: boolean;
   tracks: Track[];
   listenerName: string;
   onListenerNameChange: (n: string) => void;
   onDone: () => void;
+  limit?: SubmissionStatus | null;
 }) {
   const queryClient = useQueryClient();
   const [trackId, setTrackId] = useState<number>(tracks[0]?.id ?? 0);
@@ -4315,7 +4582,7 @@ function SubmitToLiveForm({
   const [done, setDone] = useState(false);
 
   const submitMut = useMutation({
-    mutationFn: async () => api.submitTrackToLive({ hostArtistId: session.hostArtistId, trackId, submitterName: name.trim() }),
+    mutationFn: async () => api.submitTrackToLive({ hostArtistId, trackId, submitterName: name.trim() }),
     onSuccess: () => {
       setDone(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
@@ -4327,6 +4594,7 @@ function SubmitToLiveForm({
     e.preventDefault();
     if (!trackId) { setError("There are no tracks on the platform to submit yet."); return; }
     if (!name.trim()) { setError("Put your name on the submission so the host knows whose track it is."); return; }
+    if (limit?.limitReached) { setError(limit.limitReason ?? "This station isn't taking submissions right now."); return; }
     setError("");
     onListenerNameChange(name.trim());
     submitMut.mutate();
@@ -4336,8 +4604,8 @@ function SubmitToLiveForm({
     return (
       <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
-        <p className="mt-1 font-semibold">Submitted to {session.stationName || session.hostName}.</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.</p>
+        <p className="mt-1 font-semibold">Submitted to {stationLabel}.</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{liveNow ? "It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it." : "It's queued for the host's next live show — and the rule on this platform is the host must play submitted songs. Tune in when they go live and listen for it."}</p>
         <button type="button" onClick={onDone} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">Done</button>
       </div>
     );
@@ -4345,23 +4613,24 @@ function SubmitToLiveForm({
 
   return (
     <form onSubmit={submit} className="mt-3 space-y-3 rounded-[var(--radius)] bg-[var(--bg)] p-4">
-      <p className="text-sm font-semibold">Submit a track to {session.stationName || session.hostName} — live now</p>
+      <p className="text-sm font-semibold">Submit a track to {stationLabel}{liveNow ? " — live now" : " — offline, plays when they go live"}</p>
       <div>
-        <label htmlFor={`submit-track-${session.id}`} className="text-sm font-medium">Track</label>
-        <select id={`submit-track-${session.id}`} value={trackId} onChange={(e) => setTrackId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+        <label htmlFor={`submit-track-${hostArtistId}`} className="text-sm font-medium">Track</label>
+        <select id={`submit-track-${hostArtistId}`} value={trackId} onChange={(e) => setTrackId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
           {tracks.map((t) => (<option key={t.id} value={t.id}>{t.title} — {t.artistName}</option>))}
         </select>
         {tracks.length === 0 && <p className="mt-1 text-xs text-[var(--dim)]">No tracks on the platform yet — upload one first, then submit it.</p>}
       </div>
       <div>
-        <label htmlFor={`submit-name-${session.id}`} className="text-sm font-medium">Your name</label>
-        <input id={`submit-name-${session.id}`} {...FIELDS.submitTrackToLive.submitterName} value={name} onChange={(e) => setName(e.target.value)} placeholder="So the host knows whose track it is" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        <label htmlFor={`submit-name-${hostArtistId}`} className="text-sm font-medium">Your name</label>
+        <input id={`submit-name-${hostArtistId}`} {...FIELDS.submitTrackToLive.submitterName} value={name} onChange={(e) => setName(e.target.value)} placeholder="So the host knows whose track it is" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
       </div>
+      {limit?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{limit.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={submitMut.isPending || tracks.length === 0} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
-        <ListPlus size={16} /> {submitMut.isPending ? "Submitting…" : "Submit to the live queue"}
+      <button type="submit" disabled={submitMut.isPending || tracks.length === 0 || !!limit?.limitReached} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <ListPlus size={16} /> {submitMut.isPending ? "Submitting…" : liveNow ? "Submit to the live queue" : "Submit — plays when they go live"}
       </button>
-      <p className="text-xs text-[var(--dim)]">Submissions land in the host's live queue in order. The fairness rule: a submitted song gets played — refusing may cost the host their station.</p>
+      <p className="text-xs text-[var(--dim)]">Submissions land in the host's queue in order{liveNow ? " — live now" : " — offline ones join the live queue when the host goes live"}. The fairness rule: a submitted song gets played — refusing may cost the host their station.</p>
     </form>
   );
 }
@@ -4453,6 +4722,7 @@ function LiveRoom({
   listenerName,
   onListenerNameChange,
   onLeave,
+  submissionLimit,
 }: {
   session: LiveSession;
   songRequests: SongRequest[];
@@ -4460,6 +4730,7 @@ function LiveRoom({
   listenerName: string;
   onListenerNameChange: (n: string) => void;
   onLeave: () => void;
+  submissionLimit?: SubmissionStatus | null;
 }) {
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -4650,15 +4921,19 @@ function LiveRoom({
               </li>
             ))}
           </ul>
-          <button
-            type="button"
-            aria-expanded={showSubmit}
-            onClick={() => setShowSubmit((v) => !v)}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]"
-          >
-            <ListPlus size={15} /> Submit a track to this station
-          </button>
-          {showSubmit && <SubmitToLiveForm session={session} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} />}
+          {submissionLimit?.limitReached ? (
+            <p className="mt-3 text-sm text-[var(--accent)]">{submissionLimit.limitReason}</p>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={showSubmit}
+              onClick={() => setShowSubmit((v) => !v)}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]"
+            >
+              <ListPlus size={15} /> Submit a track to this station
+            </button>
+          )}
+          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} />}
           <button
             type="button"
             aria-expanded={showRequest}

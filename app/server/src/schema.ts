@@ -19,6 +19,18 @@ export const artists = sqliteTable("artists", {
   isLive: integer("is_live").notNull().default(0),
   liveTitle: text("live_title").notNull().default(""),
   liveStartedAt: integer("live_started_at", { mode: "timestamp_ms" }),
+  // 1 = this host takes track submissions even while offline. Off by
+  // default — the host opts in from their own profile. Offline
+  // submissions queue in `offline_submissions` and join the live queue
+  // the next time the host goes live on the platform.
+  acceptOfflineSubmissions: integer("accept_offline_submissions").notNull().default(0),
+  // Host-set submission limits, NULL = no limit on that one. `max_submissions`
+  // caps the host's outstanding submissions (pending offline ones plus
+  // unplayed submission items in the live session);
+  // `max_submissions_per_listener_per_day` caps how many submissions one
+  // listener name can send this host per UTC day.
+  maxSubmissions: integer("max_submissions"),
+  maxSubmissionsPerListenerPerDay: integer("max_submissions_per_listener_per_day"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -202,6 +214,23 @@ export const liveQueueItems = sqliteTable("live_queue_items", {
   played: integer("played").notNull().default(0),
   submittedBy: text("submitted_by").notNull().default(""),
   isSubmission: integer("is_submission").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Tracks submitted to a host while the host is offline (the host opted in
+// via `accept_offline_submissions`). 'pending' = waiting for the host's
+// next on-platform live show; 'queued' = moved into that live session's
+// queue, where the host's fairness rule (a submitted song must be played)
+// takes over. A submission for a track that no longer exists is dropped
+// when the host goes live instead of blocking the queue.
+export const offlineSubmissions = sqliteTable("offline_submissions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  hostArtistId: integer("host_artist_id").notNull(),
+  trackId: integer("track_id").notNull(),
+  submittedBy: text("submitted_by").notNull().default(""),
+  status: text("status", { enum: ["pending", "queued"] }).notNull().default("pending"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

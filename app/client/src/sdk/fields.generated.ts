@@ -749,6 +749,32 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "setSubmissionSettings": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "acceptOfflineSubmissions": {
+      "name": "acceptOfflineSubmissions"
+    },
+    "maxSubmissions": {
+      "name": "maxSubmissions",
+      "type": "number",
+      "step": 1,
+      "min": 1,
+      "max": 500
+    },
+    "maxSubmissionsPerListenerPerDay": {
+      "name": "maxSubmissionsPerListenerPerDay",
+      "type": "number",
+      "step": 1,
+      "min": 1,
+      "max": 100
+    }
+  },
   "submitTrackToLive": {
     "hostArtistId": {
       "name": "hostArtistId",
