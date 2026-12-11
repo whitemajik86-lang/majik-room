@@ -744,6 +744,29 @@ async function requireFounder(ctx: Ctx): Promise<AuthUser> {
   return user;
 }
 
+// Listener-owned rows (playlists, queue items, comments) are keyed by
+// display name — listeners have no accounts. The caller must supply the
+// name that owns the row; a mismatch is a 403 ("That's not your" — the
+// server maps that prefix to 403). A missing row is a no-op, matching the
+// handlers' existing behaviour for rows that are already gone.
+async function requirePlaylistOwner(ctx: Ctx, playlistId: number, ownerName: string): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, playlistId)).limit(1);
+  const pl = rows[0];
+  if (pl && pl.ownerName.trim().toLowerCase() !== ownerName.trim().toLowerCase()) {
+    throw new Error("That's not your playlist — only the listener who made it can change it.");
+  }
+}
+
+async function requireQueueItemOwner(ctx: Ctx, queueItemId: number, listenerName: string): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.listenerQueue).where(eq(schema.listenerQueue.id, queueItemId)).limit(1);
+  const item = rows[0];
+  if (item && item.listenerName.trim().toLowerCase() !== listenerName.trim().toLowerCase()) {
+    throw new Error("That's not your queue — only the listener who queued it can remove it.");
+  }
+}
+
 type Db = ReturnType<Ctx["db"]>;
 type TrackRow = typeof schema.tracks.$inferSelect;
 type BattleRow = typeof schema.battles.$inferSelect;
@@ -972,8 +995,11 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
   return grants;
 }
 
-async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof platformResponse>> {
+async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string): Promise<z.infer<typeof platformResponse>> {
   const db = ctx.db<typeof schema>();
+  // The listener's display name, lowercased — used to scope private
+  // listener data (saved songs, queue, spend totals) to that listener only.
+  const listenerKey = (listenerName ?? "").trim().toLowerCase();
   // Settle spent free months first, so host rows loaded below already
   // include the $2.99/mo plan a just-expired grant moves onto.
   const grantRows = await settleExpiredFreeHostMonths(db);
@@ -1321,7 +1347,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       audioUrl: linkedTrack ? await ctx.blobs.getUrl(linkedTrack.audioBlobKey) : null,
       active: p.active === 1,
       salesCount: ownOrders.reduce((sum, o) => sum + o.quantity, 0),
-      salesGrossCents: ownOrders.reduce((sum, o) => sum + o.amountCents, 0),
+      // Per-product sales gross is the seller's money — only their own
+      // product's gross rides in the payload. The sold count stays public:
+      // the shop card shows "N SOLD" to everyone.
+      salesGrossCents: ctx.user?.artistId === p.artistId ? ownOrders.reduce((sum, o) => sum + o.amountCents, 0) : 0,
       createdAt: p.createdAt.toISOString(),
     });
   }
@@ -1411,6 +1440,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   }
   const librarySaves: z.infer<typeof librarySaveOut>[] = [];
   for (const s of librarySaveRows) {
+    // Saved songs are private to the listener who saved them — only
+    // that listener's own rows ride in this payload.
+    if (listenerKey === "" || s.listenerName.trim().toLowerCase() !== listenerKey) continue;
     const track = trackById.get(s.trackId);
     librarySaves.push({
       id: s.id,
@@ -1425,6 +1457,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   }
   const queueItems: z.infer<typeof queueItemOut>[] = [];
   for (const q of queueRows) {
+    // Same as saved songs: the queue is private to the listener who
+    // queued the tracks.
+    if (listenerKey === "" || q.listenerName.trim().toLowerCase() !== listenerKey) continue;
     const track = trackById.get(q.trackId);
     queueItems.push({
       id: q.id,
@@ -1649,9 +1684,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
 
   // ---- Badges & trophies: crowns for battle champions, trophies for hosts
   // and chart-toppers, badges for listeners and artists — every one earned
-  // from the platform's real rows above. Nothing is granted by hand. ----
+  // from the platform's real rows above. Nothing is granted by hand.
+  // Badge details never carry exact dollar amounts: the labels name the
+  // milestone ("$100+ Tipped"), the detail says what it was for. ----
   type Badge = z.infer<typeof badgeOut>;
-  const moneyShort = (cents: number) => `$${Math.floor(cents / 100)}`;
 
   // Battle wins per artist (from decided battle history) and current crowns.
   const battleWinsByArtist = new Map<number, number>();
@@ -1677,7 +1713,6 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     const chart = artistChartById.get(a.id);
     const totalReactions = chart?.totalReactions ?? 0;
     const totalComments = chart?.totalComments ?? 0;
-    const totalEarningsCents = a.tipsCents + a.boostEarningsCents + a.shopEarningsCents;
     const wins = battleWinsByArtist.get(a.id) ?? 0;
     a.battleWins = wins;
 
@@ -1705,7 +1740,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     if (topTrack && topTrack.artistId === a.id && topTrack.plays > 0) badges.push({ key: "chart-topper", label: "Chart Topper — #1 Track", detail: `“${topTrack.title}” is the most played track on the platform`, kind: "trophy", icon: "trending" });
     if (topArtistPlaysId === a.id) badges.push({ key: "most-played-artist", label: "Most Played Artist — #1", detail: `${a.totalPlays.toLocaleString()} total plays across the catalog`, kind: "trophy", icon: "play" });
     if (topArtistFollowersId === a.id) badges.push({ key: "most-followed-artist", label: "Most Followed Artist — #1", detail: `${a.followerCount} followers — the biggest crowd on the platform`, kind: "trophy", icon: "users" });
-    if (topArtistEarningsId === a.id) badges.push({ key: "top-earner", label: "Top Earner — #1", detail: `${moneyShort(totalEarningsCents)}+ kept from tips, boosts and shop sales`, kind: "trophy", icon: "dollar" });
+    if (topArtistEarningsId === a.id) badges.push({ key: "top-earner", label: "Top Earner — #1", detail: "Kept from tips, boosts and shop sales", kind: "trophy", icon: "dollar" });
     // Play milestones (highest tier only).
     if (a.totalPlays >= 5000) badges.push({ key: "plays-5000", label: "5,000 Plays Club", detail: `${a.totalPlays.toLocaleString()} total plays`, kind: "trophy", icon: "play" });
     else if (a.totalPlays >= 1000) badges.push({ key: "plays-1000", label: "1,000 Plays Club", detail: `${a.totalPlays.toLocaleString()} total plays`, kind: "trophy", icon: "play" });
@@ -1716,8 +1751,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     else if (a.followerCount >= 10) badges.push({ key: "followers-10", label: "Fan Favorite — 10+ Followers", detail: `${a.followerCount} listeners following`, kind: "badge", icon: "users" });
     else if (a.followerCount >= 1) badges.push({ key: "followers-1", label: "First Fan", detail: "First listener followed this profile", kind: "badge", icon: "users" });
     // Tips received (highest tier only).
-    if (a.tipsGrossCents >= 10000) badges.push({ key: "tips-100", label: "Tip Jar Star — $100+ Tipped", detail: `${moneyShort(a.tipsGrossCents)}+ tipped by listeners`, kind: "trophy", icon: "dollar" });
-    else if (a.tipsGrossCents >= 2500) badges.push({ key: "tips-25", label: "$25+ Tipped", detail: `${moneyShort(a.tipsGrossCents)}+ tipped by listeners`, kind: "badge", icon: "dollar" });
+    if (a.tipsGrossCents >= 10000) badges.push({ key: "tips-100", label: "Tip Jar Star — $100+ Tipped", detail: "Tipped by listeners", kind: "trophy", icon: "dollar" });
+    else if (a.tipsGrossCents >= 2500) badges.push({ key: "tips-25", label: "$25+ Tipped", detail: "Tipped by listeners", kind: "badge", icon: "dollar" });
     else if (a.tipsGrossCents > 0) badges.push({ key: "tips-first", label: "Tipped Artist", detail: "Listeners have tipped this artist", kind: "badge", icon: "dollar" });
     // Catalog depth (highest tier only).
     if (a.trackCount >= 10) badges.push({ key: "catalog-10", label: "Deep Vault — 10+ Tracks", detail: `${a.trackCount} tracks on the platform`, kind: "trophy", icon: "list" });
@@ -1735,8 +1770,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     // Host trophies — only for hosts, only from real station activity.
     if (a.isHost) {
       if (topHostIds.has(a.id)) badges.push({ key: "top-host", label: "Top Host — #1 Station", detail: "Ranked #1 host in a host chart category", kind: "trophy", icon: "trophy" });
-      if (a.boostEarningsCents >= 5000) badges.push({ key: "host-boost-50", label: "Boost Star — $50+ Kept", detail: `${moneyShort(a.boostEarningsCents)}+ kept from boosts on this station`, kind: "trophy", icon: "zap" });
-      else if (a.boostEarningsCents >= 1000) badges.push({ key: "host-boost-10", label: "Boost Earner — $10+ Kept", detail: `${moneyShort(a.boostEarningsCents)}+ kept from boosts on this station`, kind: "badge", icon: "zap" });
+      if (a.boostEarningsCents >= 5000) badges.push({ key: "host-boost-50", label: "Boost Star — $50+ Kept", detail: "Kept from boosts on this station", kind: "trophy", icon: "zap" });
+      else if (a.boostEarningsCents >= 1000) badges.push({ key: "host-boost-10", label: "Boost Earner — $10+ Kept", detail: "Kept from boosts on this station", kind: "badge", icon: "zap" });
       else if (a.boostCount >= 1) badges.push({ key: "host-boost-1", label: "First Boost", detail: "This station has been boosted", kind: "badge", icon: "zap" });
       const tuneIns = tunedByHost.get(a.id) ?? 0;
       if (tuneIns >= 25) badges.push({ key: "host-tuneins-25", label: "Crowd Puller — 25+ Tune-Ins", detail: `${tuneIns} listeners tuned in live`, kind: "trophy", icon: "radio" });
@@ -1763,15 +1798,15 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     if (l.score > 0 && rankPos === 1) badges.push({ key: "listener-top-1", label: "Top Listener — #1 Overall", detail: `${l.score} pts — the most active listener on the platform`, kind: "trophy", icon: "trophy" });
     else if (l.score > 0 && rankPos <= 3) badges.push({ key: "listener-top-3", label: `Top 3 Listener — #${rankPos}`, detail: `${l.score} pts on the listeners chart`, kind: "badge", icon: "medal" });
     else if (l.score > 0 && rankPos <= 20) badges.push({ key: "listener-top-20", label: `Top 20 Listener — #${rankPos}`, detail: `${l.score} pts on the listeners chart`, kind: "badge", icon: "medal" });
-    if (topTipperName === l.name) badges.push({ key: "listener-top-tipper", label: "Top Tipper — #1", detail: `${moneyShort(l.tipsCents)}+ tipped to artists`, kind: "trophy", icon: "dollar" });
-    if (topSupporterName === l.name && topTipperName !== l.name) badges.push({ key: "listener-top-supporter", label: "Biggest Supporter — #1", detail: `${moneyShort(l.totalSpendCents)}+ spent supporting artists`, kind: "trophy", icon: "heart" });
+    if (topTipperName === l.name) badges.push({ key: "listener-top-tipper", label: "Top Tipper — #1", detail: "Tipped to artists", kind: "trophy", icon: "dollar" });
+    if (topSupporterName === l.name && topTipperName !== l.name) badges.push({ key: "listener-top-supporter", label: "Biggest Supporter — #1", detail: "Spent supporting artists", kind: "trophy", icon: "heart" });
     if (l.totalActions >= 100) badges.push({ key: "actions-100", label: "Majik Regular — 100+ Actions", detail: `${l.totalActions} actions across the platform`, kind: "trophy", icon: "sparkles" });
     else if (l.totalActions >= 50) badges.push({ key: "actions-50", label: "Platform Regular — 50+ Actions", detail: `${l.totalActions} actions across the platform`, kind: "badge", icon: "sparkles" });
     if (l.tipsCount >= 10) badges.push({ key: "tips-10", label: "Big Tipper — 10+ Tips", detail: `${l.tipsCount} tips sent`, kind: "badge", icon: "dollar" });
     else if (l.tipsCount >= 5) badges.push({ key: "tips-5", label: "Tipper — 5+ Tips", detail: `${l.tipsCount} tips sent`, kind: "badge", icon: "dollar" });
     else if (l.tipsCount >= 1) badges.push({ key: "tips-1", label: "First Tip", detail: "Tipped an artist", kind: "badge", icon: "dollar" });
-    if (l.totalSpendCents >= 10000) badges.push({ key: "spend-100", label: "Super Supporter — $100+ Spent", detail: `${moneyShort(l.totalSpendCents)}+ across tips, boosts and the Shop`, kind: "trophy", icon: "heart" });
-    else if (l.totalSpendCents >= 2500) badges.push({ key: "spend-25", label: "Supporter — $25+ Spent", detail: `${moneyShort(l.totalSpendCents)}+ across tips, boosts and the Shop`, kind: "badge", icon: "heart" });
+    if (l.totalSpendCents >= 10000) badges.push({ key: "spend-100", label: "Super Supporter — $100+ Spent", detail: "Across tips, boosts and the Shop", kind: "trophy", icon: "heart" });
+    else if (l.totalSpendCents >= 2500) badges.push({ key: "spend-25", label: "Supporter — $25+ Spent", detail: "Across tips, boosts and the Shop", kind: "badge", icon: "heart" });
     if (l.boostsCount >= 5) badges.push({ key: "boosts-5", label: "Boost Crew — 5+ Boosts", detail: `${l.boostsCount} tracks boosted onto stations`, kind: "badge", icon: "zap" });
     else if (l.boostsCount >= 1) badges.push({ key: "boosts-1", label: "Booster", detail: "Boosted a track onto a host station", kind: "badge", icon: "zap" });
     if (l.commentsCount >= 20) badges.push({ key: "comments-20", label: "Commentator — 20+ Comments", detail: `${l.commentsCount} comments posted`, kind: "badge", icon: "message" });
@@ -1806,13 +1841,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // money fields zeroed — the client only shows the stats line to the owner,
   // and the numbers never reach anyone else's browser at all. Public counts
   // (tracks, plays, followers) stay: plays already show on every track row
-  // and follower names already show on the profile. Charts stay public by
-  // White's call — they were computed above, before this strip.
+  // and follower names already show on the profile.
   const viewer = ctx.user
     ? { id: ctx.user.id, email: ctx.user.email, displayName: ctx.user.displayName, artistId: ctx.user.artistId }
     : null;
+  const viewerIsFounder =
+    viewerArtistId != null && artistRows.some((a) => a.id === viewerArtistId && a.isFounder === 1);
   for (const a of artists) {
-    if (viewer?.artistId !== a.id) {
+    if (viewerArtistId !== a.id) {
       a.tipsCents = 0;
       a.tipsGrossCents = 0;
       a.platformCutFromTipsCents = 0;
@@ -1824,6 +1860,42 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       a.shopEarningsCents = 0;
       a.platformCutFromShopCents = 0;
       a.shopSalesCount = 0;
+    }
+  }
+  // Charts stay public by White's call — rank order and counts were
+  // computed above, before this strip — but the exact money behind the
+  // ranks doesn't ride along: every chart entry's dollar fields are
+  // zeroed for everyone but the artist/host they belong to. The top
+  // lists hold the same entry objects, so zeroing the entries covers
+  // every list. Badges were already computed above, so the top-earner
+  // and chart #1 badges still land.
+  for (const entry of artistChartEntries) {
+    if (entry.id !== viewerArtistId) {
+      entry.tipsGrossCents = 0;
+      entry.tipsKeptCents = 0;
+      entry.boostEarningsCents = 0;
+      entry.boostsGrossCents = 0;
+      entry.shopGrossCents = 0;
+      entry.shopEarningsCents = 0;
+      entry.totalEarningsCents = 0;
+    }
+  }
+  for (const entry of hostChartEntries) {
+    if (entry.id !== viewerArtistId) {
+      entry.boostsGrossCents = 0;
+      entry.boostEarningsCents = 0;
+      entry.tipsKeptCents = 0;
+    }
+  }
+  // Listener spend totals are private to that listener — everyone else
+  // sees zeros, and the top-listeners lists (same objects) carry the
+  // same zeros. Counts and scores stay: they rank the leaderboard.
+  for (const entry of allListeners) {
+    if (entry.name !== listenerKey) {
+      entry.tipsCents = 0;
+      entry.boostsCents = 0;
+      entry.purchasesCents = 0;
+      entry.totalSpendCents = 0;
     }
   }
 
@@ -1853,7 +1925,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         createdAt: s.createdAt.toISOString(),
       };
     }),
-    boosts: boostRows.map((b) => {
+    // Boosts are the host's private ledger — a host sees only boosts to
+    // their own station. Logged out, that list is empty.
+    boosts: boostRows.filter((b) => b.hostArtistId === viewerArtistId).map((b) => {
       const split = boostSplitForRow(b);
       const trackOwnerId = trackArtistId.get(b.trackId);
       return {
@@ -1873,7 +1947,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         createdAt: b.createdAt.toISOString(),
       };
     }),
-    tips: tipRows.map((tip) => {
+    // Tips are the tipped artist's private ledger — an artist sees only
+    // tips to their own profile. Logged out, that list is empty.
+    tips: tipRows.filter((tip) => tip.artistId === viewerArtistId).map((tip) => {
       const split = tipSplitForRow(tip);
       return {
         id: tip.id,
@@ -1889,20 +1965,24 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         createdAt: tip.createdAt.toISOString(),
       };
     }),
-    reports: reportRows.map((r) => {
-      const ownerId = trackArtistId.get(r.trackId);
-      return {
-        id: r.id,
-        trackId: r.trackId,
-        trackTitle: trackTitle.get(r.trackId) ?? null,
-        artistName: ownerId != null ? (artistName.get(ownerId) ?? null) : null,
-        reporterName: r.reporterName,
-        reason: r.reason,
-        details: r.details,
-        status: r.status,
-        createdAt: r.createdAt.toISOString(),
-      };
-    }),
+    // Reports are founder-only: reporter names, reasons and details go
+    // to the review queue, never to the public payload.
+    reports: viewerIsFounder
+      ? reportRows.map((r) => {
+          const ownerId = trackArtistId.get(r.trackId);
+          return {
+            id: r.id,
+            trackId: r.trackId,
+            trackTitle: trackTitle.get(r.trackId) ?? null,
+            artistName: ownerId != null ? (artistName.get(ownerId) ?? null) : null,
+            reporterName: r.reporterName,
+            reason: r.reason,
+            details: r.details,
+            status: r.status,
+            createdAt: r.createdAt.toISOString(),
+          };
+        })
+      : [],
     comments: commentRows.map((c) => {
       const ownerId = trackArtistId.get(c.trackId);
       return {
@@ -1923,7 +2003,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       createdAt: f.createdAt.toISOString(),
     })),
     shopProducts,
-    shopOrders: shopOrderRows.map((o) => {
+    // Shop orders are the seller's private ledger — an artist sees only
+    // orders for their own products. Logged out, that list is empty.
+    shopOrders: shopOrderRows
+      .filter((o) => {
+        const product = productById.get(o.productId);
+        return product != null && product.artistId === viewerArtistId;
+      })
+      .map((o) => {
       const split = shopSplitForRow(o);
       const product = productById.get(o.productId);
       return {
@@ -1941,7 +2028,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         createdAt: o.createdAt.toISOString(),
       };
     }),
-    hostSubscriptions: hostRows.map((h) => ({
+    // Host subscriptions carry billing names and emails — an artist sees
+    // only their own subscription. Logged out, that list is empty.
+    hostSubscriptions: hostRows.filter((h) => h.artistId === viewerArtistId).map((h) => ({
       id: h.id,
       artistId: h.artistId,
       artistName: artistName.get(h.artistId) ?? "Unknown artist",
@@ -2216,10 +2305,14 @@ export const Actions = {
       // platform mark which battle vote is theirs. Logged-in voters are
       // identified by their account instead.
       voterKey: z.string().trim().max(80).optional(),
+      // The listener's display name (typed by them on the site). It scopes
+      // private listener data — saved songs, queue, and their own spend
+      // totals — so nobody else's private rows ride in this payload.
+      listenerName: z.string().trim().max(60).optional(),
     }),
     response: platformResponse,
     async handler(ctx, args) {
-      return loadPlatform(ctx, args.voterKey);
+      return loadPlatform(ctx, args.voterKey, args.listenerName);
     },
   }),
 
@@ -2971,12 +3064,36 @@ export const Actions = {
   }),
 
   deleteComment: defineAction({
-    description: "Removes one comment from a track.",
-    request: z.object({ id: z.number().int().positive() }),
+    description: "Removes one comment from a track. The person who wrote it can delete it, and so can the track's owner or the platform owner.",
+    request: z.object({
+      id: z.number().int().positive(),
+      // The display name of the person deleting — must match the
+      // comment's author, unless the caller is signed in as the track's
+      // owner or the founder.
+      authorName: z.string().trim().max(60).default(""),
+    }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      await db.delete(schema.comments).where(eq(schema.comments.id, args.id));
+      const rows = await db.select().from(schema.comments).where(eq(schema.comments.id, args.id)).limit(1);
+      const comment = rows[0];
+      if (comment) {
+        let allowed =
+          args.authorName !== "" && comment.authorName.trim().toLowerCase() === args.authorName.trim().toLowerCase();
+        if (!allowed && ctx.user?.artistId != null) {
+          const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, comment.trackId)).limit(1);
+          const track = trackRows[0];
+          if (track && track.artistId === ctx.user.artistId) allowed = true;
+          if (!allowed) {
+            const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, ctx.user.artistId)).limit(1);
+            if (artistRows[0]?.isFounder === 1) allowed = true;
+          }
+        }
+        if (!allowed) {
+          throw new Error("That's not your comment to delete — only the person who wrote it, the track's owner, or the platform owner can remove it.");
+        }
+        await db.delete(schema.comments).where(eq(schema.comments.id, args.id));
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -3732,10 +3849,12 @@ export const Actions = {
       id: z.number().int().positive(),
       title: z.string().trim().min(1).max(80),
       description: z.string().trim().max(300).default(""),
+      ownerName: z.string().trim().min(1).max(60),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      await requirePlaylistOwner(ctx, args.id, args.ownerName);
       await db.update(schema.playlists).set({ title: args.title, description: args.description }).where(eq(schema.playlists.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -3744,10 +3863,11 @@ export const Actions = {
 
   deletePlaylist: defineAction({
     description: "Deletes a listener's playlist and removes all its track entries. The tracks themselves stay on the platform.",
-    request: z.object({ id: z.number().int().positive() }),
+    request: z.object({ id: z.number().int().positive(), ownerName: z.string().trim().min(1).max(60) }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      await requirePlaylistOwner(ctx, args.id, args.ownerName);
       await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.playlistId, args.id));
       await db.delete(schema.playlists).where(eq(schema.playlists.id, args.id));
       ctx.invalidateQueries();
@@ -3760,10 +3880,12 @@ export const Actions = {
     request: z.object({
       playlistId: z.number().int().positive(),
       trackId: z.number().int().positive(),
+      ownerName: z.string().trim().min(1).max(60),
     }),
     response: z.object({ id: z.number(), alreadyIn: z.boolean() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      await requirePlaylistOwner(ctx, args.playlistId, args.ownerName);
       const plRows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, args.playlistId)).limit(1);
       if (plRows.length === 0) throw new Error("That playlist doesn't exist anymore.");
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
@@ -3783,10 +3905,13 @@ export const Actions = {
 
   removeTrackFromPlaylist: defineAction({
     description: "Removes one track entry from a playlist by its playlist-track id.",
-    request: z.object({ id: z.number().int().positive() }),
+    request: z.object({ id: z.number().int().positive(), ownerName: z.string().trim().min(1).max(60) }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.playlistTracks).where(eq(schema.playlistTracks.id, args.id)).limit(1);
+      const item = rows[0];
+      if (item) await requirePlaylistOwner(ctx, item.playlistId, args.ownerName);
       await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -3860,10 +3985,11 @@ export const Actions = {
 
   removeFromQueue: defineAction({
     description: "Removes one item from a listener's Up Next queue by its queue id.",
-    request: z.object({ id: z.number().int().positive() }),
+    request: z.object({ id: z.number().int().positive(), listenerName: z.string().trim().min(1).max(60) }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      await requireQueueItemOwner(ctx, args.id, args.listenerName);
       await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };

@@ -12,6 +12,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "voterKey": {
       "name": "voterKey",
       "maxLength": 80
+    },
+    "listenerName": {
+      "name": "listenerName",
+      "maxLength": 60
     }
   },
   "seedFounder": {},
@@ -523,6 +527,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "authorName": {
+      "name": "authorName",
+      "maxLength": 60
     }
   },
   "reactToTrack": {
@@ -982,6 +990,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "description": {
       "name": "description",
       "maxLength": 300
+    },
+    "ownerName": {
+      "name": "ownerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
     }
   },
   "deletePlaylist": {
@@ -991,6 +1005,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "ownerName": {
+      "name": "ownerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
     }
   },
   "addTrackToPlaylist": {
@@ -1007,6 +1027,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "ownerName": {
+      "name": "ownerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
     }
   },
   "removeTrackFromPlaylist": {
@@ -1016,6 +1042,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "ownerName": {
+      "name": "ownerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
     }
   },
   "saveToLibrary": {
@@ -1070,6 +1102,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "listenerName": {
+      "name": "listenerName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
     }
   },
   "clearQueue": {

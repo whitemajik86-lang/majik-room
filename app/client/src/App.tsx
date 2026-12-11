@@ -446,8 +446,6 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
 
 export function App() {
   const queryClient = useQueryClient();
-  const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({ voterKey }) });
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
 
   const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live">("listen");
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
@@ -474,6 +472,14 @@ export function App() {
       return "v-anon";
     }
   });
+  // The platform query is keyed by the listener's name: the server scopes
+  // private listener data (saved songs, queue, spend totals) to that name,
+  // so changing the name refetches with the new scope.
+  const platform = useQuery({
+    queryKey: ["platform", listenerName.trim().toLowerCase()],
+    queryFn: () => api.getPlatform({ voterKey, listenerName: listenerName.trim() || undefined }),
+  });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const feedRef = useRef<HTMLElement | null>(null);
@@ -594,7 +600,7 @@ export function App() {
   const mySavedTrackIds = useMemo(() => new Set(mySaves.map((s) => s.trackId)), [mySaves]);
   const myQueue = useMemo(() => (data?.queueItems ?? []).filter((q) => q.listenerName.trim().toLowerCase() === myNameKey && myNameKey.length > 0).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id), [data, myNameKey]);
 
-  const removeQueueItemMut = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id }), onError: () => {}, onSettled: invalidate });
+  const removeQueueItemMut = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim() }), onError: () => {}, onSettled: invalidate });
 
   const playTrack = (track: Track) => {
     const audio = audioRef.current;
@@ -1293,7 +1299,7 @@ function ReactionBar({ track, listenerName }: { track: Track; listenerName: stri
   );
 }
 
-function TrackComments({ track, comments, listenerName, onListenerNameChange }: { track: Track; comments: TrackComment[]; listenerName: string; onListenerNameChange: (n: string) => void }) {
+function TrackComments({ track, comments, listenerName, onListenerNameChange, canModerate }: { track: Track; comments: TrackComment[]; listenerName: string; onListenerNameChange: (n: string) => void; canModerate?: boolean }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(listenerName);
   const [body, setBody] = useState("");
@@ -1312,7 +1318,7 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange }: 
     onError: (e) => setError(e instanceof Error ? e.message : "That comment didn't post."),
   });
   const remove = useMutation({
-    mutationFn: (id: number) => api.deleteComment({ id }),
+    mutationFn: (id: number) => api.deleteComment({ id, authorName: name.trim() }),
     onSuccess: () => { setConfirmDeleteId(null); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't delete that comment."),
   });
@@ -1336,11 +1342,12 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange }: 
             <li key={c.id} className="rounded-[var(--radius)] bg-[var(--surface)] px-3 py-2">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-sm"><span className="font-bold">{c.authorName}</span> <span className="text-xs text-[var(--dim)]">{new Date(c.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · {new Date(c.createdAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span></p>
-                {confirmDeleteId === c.id ? (
+                {/* Delete is offered only to the comment's author (by the name typed above), the track's owner, or the platform owner — the server enforces the same rule. */}
+                {(canModerate || (name.trim() !== "" && name.trim().toLowerCase() === c.authorName.trim().toLowerCase())) && (confirmDeleteId === c.id ? (
                   <button type="button" onClick={() => remove.mutate(c.id)} disabled={remove.isPending} className="shrink-0 rounded bg-[var(--accent)] px-2 py-1 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50">Delete?</button>
                 ) : (
                   <button type="button" aria-label={`Delete comment by ${c.authorName} on ${track.title}`} onClick={() => setConfirmDeleteId(c.id)} className="shrink-0 p-1 text-[var(--dim)]"><Trash2 size={13} /></button>
-                )}
+                ))}
               </div>
               <p className="mt-0.5 whitespace-pre-wrap text-sm text-[#e6e6e9]">{c.body}</p>
             </li>
@@ -1452,6 +1459,7 @@ function TrackRow({
   onOpenPlaylists,
   onArtist,
   championGenre,
+  canModerate,
 }: {
   track: Track;
   championGenre?: string;
@@ -1469,6 +1477,9 @@ function TrackRow({
   onReport: () => void;
   onOpenPlaylists: () => void;
   onArtist: () => void;
+  // True when the signed-in viewer owns this track or is the founder —
+  // they can moderate (delete) any comment on it.
+  canModerate?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [libHint, setLibHint] = useState("");
@@ -1569,7 +1580,7 @@ function TrackRow({
       {libHint && <p role="alert" className="mt-1 text-xs text-[var(--accent)]">{libHint}</p>}
       {expanded && (
         <div className="mt-1.5">
-          <TrackComments track={track} comments={comments} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
+          <TrackComments track={track} comments={comments} listenerName={listenerName} onListenerNameChange={onListenerNameChange} canModerate={canModerate} />
         </div>
       )}
     </li>
@@ -1584,14 +1595,14 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
   const [addedId, setAddedId] = useState<number | null>(null);
   const myName = listenerName.trim();
   const addMut = useMutation({
-    mutationFn: (playlistId: number) => api.addTrackToPlaylist({ playlistId, trackId: track.id }),
+    mutationFn: (playlistId: number) => api.addTrackToPlaylist({ playlistId, trackId: track.id, ownerName: myName }),
     onSuccess: (_d, playlistId) => { setAddedId(playlistId); setError(""); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't add that track."),
   });
   const createMut = useMutation({
     mutationFn: async () => {
       const created = await api.createPlaylist({ ownerName: myName, title: newTitle.trim(), description: newDesc.trim() });
-      await api.addTrackToPlaylist({ playlistId: created.id, trackId: track.id });
+      await api.addTrackToPlaylist({ playlistId: created.id, trackId: track.id, ownerName: myName });
       return created;
     },
     onSuccess: (created) => { setAddedId(created.id); setNewTitle(""); setNewDesc(""); setError(""); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
@@ -1685,12 +1696,12 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
   const [libError, setLibError] = useState("");
 
   const createPl = useMutation({ mutationFn: () => api.createPlaylist({ ownerName: listenerName.trim(), title: plTitle.trim(), description: plDesc.trim() }), onSuccess: () => { setPlTitle(""); setPlDesc(""); setPlError(""); invalidate(); }, onError: (e) => setPlError(e instanceof Error ? e.message : "Couldn't create that playlist.") });
-  const updatePl = useMutation({ mutationFn: (id: number) => api.updatePlaylist({ id, title: editTitle.trim(), description: editDesc.trim() }), onSuccess: () => { setEditingPlaylistId(null); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't save that playlist.") });
-  const deletePl = useMutation({ mutationFn: (id: number) => api.deletePlaylist({ id }), onSuccess: () => { setConfirmDeletePlaylistId(null); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't delete that playlist.") });
-  const removeFromPl = useMutation({ mutationFn: (id: number) => api.removeTrackFromPlaylist({ id }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that track.") });
+  const updatePl = useMutation({ mutationFn: (id: number) => api.updatePlaylist({ id, title: editTitle.trim(), description: editDesc.trim(), ownerName: listenerName.trim() }), onSuccess: () => { setEditingPlaylistId(null); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't save that playlist.") });
+  const deletePl = useMutation({ mutationFn: (id: number) => api.deletePlaylist({ id, ownerName: listenerName.trim() }), onSuccess: () => { setConfirmDeletePlaylistId(null); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't delete that playlist.") });
+  const removeFromPl = useMutation({ mutationFn: (id: number) => api.removeTrackFromPlaylist({ id, ownerName: listenerName.trim() }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that track.") });
   const unsave = useMutation({ mutationFn: (trackId: number) => api.removeFromLibrary({ listenerName: listenerName.trim(), trackId }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't unsave that track.") });
   const addQueue = useMutation({ mutationFn: (trackId: number) => api.addToQueue({ listenerName: listenerName.trim(), trackId }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't add that to your queue.") });
-  const removeQueue = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that from your queue.") });
+  const removeQueue = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim() }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that from your queue.") });
   const clearQueueMut = useMutation({ mutationFn: () => api.clearQueue({ listenerName: listenerName.trim() }), onSuccess: () => { setConfirmClearQueue(false); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't clear your queue.") });
   const moveQueue = useMutation({ mutationFn: (args: { id: number; direction: "up" | "down" }) => api.moveQueueItem({ id: args.id, direction: args.direction, listenerName: listenerName.trim() }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't move that track.") });
   const queuePlaylistMut = useMutation({ mutationFn: (playlistId: number) => api.queuePlaylist({ listenerName: listenerName.trim(), playlistId }), onSuccess: (_d, playlistId) => { invalidate(); const pl = playlists.find((p) => p.id === playlistId); const firstId = pl?.items[0]?.trackId; const firstTrack = firstId != null ? tracks.find((t) => t.id === firstId) : undefined; if (firstTrack) onPlay(firstTrack); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't play that playlist.") });
@@ -2277,11 +2288,15 @@ type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
 // private: charts are public, so every visitor sees the same positions.
-function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs }: {
+function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs, isOwner }: {
   artist: Artist;
   charts: Charts;
   ownTracks: Track[];
   onOpenSongs: () => void;
+  // True when the viewer owns this profile — only they see the
+  // money-backed chart rows (tips, earnings, boost earnings). Visitors
+  // still see the rank rows and the public counts.
+  isOwner: boolean;
 }) {
   const findRank = <T extends { id: number }>(list: T[], id: number): { rank: number; entry: T } | null => {
     const i = list.findIndex((x) => x.id === id);
@@ -2296,8 +2311,13 @@ function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs }: {
   };
   pushArtistRank("Top artists by plays", charts.topArtistsByPlays, (a) => `${a.totalPlays.toLocaleString()} plays`);
   pushArtistRank("Most followed artists", charts.topArtistsByFollowers, (a) => `${a.followerCount} followers`);
-  pushArtistRank("Top artists by tips", charts.topArtistsByTips, (a) => `${money(a.tipsGrossCents)} tipped`);
-  pushArtistRank("Top artists by earnings", charts.topArtistsByEarnings, (a) => `${money(a.totalEarningsCents)} earned`);
+  // Money rows are the owner's eyes only — the server already zeroes
+  // these fields for everyone else, and the rows are skipped here so a
+  // visitor never sees a $0 line either.
+  if (isOwner) {
+    pushArtistRank("Top artists by tips", charts.topArtistsByTips, (a) => `${money(a.tipsGrossCents)} tipped`);
+    pushArtistRank("Top artists by earnings", charts.topArtistsByEarnings, (a) => `${money(a.totalEarningsCents)} earned`);
+  }
   pushArtistRank("Top artists by reactions", charts.topArtistsByReactions, (a) => `${a.totalReactions} reactions`);
   const hostRanks: { label: string; rank: number; metric: string }[] = [];
   if (artist.isHost) {
@@ -2305,10 +2325,10 @@ function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs }: {
       const found = findRank(list, artist.id);
       if (found) hostRanks.push({ label, rank: found.rank, metric: metric(found.entry) });
     };
-    pushHostRank("Top hosts by boost earnings", charts.topHostsByBoostEarnings, (h) => `${money(h.boostEarningsCents)} kept from boosts`);
     pushHostRank("Most followed hosts", charts.topHostsByFollowers, (h) => `${h.followerCount} followers`);
     pushHostRank("Most played hosts", charts.topHostsByPlays, (h) => `${h.totalPlays.toLocaleString()} plays`);
     pushHostRank("Most tune-ins", charts.topHostsByTuneIns, (h) => `${h.tunedInCount} tune-ins`);
+    if (isOwner) pushHostRank("Top hosts by boost earnings", charts.topHostsByBoostEarnings, (h) => `${money(h.boostEarningsCents)} kept from boosts`);
   }
   const trackRanks: { track: Track; label: string; rank: number; metric: string }[] = [];
   const trackCats: { label: string; list: TrackChart[]; metric: (c: TrackChart) => string }[] = [
@@ -2642,7 +2662,7 @@ function ProfileView({
       )}
 
       {activeTab === "charts" && (
-        <ArtistChartsSection artist={artist} charts={data.charts} ownTracks={ownTracks} onOpenSongs={() => setActiveTab("songs")} />
+        <ArtistChartsSection artist={artist} charts={data.charts} ownTracks={ownTracks} onOpenSongs={() => setActiveTab("songs")} isOwner={isOwnProfile} />
       )}
 
       {activeTab === "songs" && (
@@ -2671,6 +2691,7 @@ function ProfileView({
                   onOpenPlaylists={() => onOpenPlaylists(track)}
                   onArtist={() => onOpenArtist(track.artistId)}
                   championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
+                  canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
                 />
               ))}
             </ul>
