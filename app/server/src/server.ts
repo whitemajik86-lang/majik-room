@@ -29,7 +29,7 @@
 //                     ledger-only until Stripe is connected)
 
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
+import { copyFile, mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -62,14 +62,6 @@ const SEED_MANIFEST = path.join(DEPLOY_ROOT, "media-manifest.json");
 const PORT = Number(process.env.PORT ?? 3000);
 const DB_PATH = process.env.DB_PATH ?? path.join(DEPLOY_ROOT, "data", "majik-room.db");
 const MEDIA_DIR = process.env.MEDIA_DIR ?? path.join(DEPLOY_ROOT, "data", "media");
-
-async function dirIsEmpty(dir: string): Promise<boolean> {
-  try {
-    return (await readdir(dir)).length === 0;
-  } catch {
-    return true;
-  }
-}
 
 function readableZodMessage(error: { issues: { path: readonly PropertyKey[]; message: string }[] }): string {
   const parts = error.issues.map((issue) => {
@@ -107,10 +99,13 @@ async function main(): Promise<void> {
 
   const blobs = new BlobStore(MEDIA_DIR, db);
   await blobs.init();
-  if (await dirIsEmpty(MEDIA_DIR)) {
-    const copied = await blobs.seedFromManifest(SEED_MANIFEST, SEED_MEDIA_DIR);
-    if (copied > 0) console.log(`[majik-room] seeded ${copied} media files`);
-  }
+  // Re-seed on every boot, not only when MEDIA_DIR is empty: the seed is
+  // idempotent (it only copies files that are missing or corrupted and
+  // only records meta rows that are absent), so a live volume that lost
+  // a seed file heals itself on the next deploy instead of serving a
+  // blank photo forever.
+  const seededMedia = await blobs.seedFromManifest(SEED_MANIFEST, SEED_MEDIA_DIR);
+  if (seededMedia > 0) console.log(`[majik-room] seeded ${seededMedia} media files`);
   if (seededDb) console.log("[majik-room] database seeded from the export");
 
   const app = express();

@@ -49,10 +49,16 @@ export class BlobStore implements BlobClient {
   }
 
   /**
-   * Seed the store from the export's media files (first boot only).
-   * Copies each manifest entry's file to MEDIA_DIR/<key> and records its
-   * content type. Skips keys that already have a file + meta row.
-   * Returns how many files were copied.
+   * Seed the store from the export's media files.
+   *
+   * Idempotent and safe to run on every boot: a manifest entry is copied
+   * only when its file is missing or its bytes no longer match the
+   * manifest hash, and its meta row is recorded whenever it is absent.
+   * This matters because the server used to seed only when MEDIA_DIR was
+   * empty — a seed file lost or corrupted on a live volume (e.g. White
+   * Majik's avatar) was never restored, and a file without a meta row
+   * stayed unservable even though the bytes were on disk.
+   * Returns how many files were (re)copied.
    */
   async seedFromManifest(manifestPath: string, seedMediaRoot: string): Promise<number> {
     let manifest: ManifestEntry[];
@@ -64,25 +70,30 @@ export class BlobStore implements BlobClient {
     let copied = 0;
     for (const entry of manifest) {
       const dest = this.filePath(entry.key);
+      let intact = false;
       try {
-        await stat(dest);
-        continue; // already seeded
+        const data = await readFile(dest);
+        intact = createHash("sha256").update(data).digest("hex") === entry.sha256;
       } catch {
-        // missing — copy it in
+        intact = false; // missing or unreadable — re-copy below
       }
-      const src = path.join(seedMediaRoot, path.relative("media", entry.file));
-      try {
-        await mkdir(path.dirname(dest), { recursive: true });
-        await copyFile(src, dest);
-      } catch {
-        continue; // seed file missing — leave the key unseeded
+      if (!intact) {
+        const src = path.join(seedMediaRoot, path.relative("media", entry.file));
+        try {
+          await mkdir(path.dirname(dest), { recursive: true });
+          await copyFile(src, dest);
+        } catch {
+          continue; // seed file missing — leave the key unseeded
+        }
+        copied += 1;
       }
+      // Record the meta row whenever it is absent, even when the file was
+      // already there: without it, /blobs answers 404 for a file on disk.
       await this.db.run(sql`
         INSERT INTO blob_meta (key, content_type, size_bytes, created_at_ms)
         VALUES (${entry.key}, ${entry.contentType}, ${entry.sizeBytes}, ${Date.now()})
         ON CONFLICT(key) DO NOTHING
       `);
-      copied += 1;
     }
     return copied;
   }

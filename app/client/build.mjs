@@ -11,11 +11,16 @@
 // `./assets/<file>` so the page loads the same served from any path.
 
 import tailwind from "bun-plugin-tailwind";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const root = import.meta.dir;
 const outdir = path.join(root, "dist");
+
+// Clean first: Bun.build never removes stale output, so old hashed bundles
+// pile up in dist/assets and index.html can end up pointing at a bundle
+// from an earlier build. A clean output dir keeps dist == this build.
+await rm(outdir, { recursive: true, force: true });
 
 const result = await Bun.build({
   entrypoints: [path.join(root, "index.html")],
@@ -37,6 +42,13 @@ if (!result.success) {
 
 // Re-prefix bare `./<file>` references to `./assets/<file>` when the file
 // actually lives in dist/assets/ (and not at the dist root).
+//
+// Bun emits imported images as bare `./<name>` strings inside the JS
+// bundle — the browser then resolves them against the page URL, so they
+// 404 at the dist root and the SPA fallback answers with index.html,
+// which the browser reports as a failed image decode. The post-pass must
+// cover the JS bundles, not just index.html and CSS, because that is
+// where the image URLs live.
 const assetNames = new Set();
 try {
   for (const name of await readdir(path.join(outdir, "assets"))) {
@@ -48,7 +60,7 @@ try {
 const textFiles = [path.join(outdir, "index.html")];
 try {
   for (const name of await readdir(path.join(outdir, "assets"))) {
-    if (name.endsWith(".css")) textFiles.push(path.join(outdir, "assets", name));
+    if (name.endsWith(".css") || name.endsWith(".js")) textFiles.push(path.join(outdir, "assets", name));
   }
 } catch {
   // ignore

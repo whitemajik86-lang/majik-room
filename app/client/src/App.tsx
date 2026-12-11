@@ -793,7 +793,7 @@ export function App() {
 
 
       {tab === "listen" && (
-        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
           <HomeSignupSection artists={data?.artists ?? []} onOpenProfile={(artistId) => { if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => setLoginOpen(true)} />
         </div>
       )}
