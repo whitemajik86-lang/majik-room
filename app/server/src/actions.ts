@@ -563,6 +563,18 @@ const chartsOut = z.object({
   genreCharts: z.array(genreChartOut),
 });
 
+// New-artist spotlight: artists whose account was created in the last 24
+// hours get a featured "new in the room" spot at the top of Home, then drop
+// off automatically. The window runs on account creation — signing up logs
+// the artist in, so creation is their first login.
+const newArtistSpotlightOut = z.object({
+  id: z.number(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  tagline: z.string(),
+  genre: z.string(),
+});
+
 const platformResponse = z.object({
   viewer: z
     .object({
@@ -574,6 +586,8 @@ const platformResponse = z.object({
     .nullable(),
   artists: z.array(artistOut),
   tracks: z.array(trackOut),
+  // Artists who joined in the last 24 hours, for the Home spotlight.
+  newArtistSpotlight: z.array(newArtistSpotlightOut),
   charts: chartsOut,
   liveSessions: z.array(liveSessionOut),
   boosts: z.array(boostOut),
@@ -876,6 +890,10 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
   const allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
   const battleRows = await syncBattles(db, trackRows, allBattleResults);
   const allBattleVotes = await db.select().from(schema.battleVotes).orderBy(asc(schema.battleVotes.id));
+  // Accounts, for the new-artist spotlight: an artist's 24-hour window runs
+  // from when their account was created (signing up logs them in, so that
+  // is their first login).
+  const userRows = await db.select().from(schema.users);
 
   const photosByArtist = new Map<number, z.infer<typeof artistPhotoOut>[]>();
   for (const p of photoRows) {
@@ -1671,12 +1689,34 @@ async function loadPlatform(ctx: Ctx): Promise<z.infer<typeof platformResponse>>
     }
   }
 
+  // New-artist spotlight: artists whose account was created in the last 24
+  // hours. The client shows them at the top of Home; once the window passes
+  // they drop off on their own — nothing to clean up.
+  const spotlightCutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const seenSpotlight = new Set<number>();
+  const newArtistSpotlight: z.infer<typeof newArtistSpotlightOut>[] = [];
+  for (const u of userRows) {
+    if (u.artistId == null || u.createdAt.getTime() < spotlightCutoff) continue;
+    if (seenSpotlight.has(u.artistId)) continue;
+    const artist = artists.find((a) => a.id === u.artistId);
+    if (!artist) continue;
+    seenSpotlight.add(u.artistId);
+    newArtistSpotlight.push({
+      id: artist.id,
+      name: artist.name,
+      avatarUrl: artist.avatarUrl,
+      tagline: artist.tagline,
+      genre: artist.genre,
+    });
+  }
+
   return {
     viewer,
     charts,
     artists,
     // The public track list (plus the viewer's own profile-only tracks).
     tracks: publicTracks,
+    newArtistSpotlight,
     liveSessions,
     boosts: boostRows.map((b) => {
       const split = boostSplitForRow(b);
