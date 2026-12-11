@@ -345,31 +345,6 @@ export function App() {
             <br />
             <span className="funhouse-gradient-text">YOUR PLATFORM.</span>
           </h1>
-          {data && (
-            <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <Stat label="Tracks" value={String(data.stats.trackCount)} />
-              <Stat label="Artists" value={String(data.stats.artistCount)} />
-              <Stat label="Hosts" value={String(data.stats.hostCount)} />
-              <Stat label="Live now" value={String(data.stats.liveNowCount)} />
-              <Stat label="Listening now" value={String(data.stats.listeningNowCount)} />
-              <Stat label="Auto DJ on" value={String(data.stats.autoDjCount)} />
-              <Stat label="Song requests" value={String(data.stats.songRequestCount)} />
-              <Stat label="Plays" value={data.stats.totalPlays.toLocaleString()} />
-              <Stat label="Comments" value={String(data.stats.commentCount)} />
-              <Stat label="Reactions" value={String(data.stats.reactionCount)} />
-              <Stat label="Follows" value={String(data.stats.followCount)} />
-              <Stat label="Tips" value={money(data.stats.tipsCents)} />
-              <Stat label="Boosted" value={money(data.stats.boostsGrossCents)} />
-              <Stat label="Shop sales" value={money(data.stats.shopGrossCents)} />
-              <Stat label="Playlists" value={String(data.stats.playlistCount)} />
-              <Stat label="Saved" value={String(data.stats.librarySaveCount)} />
-              <Stat label="Battle votes" value={data.stats.battleVoteCount.toLocaleString()} />
-              <Stat label="Battles decided" value={String(data.stats.battlesDecidedCount)} />
-              <Stat label="Crowns held" value={String(data.stats.crownsHeldCount)} />
-              <Stat label="Trophies" value={String(data.stats.trophiesEarnedCount)} />
-              <Stat label="Badges" value={String(data.stats.badgesEarnedCount)} />
-            </div>
-          )}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setTab("host")} className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
               <Radio size={16} /> Become a Host — $2.99/mo
@@ -895,15 +870,6 @@ export function App() {
         />
       )}
     </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="inline-flex items-baseline gap-1.5">
-      <span className="font-display text-lg text-white">{value}</span>
-      <span className="text-xs uppercase tracking-wider text-[#b9b9bf]">{label}</span>
-    </span>
   );
 }
 
@@ -2479,6 +2445,10 @@ function ArtistsTab({
       <div className="mt-4 space-y-4">
         {artists.map((artist) => {
           const own = tracks.filter((t) => t.artistId === artist.id);
+          // Stats are private: only the artist themself sees them, matched by the
+          // viewer name they entered at the top of Listen. Everyone else sees the
+          // profile without the stats line.
+          const isOwnProfile = listenerName.trim().length > 0 && listenerName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
             <article key={artist.id} className="overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
               {artist.bannerUrl && <img src={artist.bannerUrl} alt="" className="h-28 w-full object-cover sm:h-36" />}
@@ -2523,18 +2493,20 @@ function ArtistsTab({
                     )}
                   </p>
                   <p className="mt-1 whitespace-pre-wrap text-sm text-[#cfcfd4]">{artist.bio || "No bio yet — hit Edit profile and tell people who you are."}</p>
-                  <p className="mt-2 text-xs text-[var(--dim)]">
-                    {artist.trackCount} tracks · {artist.totalPlays.toLocaleString()} plays · {artist.followerCount} followers · {money(artist.tipsCents)} kept from tips
-                    {artist.tipsGrossCents > 0 && (
-                      <span> ({money(artist.tipsGrossCents)} tipped · platform 10% {money(artist.platformCutFromTipsCents)})</span>
-                    )}
-                    {artist.isHost && artist.boostCount > 0 && (
-                      <span> · {money(artist.boostEarningsCents)} kept from {artist.boostCount} boost{artist.boostCount === 1 ? "" : "s"} on their station ({money(artist.boostsGrossCents)} boosted · platform 10% {money(artist.platformCutFromBoostsCents)})</span>
-                    )}
-                    {artist.shopProductCount > 0 && (
-                      <span> · {artist.shopProductCount} shop item{artist.shopProductCount === 1 ? "" : "s"}{artist.shopSalesCount > 0 ? ` · ${money(artist.shopEarningsCents)} kept from shop sales (${money(artist.shopGrossCents)} sold · platform 10% ${money(artist.platformCutFromShopCents)})` : ""}</span>
-                    )}
-                  </p>
+                  {isOwnProfile && (
+                    <p className="mt-2 text-xs text-[var(--dim)]">
+                      {artist.trackCount} tracks · {artist.totalPlays.toLocaleString()} plays · {artist.followerCount} followers · {money(artist.tipsCents)} kept from tips
+                      {artist.tipsGrossCents > 0 && (
+                        <span> ({money(artist.tipsGrossCents)} tipped · platform 10% {money(artist.platformCutFromTipsCents)})</span>
+                      )}
+                      {artist.isHost && artist.boostCount > 0 && (
+                        <span> · {money(artist.boostEarningsCents)} kept from {artist.boostCount} boost{artist.boostCount === 1 ? "" : "s"} on their station ({money(artist.boostsGrossCents)} boosted · platform 10% {money(artist.platformCutFromBoostsCents)})</span>
+                      )}
+                      {artist.shopProductCount > 0 && (
+                        <span> · {artist.shopProductCount} shop item{artist.shopProductCount === 1 ? "" : "s"}{artist.shopSalesCount > 0 ? ` · ${money(artist.shopEarningsCents)} kept from shop sales (${money(artist.shopGrossCents)} sold · platform 10% ${money(artist.platformCutFromShopCents)})` : ""}</span>
+                      )}
+                    </p>
+                  )}
                   {artist.followers.length > 0 && <p className="mt-1 text-xs text-[var(--dim)]">Followed by {artist.followers.slice(0, 6).join(", ")}{artist.followers.length > 6 ? ` and ${artist.followers.length - 6} more` : ""}</p>}
                   {artist.badges.length > 0 && <div className="mt-2"><BadgeRow badges={artist.badges} limit={5} /></div>}
                 </div>
