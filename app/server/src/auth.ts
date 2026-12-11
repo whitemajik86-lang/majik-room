@@ -115,6 +115,21 @@ export async function signUpUser(
   if (displayName.length > 80) throw new Error("Artist name is too long.");
   const existing = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
   if (existing.length > 0) throw new Error("That email already has an account — log in instead.");
+  // Artist names are identities on the platform — two accounts must not
+  // share one, or the second could post as the first. An artist name is
+  // only free to take when its profile has no owner yet (the claim path
+  // for a profile that already exists, like the founder's).
+  const nameKey = displayName.toLowerCase();
+  const allUsers = await db.select().from(schema.users);
+  if (allUsers.some((u) => u.displayName.trim().toLowerCase() === nameKey)) {
+    throw new Error("That artist name is already taken — pick another one.");
+  }
+  const artistRows = await db.select().from(schema.artists);
+  const nameMatch = artistRows.find((a) => a.name.trim().toLowerCase() === nameKey);
+  if (nameMatch) {
+    const owners = await db.select().from(schema.users).where(eq(schema.users.artistId, nameMatch.id));
+    if (owners.length > 0) throw new Error("That artist name is already taken — pick another one.");
+  }
   const [row] = await db
     .insert(schema.users)
     .values({ email, passwordHash: await hashPassword(args.password), displayName })
@@ -127,8 +142,11 @@ export async function logInUser(db: Db, args: { email: string; password: string 
   const email = normalizeEmail(args.email);
   const rows = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
   const user = rows[0];
-  if (!user) throw new Error("No account for that email — sign up first.");
-  if (!(await verifyPassword(args.password, user.passwordHash))) throw new Error("Wrong password for that email.");
+  // One error either way — distinct "no account" / "wrong password"
+  // messages let anyone probe whether an email has an account.
+  if (!user || !(await verifyPassword(args.password, user.passwordHash))) {
+    throw new Error("That email and password don't match an account — check them and try again.");
+  }
   return toAuthUser(user);
 }
 

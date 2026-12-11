@@ -767,6 +767,36 @@ async function requireQueueItemOwner(ctx: Ctx, queueItemId: number, listenerName
   }
 }
 
+// Listener display names are typed by the caller — listeners have no
+// accounts. A name that belongs to someone on the platform (an artist
+// profile or an account) is reserved: only the account that owns that
+// identity may act under it. Everyone else keeps their own name, so
+// nobody can post a comment, tip, boost, song request or chat message
+// as another artist. Empty stays empty — some callers (deleteComment)
+// pass "" to mean "not claiming authorship".
+async function resolveListenerName(ctx: Ctx, supplied: string): Promise<string> {
+  const name = supplied.trim();
+  if (name === "") return name;
+  const lower = name.toLowerCase();
+  const db = ctx.db<typeof schema>();
+  if (ctx.user) {
+    if (ctx.user.displayName.trim().toLowerCase() === lower) return name;
+    if (ctx.user.artistId != null) {
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, ctx.user.artistId)).limit(1);
+      if (rows[0] && rows[0].name.trim().toLowerCase() === lower) return name;
+    }
+  }
+  const artistRows = await db.select().from(schema.artists);
+  if (artistRows.some((a) => a.name.trim().toLowerCase() === lower)) {
+    throw new Error("That name belongs to an artist on the platform — use your own name.");
+  }
+  const userRows = await db.select().from(schema.users);
+  if (userRows.some((u) => u.displayName.trim().toLowerCase() === lower)) {
+    throw new Error("That name belongs to an account on the platform — use your own name.");
+  }
+  return name;
+}
+
 type Db = ReturnType<Ctx["db"]>;
 type TrackRow = typeof schema.tracks.$inferSelect;
 type BattleRow = typeof schema.battles.$inferSelect;
@@ -1474,8 +1504,18 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
     });
   }
 
+  // Song requests belong to the show they're asked on: only requests for
+  // a session that's live right now ride in this payload — or, for a host
+  // live through an outside stream (no on-platform session), requests
+  // made while that host is on air. Requests from ended shows stay out:
+  // they were for that show, and the board starts fresh next time.
+  const liveSessionIds = new Set(liveSessionRows.map((s) => s.id));
+  const liveHostIds = new Set(artistRows.filter((a) => a.isLive === 1).map((a) => a.id));
   const songRequests: z.infer<typeof songRequestOut>[] = [];
   for (const r of songRequestRows) {
+    const sessionLive = r.sessionId != null && liveSessionIds.has(r.sessionId);
+    const externalLive = r.sessionId == null && liveHostIds.has(r.hostArtistId);
+    if (!sessionLive && !externalLive) continue;
     const track = r.trackId != null ? trackById.get(r.trackId) : undefined;
     const host = artistById.get(r.hostArtistId);
     songRequests.push({
@@ -1862,6 +1902,11 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
       a.shopSalesCount = 0;
     }
   }
+  // A song's battle opt-in is the owner's choice — other viewers get the
+  // public matchup from the battles list, not the per-track flag.
+  for (const t of tracks) {
+    if (t.artistId !== viewerArtistId && !viewerIsFounder) t.battleOptIn = false;
+  }
   // Charts stay public by White's call — rank order and counts were
   // computed above, before this strip — but the exact money behind the
   // ranks doesn't ride along: every chart entry's dollar fields are
@@ -2094,34 +2139,36 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
       trackCount: trackRows.length,
       totalPlays: trackRows.reduce((sum, t) => sum + t.plays, 0),
       totalLikes: trackRows.reduce((sum, t) => sum + t.likes, 0),
-      tipsCents: tipsGrossTotal,
-      tipsGrossCents: tipsGrossTotal,
-      platformCutCents: platformCutTotal,
-      artistTipsCents: artistTipsTotal,
+      // Platform-wide money totals are the founder's books, not public
+      // numbers — counts stay public, dollars ride only to the founder.
+      tipsCents: viewerIsFounder ? tipsGrossTotal : 0,
+      tipsGrossCents: viewerIsFounder ? tipsGrossTotal : 0,
+      platformCutCents: viewerIsFounder ? platformCutTotal : 0,
+      artistTipsCents: viewerIsFounder ? artistTipsTotal : 0,
       hostCount,
-      hostMrrCents,
+      hostMrrCents: viewerIsFounder ? hostMrrCents : 0,
       liveNowCount: artistRows.filter((a) => a.isLive === 1).length,
       listeningNowCount: liveSessionRows.reduce((sum, s) => sum + (listeningNowBySession.get(s.id) ?? 0), 0),
       autoDjCount: liveSessionRows.filter((s) => s.autoDj === 1).length,
-      pendingReports: reportRows.filter((r) => r.status === "pending").length,
+      pendingReports: viewerIsFounder ? reportRows.filter((r) => r.status === "pending").length : 0,
       boostCount: allBoosts.length,
-      boostsGrossCents: boostsGrossTotal,
-      boostPlatformCutCents: boostPlatformCutTotal,
-      hostBoostEarningsCents: hostBoostEarningsTotal,
+      boostsGrossCents: viewerIsFounder ? boostsGrossTotal : 0,
+      boostPlatformCutCents: viewerIsFounder ? boostPlatformCutTotal : 0,
+      hostBoostEarningsCents: viewerIsFounder ? hostBoostEarningsTotal : 0,
       boostedTrackCount,
       commentCount: allComments.length,
       reactionCount: reactionRows.length,
       followCount: allFollows.length,
       shopProductCount: shopProductRows.length,
       shopOrderCount: allShopOrders.length,
-      shopGrossCents: shopGrossTotal,
-      shopPlatformCutCents: shopPlatformCutTotal,
-      shopArtistEarningsCents: shopArtistEarningsTotal,
+      shopGrossCents: viewerIsFounder ? shopGrossTotal : 0,
+      shopPlatformCutCents: viewerIsFounder ? shopPlatformCutTotal : 0,
+      shopArtistEarningsCents: viewerIsFounder ? shopArtistEarningsTotal : 0,
       playlistCount: playlistRows.length,
       librarySaveCount: librarySaveRows.length,
       queueItemCount: queueRows.length,
-      songRequestCount: allSongRequests.length,
-      pendingSongRequestCount: allSongRequests.filter((r) => r.status === "pending").length,
+      songRequestCount: songRequests.length,
+      pendingSongRequestCount: songRequests.filter((r) => r.status === "pending").length,
       activeBattleCount: battleRows.filter((b) => b.status === "active").length,
       battleVoteCount: allBattleVotes.length,
       battlesDecidedCount: allBattleResults.filter((r) => r.outcome === "win").length,
@@ -2359,6 +2406,12 @@ export const Actions = {
       if (user.artistId != null) {
         throw new Error("Your account already has an artist profile — edit that one from the Artists tab.");
       }
+      // Artist names are unique on the platform — a second profile with an
+      // existing artist's name would let someone post as that artist.
+      const existingNames = await db.select().from(schema.artists);
+      if (existingNames.some((a) => a.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
+        throw new Error("An artist with that name already exists on the platform.");
+      }
       let avatarBlobKey: string | null = null;
       if (args.avatar) {
         avatarBlobKey = `avatars/${crypto.randomUUID()}`;
@@ -2425,6 +2478,11 @@ export const Actions = {
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
       requireOwnArtist(ctx, args.id);
+      // Renaming to another artist's name is the same as taking it.
+      const others = await db.select().from(schema.artists);
+      if (others.some((a) => a.id !== args.id && a.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
+        throw new Error("An artist with that name already exists on the platform.");
+      }
       const patch: Partial<typeof schema.artists.$inferInsert> = {
         name: args.name,
         bio: args.bio,
@@ -2809,13 +2867,14 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      const tipperName = await resolveListenerName(ctx, args.tipperName);
       const { platformFeeCents, artistShareCents } = splitTip(args.amountCents);
       const [row] = await db
         .insert(schema.tips)
         .values({
           artistId: args.artistId,
           trackId: args.trackId,
-          tipperName: args.tipperName,
+          tipperName,
           amountCents: args.amountCents,
           platformFeeCents,
           artistShareCents,
@@ -2885,12 +2944,13 @@ export const Actions = {
       }
 
       const { platformFeeCents, hostShareCents } = splitBoost(args.amountCents);
+      const boosterName = await resolveListenerName(ctx, args.boosterName);
       const [row] = await db
         .insert(schema.boosts)
         .values({
           trackId: args.trackId,
           hostArtistId: args.hostArtistId,
-          boosterName: args.boosterName,
+          boosterName,
           amountCents: args.amountCents,
           platformFeeCents,
           hostShareCents,
@@ -2984,11 +3044,12 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      const reporterName = await resolveListenerName(ctx, args.reporterName);
       const [row] = await db
         .insert(schema.reports)
         .values({
           trackId: args.trackId,
-          reporterName: args.reporterName,
+          reporterName,
           reason: args.reason,
           details: args.details,
         })
@@ -3053,9 +3114,10 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      const authorName = await resolveListenerName(ctx, args.authorName);
       const [row] = await db
         .insert(schema.comments)
-        .values({ trackId: args.trackId, authorName: args.authorName, body: args.body })
+        .values({ trackId: args.trackId, authorName, body: args.body })
         .returning();
       if (!row) throw new Error("addComment: insert returned no rows");
       ctx.invalidateQueries();
@@ -3078,8 +3140,11 @@ export const Actions = {
       const rows = await db.select().from(schema.comments).where(eq(schema.comments.id, args.id)).limit(1);
       const comment = rows[0];
       if (comment) {
+        // The supplied name is resolved first, so a reserved name (an
+        // artist's, or an account's) only deletes when the caller owns it.
+        const authorName = await resolveListenerName(ctx, args.authorName);
         let allowed =
-          args.authorName !== "" && comment.authorName.trim().toLowerCase() === args.authorName.trim().toLowerCase();
+          authorName !== "" && comment.authorName.trim().toLowerCase() === authorName.trim().toLowerCase();
         if (!allowed && ctx.user?.artistId != null) {
           const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, comment.trackId)).limit(1);
           const track = trackRows[0];
@@ -3111,10 +3176,11 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      const reactorName = await resolveListenerName(ctx, args.reactorName);
       await db.insert(schema.trackReactions).values({
         trackId: args.trackId,
         reactionType: args.reactionType,
-        reactorName: args.reactorName,
+        reactorName,
       });
       ctx.invalidateQueries();
       return { ok: true, reactionType: args.reactionType };
@@ -3132,12 +3198,13 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist doesn't exist anymore.");
+      const followerName = await resolveListenerName(ctx, args.followerName);
       const existing = await db.select().from(schema.follows).where(eq(schema.follows.artistId, args.artistId));
-      const dupe = existing.find((f) => f.followerName.trim().toLowerCase() === args.followerName.trim().toLowerCase());
+      const dupe = existing.find((f) => f.followerName.trim().toLowerCase() === followerName.trim().toLowerCase());
       if (dupe) return { id: dupe.id, alreadyFollowing: true };
       const [row] = await db
         .insert(schema.follows)
-        .values({ artistId: args.artistId, followerName: args.followerName })
+        .values({ artistId: args.artistId, followerName })
         .returning();
       if (!row) throw new Error("followArtist: insert returned no rows");
       ctx.invalidateQueries();
@@ -3251,11 +3318,12 @@ export const Actions = {
       if (product.kind === "track" && args.quantity !== 1) throw new Error("Track downloads are one per buy — you own the download after one.");
       const amountCents = product.priceCents * args.quantity;
       const { platformFeeCents, artistShareCents } = splitShop(amountCents);
+      const buyerName = await resolveListenerName(ctx, args.buyerName);
       const [row] = await db
         .insert(schema.shopOrders)
         .values({
           productId: args.productId,
-          buyerName: args.buyerName,
+          buyerName,
           quantity: args.quantity,
           amountCents,
           platformFeeCents,
@@ -3284,8 +3352,9 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      const followerName = await resolveListenerName(ctx, args.followerName);
       const rows = await db.select().from(schema.follows).where(eq(schema.follows.artistId, args.artistId));
-      const match = rows.find((f) => f.followerName.trim().toLowerCase() === args.followerName.trim().toLowerCase());
+      const match = rows.find((f) => f.followerName.trim().toLowerCase() === followerName.trim().toLowerCase());
       if (match) {
         await db.delete(schema.follows).where(eq(schema.follows.id, match.id));
       }
@@ -3605,13 +3674,14 @@ export const Actions = {
       if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("That artist isn't a host — only hosts take submissions.");
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
-      await checkSubmissionLimits(ctx, host, args.submitterName);
+      const submitterName = await resolveListenerName(ctx, args.submitterName);
+      await checkSubmissionLimits(ctx, host, submitterName);
       const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
       if (session) {
         const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
         const [row] = await db
           .insert(schema.liveQueueItems)
-          .values({ sessionId: session.id, trackId: args.trackId, sortOrder: existing.length, played: 0, submittedBy: args.submitterName, isSubmission: 1 })
+          .values({ sessionId: session.id, trackId: args.trackId, sortOrder: existing.length, played: 0, submittedBy: submitterName, isSubmission: 1 })
           .returning();
         if (!row) throw new Error("submitTrackToLive: insert returned no rows");
         ctx.invalidateQueries();
@@ -3623,7 +3693,7 @@ export const Actions = {
       }
       const [row] = await db
         .insert(schema.offlineSubmissions)
-        .values({ hostArtistId: args.hostArtistId, trackId: args.trackId, submittedBy: args.submitterName, status: "pending" })
+        .values({ hostArtistId: args.hostArtistId, trackId: args.trackId, submittedBy: submitterName, status: "pending" })
         .returning();
       if (!row) throw new Error("submitTrackToLive: insert returned no rows");
       ctx.invalidateQueries();
@@ -3663,6 +3733,7 @@ export const Actions = {
       }
       if (!title) throw new Error("Name the song you want to hear — pick a track on the platform or type the song title.");
       const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      const requesterName = await resolveListenerName(ctx, args.requesterName);
       const [row] = await db
         .insert(schema.songRequests)
         .values({
@@ -3671,7 +3742,7 @@ export const Actions = {
           trackId,
           requestedTitle: title,
           requestedArtist: artistName,
-          requesterName: args.requesterName,
+          requesterName,
           message: args.message,
           status: "pending",
         })
@@ -3747,9 +3818,10 @@ export const Actions = {
       const rows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, args.sessionId)).limit(1);
       const session = rows[0];
       if (!session || session.status !== "live") throw new Error("That live session is over — the chat's closed.");
+      const authorName = await resolveListenerName(ctx, args.authorName);
       const [row] = await db
         .insert(schema.liveChatMessages)
-        .values({ sessionId: args.sessionId, authorName: args.authorName, body: args.body })
+        .values({ sessionId: args.sessionId, authorName, body: args.body })
         .returning();
       if (!row) throw new Error("postLiveChatMessage: insert returned no rows");
       ctx.invalidateQueries();
@@ -3833,9 +3905,10 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const ownerName = await resolveListenerName(ctx, args.ownerName);
       const [row] = await db
         .insert(schema.playlists)
-        .values({ ownerName: args.ownerName, title: args.title, description: args.description })
+        .values({ ownerName, title: args.title, description: args.description })
         .returning();
       if (!row) throw new Error("createPlaylist: insert returned no rows");
       ctx.invalidateQueries();
@@ -3854,7 +3927,8 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      await requirePlaylistOwner(ctx, args.id, args.ownerName);
+      const ownerName = await resolveListenerName(ctx, args.ownerName);
+      await requirePlaylistOwner(ctx, args.id, ownerName);
       await db.update(schema.playlists).set({ title: args.title, description: args.description }).where(eq(schema.playlists.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -3867,7 +3941,8 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      await requirePlaylistOwner(ctx, args.id, args.ownerName);
+      const ownerName = await resolveListenerName(ctx, args.ownerName);
+      await requirePlaylistOwner(ctx, args.id, ownerName);
       await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.playlistId, args.id));
       await db.delete(schema.playlists).where(eq(schema.playlists.id, args.id));
       ctx.invalidateQueries();
@@ -3885,7 +3960,8 @@ export const Actions = {
     response: z.object({ id: z.number(), alreadyIn: z.boolean() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      await requirePlaylistOwner(ctx, args.playlistId, args.ownerName);
+      const ownerName = await resolveListenerName(ctx, args.ownerName);
+      await requirePlaylistOwner(ctx, args.playlistId, ownerName);
       const plRows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, args.playlistId)).limit(1);
       if (plRows.length === 0) throw new Error("That playlist doesn't exist anymore.");
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
@@ -3911,7 +3987,10 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.playlistTracks).where(eq(schema.playlistTracks.id, args.id)).limit(1);
       const item = rows[0];
-      if (item) await requirePlaylistOwner(ctx, item.playlistId, args.ownerName);
+      if (item) {
+        const ownerName = await resolveListenerName(ctx, args.ownerName);
+        await requirePlaylistOwner(ctx, item.playlistId, ownerName);
+      }
       await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -3929,12 +4008,13 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
       const existing = await db.select().from(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.trackId));
-      const dupe = existing.find((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      const dupe = existing.find((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
       if (dupe) return { id: dupe.id, alreadySaved: true };
       const [row] = await db
         .insert(schema.librarySaves)
-        .values({ listenerName: args.listenerName, trackId: args.trackId })
+        .values({ listenerName, trackId: args.trackId })
         .returning();
       if (!row) throw new Error("saveToLibrary: insert returned no rows");
       ctx.invalidateQueries();
@@ -3951,8 +4031,9 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
       const rows = await db.select().from(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.trackId));
-      const match = rows.find((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      const match = rows.find((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
       if (match) await db.delete(schema.librarySaves).where(eq(schema.librarySaves.id, match.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -3970,12 +4051,13 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
-      const existing = await db.select().from(schema.listenerQueue).where(eq(schema.listenerQueue.listenerName, args.listenerName));
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
+      const existing = await db.select().from(schema.listenerQueue).where(eq(schema.listenerQueue.listenerName, listenerName));
       // Use max sortOrder + 1 so order stays stable even after removals
       const maxOrder = existing.reduce((m, r) => Math.max(m, r.sortOrder), -1);
       const [row] = await db
         .insert(schema.listenerQueue)
-        .values({ listenerName: args.listenerName, trackId: args.trackId, sortOrder: maxOrder + 1 })
+        .values({ listenerName, trackId: args.trackId, sortOrder: maxOrder + 1 })
         .returning();
       if (!row) throw new Error("addToQueue: insert returned no rows");
       ctx.invalidateQueries();
@@ -3989,7 +4071,8 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      await requireQueueItemOwner(ctx, args.id, args.listenerName);
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
+      await requireQueueItemOwner(ctx, args.id, listenerName);
       await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -4002,8 +4085,9 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
       const rows = await db.select().from(schema.listenerQueue);
-      const mine = rows.filter((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      const mine = rows.filter((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
       for (const r of mine) {
         await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, r.id));
       }
@@ -4022,8 +4106,9 @@ export const Actions = {
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
       const all = await db.select().from(schema.listenerQueue).orderBy(asc(schema.listenerQueue.sortOrder), asc(schema.listenerQueue.id));
-      const mine = all.filter((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      const mine = all.filter((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
       const idx = mine.findIndex((r) => r.id === args.id);
       if (idx < 0) return { ok: true };
       const swapIdx = args.direction === "up" ? idx - 1 : idx + 1;
@@ -4046,6 +4131,7 @@ export const Actions = {
     response: z.object({ ok: z.boolean(), count: z.number() }),
     async handler(ctx, args): Promise<{ ok: boolean; count: number }> {
       const db = ctx.db<typeof schema>();
+      const listenerName = await resolveListenerName(ctx, args.listenerName);
       const plRows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, args.playlistId)).limit(1);
       if (plRows.length === 0) throw new Error("That playlist doesn't exist anymore.");
       const items = await db
@@ -4056,13 +4142,13 @@ export const Actions = {
       if (items.length === 0) throw new Error("That playlist is empty — add some tracks first.");
       // Clear existing queue for this listener
       const existingQueue = await db.select().from(schema.listenerQueue);
-      const mine = existingQueue.filter((r) => r.listenerName.trim().toLowerCase() === args.listenerName.trim().toLowerCase());
+      const mine = existingQueue.filter((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
       for (const r of mine) {
         await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, r.id));
       }
       for (let i = 0; i < items.length; i++) {
         const item = items[i]!;
-        await db.insert(schema.listenerQueue).values({ listenerName: args.listenerName, trackId: item.trackId, sortOrder: i });
+        await db.insert(schema.listenerQueue).values({ listenerName, trackId: item.trackId, sortOrder: i });
       }
       ctx.invalidateQueries();
       return { ok: true, count: items.length };
