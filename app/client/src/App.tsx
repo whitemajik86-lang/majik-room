@@ -17,6 +17,8 @@ Check,
 Crown,
 Disc3,
 ExternalLink,
+Eye,
+EyeOff,
 Flag,
 Flame,
 Globe,
@@ -47,7 +49,7 @@ SkipForward,
 Sparkles,
 Square,
 Star,
-Store,
+
 Swords,
 Download,
 Package,
@@ -56,6 +58,7 @@ Trash2,
 TrendingUp,
 Trophy,
 Upload,
+User,
 UserCheck,
 UserPlus,
 Users,
@@ -73,7 +76,6 @@ type Viewer = NonNullable<Platform["viewer"]>;
 type Artist = Platform["artists"][number];
 type Track = Platform["tracks"][number];
 type Tip = Platform["tips"][number];
-type Boost = Platform["boosts"][number];
 type Report = Platform["reports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
 type TrackComment = Platform["comments"][number];
@@ -168,6 +170,7 @@ function AuthModal({ mode, onClose, onModeChange }: {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -230,7 +233,12 @@ function AuthModal({ mode, onClose, onModeChange }: {
           )}
           <div>
             <label htmlFor="auth-password" className="text-sm font-medium">Password</label>
-            <input id="auth-password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            <div className="relative mt-1">
+              <input id="auth-password" type={showPassword ? "text" : "password"} autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-[var(--dim)] hover:text-[var(--text)]">
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
           {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
@@ -254,7 +262,9 @@ export function App() {
   const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({}) });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
 
-  const [tab, setTab] = useState<"listen" | "artists" | "charts" | "battles" | "community" | "shop" | "upload" | "host" | "live" | "tips" | "review" | "library">("listen");
+  const [tab, setTab] = useState<"listen" | "library" | "profile" | "charts" | "battles" | "community" | "live">("listen");
+  const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
+  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "charts" | "battles" | "community" | "live">("listen");
   const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [genre, setGenre] = useState<string>("All");
@@ -295,6 +305,24 @@ export function App() {
   // The logged-in artist/host account, or null when browsing logged out.
   // Listening stays free — this only gates artist/host actions.
   const viewer = data?.viewer ?? null;
+
+  // Profiles are the home for artist/host tools: opening a profile shows
+  // that artist's page, and the artist's own uploads, shop, host controls
+  // and stats all live there.
+  const openProfile = (artistId: number) => {
+    setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
+    setProfileArtistId(artistId);
+    setTab("profile");
+  };
+  const openMyProfile = () => {
+    if (viewer?.artistId != null) openProfile(viewer.artistId);
+    else {
+      setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
+      setProfileArtistId(null);
+      setTab("profile");
+    }
+  };
+  const closeProfile = () => setTab(profileReturnTab);
   const [authOpen, setAuthOpen] = useState<null | "login" | "signup">(null);
   const logOut = async () => {
     try { await fetch("./auth/logout", { method: "POST" }); } catch { /* already out */ }
@@ -451,12 +479,15 @@ export function App() {
             <span className="funhouse-gradient-text">YOUR PLATFORM.</span>
           </h1>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setTab("host")} className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
               <Radio size={16} /> Become a Host — $2.99/mo
             </button>
             {viewer ? (
               <span className="inline-flex items-center gap-2 rounded-full border border-[var(--gold)] bg-black/60 px-4 py-2 text-sm font-bold text-[var(--gold)]">
-                <UserCheck size={16} /> {viewer.displayName}
+                <UserCheck size={16} />
+                <button type="button" onClick={openMyProfile} title="Open my profile" className="underline underline-offset-2">
+                  {viewer.displayName}
+                </button>
                 <button type="button" onClick={() => void logOut()} className="inline-flex items-center gap-1 text-xs font-bold text-white underline underline-offset-2">
                   <LogOut size={13} /> Log out
                 </button>
@@ -500,16 +531,12 @@ export function App() {
         <div className="mx-auto flex max-w-5xl gap-0.5 overflow-x-auto sm:gap-1">
           <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={16} />} label="Listen" />
           <TabButton active={tab === "library"} onClick={() => setTab("library")} icon={<Library size={16} />} label="Library" badge={myQueue.length} badgeLabel={`${myQueue.length} tracks in your queue`} />
-          <TabButton active={tab === "artists"} onClick={() => setTab("artists")} icon={<Users size={16} />} label="Artists" />
+          <TabButton active={tab === "profile"} onClick={openMyProfile} icon={<User size={16} />} label="Profile" />
           <TabButton active={tab === "charts"} onClick={() => setTab("charts")} icon={<BarChart3 size={16} />} label="Charts" />
           <TabButton active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={16} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
           <TabButton active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={16} />} label="Community" />
-          <TabButton active={tab === "shop"} onClick={() => setTab("shop")} icon={<Store size={16} />} label="Shop" />
-          <TabButton active={tab === "upload"} onClick={() => setTab("upload")} icon={<Upload size={16} />} label="Upload" />
-          <TabButton active={tab === "host"} onClick={() => setTab("host")} icon={<Radio size={16} />} label="Host" />
+
           <TabButton active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={16} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
-          <TabButton active={tab === "tips"} onClick={() => setTab("tips")} icon={<BadgeDollarSign size={16} />} label="Tips" />
-          <TabButton active={tab === "review"} onClick={() => setTab("review")} icon={<Flag size={16} />} label="Review" badge={data?.stats.pendingReports ?? 0} badgeLabel={`${data?.stats.pendingReports ?? 0} reports waiting`} />
         </div>
         </nav>
       </div>
@@ -570,7 +597,7 @@ export function App() {
                   {tracks.length === 0 ? "Be the first — upload a track and it lands right here, ready to play." : "Try a different search or genre."}
                 </p>
                 {tracks.length === 0 && (
-                  <button type="button" onClick={() => setTab("upload")} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
+                  <button type="button" onClick={() => { if (viewer) openMyProfile(); else setAuthOpen("signup"); }} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">
                     Upload a track
                   </button>
                 )}
@@ -740,10 +767,7 @@ export function App() {
                   onBoost={() => setBoostTarget(track)}
                   onReport={() => setReportTarget(track)}
                   onOpenPlaylists={() => setPlaylistTarget(track)}
-                  onArtist={() => {
-                    setArtistFilter(track.artistId);
-                    setTab("artists");
-                  }}
+                  onArtist={() => openProfile(track.artistId)}
                   championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
                 />
               ))}
@@ -751,11 +775,10 @@ export function App() {
           </section>
         )}
 
-        {data && tab === "artists" && (
-          <ArtistsTab
-            artists={data.artists}
-            tracks={tracks}
-            liveSessions={data.liveSessions}
+        {data && tab === "profile" && (
+          <ProfileView
+            data={data}
+            focusArtistId={profileArtistId}
             viewer={viewer}
             onNeedLogin={() => setAuthOpen("signup")}
             listenerName={listenerName}
@@ -766,10 +789,17 @@ export function App() {
             onTip={(artist, track) => setTipTarget({ artist, track })}
             onBoost={(track) => setBoostTarget(track)}
             onReport={(track) => setReportTarget(track)}
+            onBuy={(p) => setBuyTarget(p)}
+            onPlayTrack={(trackId) => {
+              const t = tracks.find((x) => x.id === trackId);
+              if (t) playTrack(t);
+            }}
             onSeeTracks={(artistId) => {
               setArtistFilter(artistId);
               setTab("listen");
             }}
+            onGoLive={() => setTab("live")}
+            onBack={closeProfile}
           />
         )}
 
@@ -781,8 +811,7 @@ export function App() {
             artists={data.artists}
             onPlay={playTrack}
             onSeeArtist={(artistId) => {
-              setArtistFilter(artistId);
-              setTab("artists");
+              openProfile(artistId);
             }}
             onGoListen={() => setTab("listen")}
           />
@@ -820,49 +849,14 @@ export function App() {
               setTab("listen");
             }}
             onSeeArtist={(artistId) => {
-              setArtistFilter(artistId);
-              setTab("artists");
+              openProfile(artistId);
             }}
           />
         )}
 
-        {data && tab === "shop" && (
-          <ShopTab
-            products={data.shopProducts}
-            orders={data.shopOrders}
-            artists={data.artists}
-            tracks={tracks}
-            stats={data.stats}
-            shopSplit={data.shopSplit}
-            listenerName={listenerName}
-            onBuy={(p) => setBuyTarget(p)}
-            onPlayTrack={(trackId) => {
-              const t = tracks.find((x) => x.id === trackId);
-              if (t) playTrack(t);
-            }}
-          />
-        )}
 
-        {data && tab === "upload" && <UploadTab artists={data.artists} viewer={viewer} onDone={() => setTab("listen")} onNeedLogin={() => setAuthOpen("login")} onGoArtists={() => setTab("artists")} />}
 
-        {data && tab === "host" && (
-          <HostTab
-            artists={data.artists}
-            viewer={viewer}
-            onNeedLogin={() => setAuthOpen("login")}
-            subscriptions={data.hostSubscriptions}
-            hostPlan={data.hostPlan}
-            hostCount={data.stats.hostCount}
-            hostMrrCents={data.stats.hostMrrCents}
-            boosts={data.boosts}
-            boostTiers={data.boostTiers}
-            boostSplit={data.boostSplit}
-            boostsGrossCents={data.stats.boostsGrossCents}
-            boostPlatformCutCents={data.stats.boostPlatformCutCents}
-            hostBoostEarningsCents={data.stats.hostBoostEarningsCents}
-            onSeeArtists={() => setTab("artists")}
-          />
-        )}
+
 
         {data && tab === "live" && (
           <LiveTab
@@ -875,20 +869,10 @@ export function App() {
             tunedSessionId={tunedSessionId}
             onTuneIn={setTunedSessionId}
             onLeave={() => setTunedSessionId(null)}
-            onBecomeHost={() => setTab("host")}
+            onBecomeHost={openMyProfile}
           />
         )}
 
-        {data && tab === "tips" && (
-          <TipsTab
-            tips={data.tips}
-            totalCents={data.stats.tipsGrossCents}
-            platformCutCents={data.stats.platformCutCents}
-            artistTipsCents={data.stats.artistTipsCents}
-            platformPercent={data.tipSplit.platformPercent}
-            artistPercent={data.tipSplit.artistPercent}
-          />
-        )}
 
         {data && tab === "library" && (
           <LibraryTab
@@ -907,29 +891,19 @@ export function App() {
           />
         )}
 
-        {data && tab === "review" && (
-          <ReviewTab
-            reports={data.reports}
-            onPlayTrack={(trackId) => {
-              const track = tracks.find((t) => t.id === trackId);
-              if (track) {
-                setTab("listen");
-                playTrack(track);
-              }
-            }}
-          />
-        )}
 
         <div aria-hidden="true" className="marquee-row reverse mt-10 opacity-70" />
+        {tab === "listen" && (
         <footer className="border-t border-[var(--border)] pt-4 pb-2">
           <p className="flex items-start gap-2 text-xs text-[var(--dim)]">
             <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
             <span><span className="font-bold text-[var(--text)]">No copyrighted music allowed.</span> Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.</span>
           </p>
           <p className="mt-4 text-sm leading-relaxed text-[#efe8fb]">
-            On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch in the Shop — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the Charts — Top Plays, top artists and top hosts in every category, top listeners, and all the platform stats in one place. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 1,000 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.
+            On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the Charts — Top Plays, top artists and top hosts in every category, top listeners, and all the platform stats in one place. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 1,000 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.
           </p>
         </footer>
+        )}
       </main>
 
       {authOpen && (
@@ -2527,10 +2501,9 @@ function ImagePicker({
   );
 }
 
-function ArtistsTab({
-  artists,
-  tracks,
-  liveSessions,
+function ProfileView({
+  data,
+  focusArtistId,
   viewer,
   onNeedLogin,
   listenerName,
@@ -2541,11 +2514,14 @@ function ArtistsTab({
   onTip,
   onBoost,
   onReport,
+  onBuy,
+  onPlayTrack,
   onSeeTracks,
+  onGoLive,
+  onBack,
 }: {
-  artists: Artist[];
-  tracks: Track[];
-  liveSessions: LiveSession[];
+  data: Platform;
+  focusArtistId: number | null;
   viewer: Viewer | null;
   onNeedLogin: () => void;
   listenerName: string;
@@ -2556,12 +2532,18 @@ function ArtistsTab({
   onTip: (artist: Artist, track: Track | null) => void;
   onBoost: (track: Track) => void;
   onReport: (track: Track) => void;
+  onBuy: (p: ShopProduct) => void;
+  onPlayTrack: (trackId: number) => void;
   onSeeTracks: (artistId: number) => void;
+  onGoLive: () => void;
+  onBack: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [showCreate, setShowCreate] = useState(false);
+  const artists = data.artists;
+  const tracks = data.tracks;
+  const liveSessions = data.liveSessions;
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [createHint, setCreateHint] = useState("");
+  const [showReview, setShowReview] = useState(false);
   const [claimError, setClaimError] = useState("");
   const claim = useMutation({
     mutationFn: (artistId: number) => api.claimArtistProfile({ artistId }),
@@ -2572,29 +2554,49 @@ function ArtistsTab({
     onError: (e) => setClaimError(e instanceof Error ? e.message : "Couldn't claim that profile."),
   });
 
-  return (
-    <section aria-label="Artists" className="pt-4">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-xl">ARTISTS</h2>
-        <button
-          type="button"
-          onClick={() => {
-            if (!viewer) { onNeedLogin(); return; }
-            if (viewer.artistId != null) { setCreateHint("Your account already has an artist profile — edit it below."); return; }
-            setCreateHint("");
-            setShowCreate((v) => !v);
-          }}
-          className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--surface)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
-        >
-          <Plus size={16} /> Add artist
+  // Which profile this page shows: the one asked for, or the logged-in
+  // artist's own when they open "My profile" without one yet. A stale id
+  // (profile removed meanwhile) falls back to the viewer's own profile.
+  const effectiveId = focusArtistId ?? viewer?.artistId ?? null;
+  let artist = effectiveId != null ? artists.find((a) => a.id === effectiveId) ?? null : null;
+  if (!artist && viewer?.artistId != null) artist = artists.find((a) => a.id === viewer.artistId) ?? null;
+
+  if (!artist) {
+    if (!viewer) {
+      return (
+        <section aria-label="Profile" className="pt-4">
+          <h2 className="font-display text-xl">PROFILE</h2>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Profiles belong to artist accounts — log in or sign up first. Listening stays free for everybody.</p>
+          <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+            <LogIn size={17} /> Log in / Sign up
+          </button>
+        </section>
+      );
+    }
+    return (
+      <section aria-label="Create your profile" className="pt-4">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+          ← Back
         </button>
-      </div>
-      {createHint && <p className="mt-2 text-sm text-[var(--dim)]">{createHint}</p>}
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Every profile carries its <span className="font-bold text-white">trophy case</span> — earned, never given. Win a Battle of the Songs and the <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">crown sits on your profile</span> while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.</p>
-      {showCreate && <ArtistCreateForm onDone={() => setShowCreate(false)} />}
+        <h2 className="font-display mt-3 text-xl">CREATE YOUR PROFILE</h2>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You need an artist profile before you can upload, sell, or host — create yours here and everything lives on it.</p>
+        <ArtistCreateForm onDone={() => {}} />
+      </section>
+    );
+  }
+
+  const isOwnProfile = viewer?.artistId === artist.id;
+  const pendingReports = data.reports.filter((r) => r.status === "pending").length;
+
+  return (
+    <section aria-label={`${artist.name} — profile`} className="pt-4">
+      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+        ← Back
+      </button>
+      <p className="mt-3 max-w-2xl text-sm text-[#cfcfd4]">Every profile carries its <span className="font-bold text-white">trophy case</span> — earned, never given. Win a Battle of the Songs and the <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">crown sits on your profile</span> while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.</p>
 
       <div className="mt-4 space-y-4">
-        {artists.map((artist) => {
+        {[artist].map((artist) => {
           const own = tracks.filter((t) => t.artistId === artist.id);
           // Stats are private: only the logged-in account that owns this
           // profile sees them. Everyone else sees the profile without the
@@ -2735,9 +2737,580 @@ function ArtistsTab({
             </article>
           );
         })}
-        {artists.length === 0 && <p className="py-8 text-center text-sm text-[var(--dim)]">No artist profiles yet — add the first one.</p>}
       </div>
+
+      {isOwnProfile && (
+        <OwnProfileTools
+          data={data}
+          artist={artist}
+          viewer={viewer}
+          onBuy={onBuy}
+          onPlayTrack={onPlayTrack}
+          onGoLive={onGoLive}
+        />
+      )}
+
+      {!isOwnProfile && artist.isHost && (
+        <SubmitToHostPanel
+          hosts={[artist]}
+          ownTracks={tracks.filter((t) => t.artistId === viewer?.artistId)}
+          submitterName={viewer?.displayName ?? ""}
+          sessions={liveSessions}
+          viewer={viewer}
+          onNeedLogin={onNeedLogin}
+        />
+      )}
+
+      {isOwnProfile && artist.isFounder && (
+        <div className="mt-8">
+          <button
+            type="button"
+            onClick={() => setShowReview((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-bold"
+          >
+            <Flag size={16} className="text-[var(--accent)]" /> Review queue {pendingReports > 0 ? `(${pendingReports} waiting)` : "— clear"}
+          </button>
+          {showReview && <ReviewTab reports={data.reports} onPlayTrack={onPlayTrack} />}
+        </div>
+      )}
     </section>
+  );
+}
+
+// Profile tool sections — inserted by stage2a.py into App.tsx.
+// These live on an artist's own profile (login + ownership gated):
+// uploads + track management, submit to host, shop, tips, host controls.
+
+function UploadTrackForm({ artist, tracks }: { artist: Artist; tracks: Track[] }) {
+  const queryClient = useQueryClient();
+  const [formKey, setFormKey] = useState(0);
+  const [title, setTitle] = useState("");
+  const [genre, setGenre] = useState(GENRES[0] ?? "Hip-Hop / Rap");
+  const [description, setDescription] = useState("");
+  const [explicit, setExplicit] = useState(false);
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [editingTrack, setEditingTrack] = useState<Track | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  const upload = useMutation({
+    mutationFn: async () => {
+      if (!audioFile) throw new Error("Pick the audio file first.");
+      const audio = await fileToBase64(audioFile);
+      const cover = coverFile ? await fileToBase64(coverFile) : undefined;
+      return api.uploadTrack({ artistId: artist.id, title: title.trim(), genre, description: description.trim(), explicit, audio, cover });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+      setTitle("");
+      setDescription("");
+      setExplicit(false);
+      setRightsConfirmed(false);
+      setAudioFile(null);
+      setCoverFile(null);
+      setFormKey((k) => k + 1);
+      setNotice("Track published — it's live in the Listen feed now.");
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That upload didn't go through."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteTrack({ id }),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't delete that track."),
+    onSettled: () => {
+      setConfirmDeleteId(null);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!title.trim()) {
+      setError("Give the track a title first.");
+      return;
+    }
+    if (!audioFile) {
+      setError("Pick the audio file first.");
+      return;
+    }
+    if (!rightsConfirmed) {
+      setError("Confirm you own this music or have the rights to upload it — no copyrighted music allowed.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    upload.mutate();
+  };
+
+  return (
+    <div className="mt-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <Upload size={18} className="text-[var(--accent)]" />
+        <h3 className="font-display text-lg">UPLOAD A TRACK</h3>
+        <span className="rounded-full bg-[var(--surface)] border border-[var(--border)] px-3 py-1 text-xs font-bold text-[var(--accent)]">ALWAYS FREE — no host plan needed to upload</span>
+      </div>
+      <p className="mt-2 text-sm text-[var(--dim)]">Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.</p>
+
+      <div role="note" aria-label="No copyrighted music allowed" className="mt-4 flex items-start gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] p-4">
+        <ShieldAlert size={22} className="mt-0.5 shrink-0 text-[var(--accent)]" />
+        <div>
+          <p className="font-display text-base text-white">NO COPYRIGHTED MUSIC ALLOWED</p>
+          <p className="mt-1 text-sm text-[#e8d9cf]">Only upload music you own or have the rights to upload. That means your own originals, music you made, or music you have written permission or a license for. No one else's songs, beats, or recordings — copyrighted uploads will be removed.</p>
+        </div>
+      </div>
+
+      <form key={formKey} onSubmit={submit} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="space-y-3">
+          <div>
+            <span className="text-sm font-medium">Artist</span>
+            <p className="mt-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-semibold">{artist.name}</p>
+          </div>
+          <div>
+            <label htmlFor="upload-title" className="text-sm font-medium">Track title</label>
+            <input id="upload-title" {...FIELDS.uploadTrack.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Im The Man" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          <div>
+            <label htmlFor="upload-genre" className="text-sm font-medium">Genre</label>
+            <select id="upload-genre" value={genre} onChange={(e) => setGenre(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+              {GENRES.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="upload-description" className="text-sm font-medium">Description (optional)</label>
+            <textarea id="upload-description" {...FIELDS.uploadTrack.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
+          </div>
+          <div>
+            <label htmlFor="upload-audio" className="text-sm font-medium">Audio file</label>
+            <input id="upload-audio" type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)} MB</p>}
+          </div>
+          <div>
+            <label htmlFor="upload-cover" className="text-sm font-medium">Cover art (optional)</label>
+            <input id="upload-cover" type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
+            Explicit lyrics
+          </label>
+          <label className="flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
+            <input type="checkbox" aria-label="I confirm I own this music or have the rights to upload it" checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+            <span><span className="font-bold">I own this music or have the rights to upload it.</span> <span className="text-[var(--dim)]">No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.</span></span>
+          </label>
+        </div>
+        {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
+        <button type="submit" disabled={upload.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <Mic2 size={17} /> {upload.isPending ? "Uploading…" : "Publish track"}
+        </button>
+        <p className="mt-2 text-xs text-[var(--dim)]">Only upload music you own or have the rights to put up — no copyrighted music allowed. That's the rule that keeps this platform clean.</p>
+      </form>
+      {notice && <p className="mt-2 text-sm font-semibold text-[var(--accent)]">{notice}</p>}
+
+      <h3 className="font-display mt-8 text-lg">MANAGE TRACKS</h3>
+      {tracks.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">Nothing uploaded yet.</p>}
+      <ul className="mt-3 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4">
+        {tracks.map((track) => (
+          <li key={track.id} className="py-3">
+            <div className="flex items-center gap-3">
+              <img src={track.coverUrl ?? defaultCover} alt="" className="h-11 w-11 rounded object-cover" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{track.title}</p>
+                <p className="text-xs text-[var(--dim)]">{track.artistName} · {track.plays.toLocaleString()} plays</p>
+              </div>
+              <button type="button" aria-label={`Edit ${track.title}`} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="p-2 text-[var(--dim)]">
+                <Pencil size={17} />
+              </button>
+              {confirmDeleteId === track.id ? (
+                <button type="button" onClick={() => remove.mutate(track.id)} className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">
+                  Tap again to delete
+                </button>
+              ) : (
+                <button type="button" aria-label={`Delete ${track.title}`} onClick={() => setConfirmDeleteId(track.id)} className="p-2 text-[var(--dim)]">
+                  <Trash2 size={17} />
+                </button>
+              )}
+            </div>
+            {editingTrack?.id === track.id && <TrackEditForm track={track} onDone={() => setEditingTrack(null)} />}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function BecomeHostForm({ artist, hostPlan, subscriptions }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[] }) {
+  const queryClient = useQueryClient();
+  const [subscriberName, setSubscriberName] = useState("");
+  const [email, setEmail] = useState("");
+  const [stationName, setStationName] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+
+  const price = money(hostPlan.priceCents); // $2.99
+  const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
+
+  const become = useMutation({
+    mutationFn: async () =>
+      api.becomeHost({
+        artistId: artist.id,
+        subscriberName: subscriberName.trim(),
+        email: email.trim(),
+        stationName: stationName.trim(),
+      }),
+    onSuccess: () => {
+      setDone(true);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That signup didn't go through."),
+  });
+
+  const cancel = useMutation({
+    mutationFn: (id: number) => api.cancelHost({ subscriptionId: id }),
+    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't cancel that host plan."),
+    onSettled: () => {
+      setConfirmCancelId(null);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!subscriberName.trim()) { setError("Put the name that goes on the host account."); return; }
+    if (!email.trim() || !email.includes("@")) { setError("Enter a valid email — that's where billing goes once Stripe is live."); return; }
+    if (!stationName.trim()) { setError("Name your station — that's what listeners will see."); return; }
+    setError("");
+    setDone(false);
+    become.mutate();
+  };
+
+  if (liveSub) {
+    return (
+      <div className="mt-8 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+        <h3 className="font-display text-base">YOUR HOST PLAN — {price}/MO</h3>
+        <p className="mt-2 text-sm text-[#cfcfd4]">Your station “{liveSub.stationName}” is on the {price}/month plan — {liveSub.status === "pending_stripe" ? "pending, starts charging when Stripe connects" : liveSub.status}. Cancel anytime — you keep your free artist account, your profile, and all your tracks.</p>
+        {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+        {confirmCancelId === liveSub.id ? (
+          <button type="button" onClick={() => cancel.mutate(liveSub.id)} className="mt-3 rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)]">Tap again to cancel this host plan</button>
+        ) : (
+          <button type="button" onClick={() => setConfirmCancelId(liveSub.id)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold">Cancel host plan</button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="font-display text-base">BECOME A HOST — {price}/MO</h3>
+      <p className="mt-2 text-sm text-[#cfcfd4]">Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here: <span className="font-bold text-white">you must respect others</span>. If a song is submitted to a host, <span className="font-bold text-white">the host must play it</span> — refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.</p>
+      {done ? (
+        <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
+          <Radio size={32} className="mx-auto text-[var(--accent)]" />
+          <p className="mt-2 font-semibold">You're in — host badge is on.</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">Your station “{stationName}” is recorded at {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="host-station" className="text-sm font-medium">Station name</label>
+            <input id="host-station" {...FIELDS.becomeHost.stationName} value={stationName} onChange={(e) => setStationName(e.target.value)} placeholder="e.g. Majik Made Live" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          <div>
+            <label htmlFor="host-name" className="text-sm font-medium">Your name</label>
+            <input id="host-name" {...FIELDS.becomeHost.subscriberName} value={subscriberName} onChange={(e) => setSubscriberName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          <div>
+            <label htmlFor="host-email" className="text-sm font-medium">Billing email</label>
+            <input id="host-email" {...FIELDS.becomeHost.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+          <button type="submit" disabled={become.isPending} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <Radio size={17} /> {become.isPending ? "Signing up…" : `Become a Host — ${price}/month`}
+          </button>
+          <p className="text-xs text-[var(--dim)]">No charge today. This records your {price}/month plan; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function SubmitToHostPanel({
+  hosts,
+  ownTracks,
+  submitterName,
+  sessions,
+  viewer,
+  onNeedLogin,
+}: {
+  hosts: Artist[];
+  ownTracks: Track[];
+  submitterName: string;
+  sessions: LiveSession[];
+  viewer: Viewer | null;
+  onNeedLogin?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const liveHosts = hosts.filter((h) => sessions.some((s) => s.hostArtistId === h.id));
+  const [hostId, setHostId] = useState<number>(liveHosts[0]?.id ?? 0);
+  const [trackId, setTrackId] = useState<number>(ownTracks[0]?.id ?? 0);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const host = liveHosts.find((h) => h.id === hostId) ?? liveHosts[0] ?? null;
+  const stationLabel = hosts.length === 1 ? hosts[0]?.stationName || hosts[0]?.name || "this station" : "a host";
+
+  const submitMut = useMutation({
+    mutationFn: async () => api.submitTrackToLive({ hostArtistId: hostId, trackId, submitterName: submitterName.trim() }),
+    onSuccess: () => {
+      setDone(true);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That submission didn't go through."),
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!host) { setError("No station is live right now — submissions open while a host is on air here."); return; }
+    if (!trackId) { setError("Pick one of your tracks to submit."); return; }
+    if (!submitterName.trim()) { setError("Log in so the host knows whose track this is."); return; }
+    setError("");
+    submitMut.mutate();
+  };
+
+  if (!viewer) {
+    return (
+      <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">Log in as an artist to send one of your tracks to this station's live queue — the host has to play it.</p>
+        {onNeedLogin && (
+          <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
+            <LogIn size={16} /> Log in / Sign up
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (ownTracks.length === 0) {
+    return (
+      <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">Upload a track first — submissions send one of your own tracks to a host's live queue.</p>
+      </div>
+    );
+  }
+
+  if (liveHosts.length === 0) {
+    return (
+      <div className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">No station is live right now — submissions open while a host is on air here.</p>
+      </div>
+    );
+  }
+
+  if (done) {
+    return (
+      <div className="mt-8 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
+        <Check size={26} className="mx-auto text-[var(--accent)]" />
+        <p className="mt-1 font-semibold">Submitted to {host?.stationName || host?.name}.</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.</p>
+        <button type="button" onClick={() => setDone(false)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">Submit another</button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-8 space-y-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="font-display text-base">SUBMIT A TRACK TO {stationLabel.toUpperCase()}</h3>
+      {liveHosts.length > 1 && (
+        <div>
+          <label htmlFor="submit-host" className="text-sm font-medium">Station</label>
+          <select id="submit-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+            {liveHosts.map((h) => (<option key={h.id} value={h.id}>{h.stationName || h.name} — {h.name}</option>))}
+          </select>
+        </div>
+      )}
+      <div>
+        <label htmlFor="submit-track" className="text-sm font-medium">Your track</label>
+        <select id="submit-track" value={trackId} onChange={(e) => setTrackId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+          {ownTracks.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
+        </select>
+      </div>
+      <p className="text-sm text-[var(--dim)]">Submitting as <span className="font-semibold text-[var(--text)]">{submitterName}</span> to {host?.stationName || host?.name} — live now.</p>
+      {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+      <button type="submit" disabled={submitMut.isPending} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <ListPlus size={16} /> {submitMut.isPending ? "Submitting…" : "Submit to the live queue"}
+      </button>
+      <p className="text-xs text-[var(--dim)]">Submissions land in the host's live queue in order. The fairness rule: a submitted song gets played — refusing may cost the host their station.</p>
+    </form>
+  );
+}
+
+function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips: Tip[]; tipSplit: Platform["tipSplit"] }) {
+  const mine = tips.filter((t) => t.artistId === artist.id);
+  const gross = mine.reduce((s, t) => s + t.amountCents, 0);
+  const kept = mine.reduce((s, t) => s + t.artistShareCents, 0);
+  return (
+    <div className="mt-8">
+      <h3 className="font-display text-lg">TIPS YOU'VE RECEIVED</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">You keep {tipSplit.artistPercent}% of every tip — the platform takes {tipSplit.platformPercent}%. Only you see this.</p>
+      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
+        <span><span className="font-display text-lg">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Tipped total</span></span>
+        <span><span className="font-display text-lg text-[var(--accent)]">{money(kept)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">You keep ({tipSplit.artistPercent}%)</span></span>
+        <span><span className="font-display text-lg">{mine.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Tips</span></span>
+      </div>
+      {mine.length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">No tips yet. When a listener tips you or one of your tracks, it shows up here with its split. Real payouts start once Stripe is connected.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {mine.map((tip) => (
+            <li key={tip.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm"><span className="font-bold">{tip.tipperName}</span> tipped you{tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}</p>
+                <span className="font-display text-[var(--accent)]">{money(tip.amountCents)}</span>
+              </div>
+              <p className="mt-1 text-xs text-[var(--dim)]">You get {money(tip.artistShareCents)} ({tipSplit.artistPercent}%) · Platform gets {money(tip.platformFeeCents)} ({tipSplit.platformPercent}%)</p>
+              {tip.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{tip.message}”</p>}
+              <p className="mt-1 text-xs text-[var(--dim)]">{new Date(tip.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy, onPlayTrack }: {
+  artist: Artist;
+  products: ShopProduct[];
+  orders: ShopOrder[];
+  tracks: Track[];
+  shopSplit: Platform["shopSplit"];
+  onBuy: (p: ShopProduct) => void;
+  onPlayTrack: (trackId: number) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [showSell, setShowSell] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [manageError, setManageError] = useState("");
+  const ownTracks = tracks.filter((t) => t.artistId === artist.id);
+  const ownProducts = products.filter((p) => p.artistId === artist.id);
+  const ownOrders = orders.filter((o) => o.artistId === artist.id);
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteShopProduct({ id }),
+    onSuccess: () => { setConfirmDeleteId(null); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
+    onError: (e) => setManageError(e instanceof Error ? e.message : "Couldn't remove that product."),
+  });
+  const toggleActive = useMutation({
+    mutationFn: (args: { id: number; active: boolean }) => api.setShopProductActive(args),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+    onError: (e) => setManageError(e instanceof Error ? e.message : "Couldn't update that product."),
+  });
+
+  return (
+    <div className="mt-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="font-display text-lg">YOUR SHOP</h3>
+        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">YOU KEEP {shopSplit.artistPercent}% · PLATFORM {shopSplit.platformPercent}%</span>
+        <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
+          <Plus size={16} /> Sell in the shop
+        </button>
+      </div>
+      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep {shopSplit.artistPercent}%, platform takes {shopSplit.platformPercent}%.</p>
+      {showSell && <ShopSellForm artists={[artist]} tracks={ownTracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
+      {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
+      {ownProducts.length === 0 && !showSell && <p className="mt-3 text-sm text-[var(--dim)]">Nothing listed yet — list a track download or a merch item and it lands in the Shop.</p>}
+      {ownProducts.length > 0 && (
+        <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {ownProducts.map((p) => (
+            <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} showManage onToggleActive={() => toggleActive.mutate({ id: p.id, active: !p.active })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
+          ))}
+        </ul>
+      )}
+      <h4 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Your sales</h4>
+      {ownOrders.length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">No sales yet. When someone buys one of your items, it shows up here with its split.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {ownOrders.map((o) => (
+            <li key={o.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm"><span className="font-bold">{o.buyerName}</span> bought <span className="font-semibold">{o.productTitle ?? "a shop item"}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
+                <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
+              </div>
+              <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? "Music download" : o.productKind === "merch" ? "Merch" : "Shop"} · You get {money(o.artistShareCents)} ({shopSplit.artistPercent}%) · Platform gets {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artist; onGoLive: () => void }) {
+  const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
+  if (!artist.isHost) {
+    return <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} />;
+  }
+  return (
+    <div className="mt-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="font-display text-lg">YOUR STATION</h3>
+        <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">HOST</span>
+        <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
+          <RadioTower size={13} /> Open the Live tab
+        </button>
+      </div>
+      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Your station “{artist.stationName || artist.name}” — run it live from here, set your own boost prices, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep {data.boostSplit.hostPercent}%, platform takes {data.boostSplit.platformPercent}%.</p>
+      <GoLivePanel artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} onBecomeHost={() => {}} />
+      <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
+      {boosts.length > 0 && (
+        <>
+          <h4 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Boosts on your station</h4>
+          <ul className="mt-3 space-y-2">
+            {boosts.map((boost) => (
+              <li key={boost.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-sm"><span className="font-bold">{boost.boosterName}</span> boosted <span className="font-semibold">{boost.trackTitle ?? "a track"}</span></p>
+                  <span className="font-display shrink-0 text-[var(--accent)]">{money(boost.amountCents)}</span>
+                </div>
+                <p className="mt-1 text-xs text-[var(--dim)]">{boost.tierName} tier · You get {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}%) · Platform gets {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}%) · Guaranteed play on the station</p>
+                {boost.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{boost.message}”</p>}
+                <p className="mt-1 text-xs text-[var(--dim)]">{new Date(boost.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} />
+    </div>
+  );
+}
+
+function OwnProfileTools({ data, artist, viewer, onBuy, onPlayTrack, onGoLive }: {
+  data: Platform;
+  artist: Artist;
+  viewer: Viewer | null;
+  onBuy: (p: ShopProduct) => void;
+  onPlayTrack: (trackId: number) => void;
+  onGoLive: () => void;
+}) {
+  const ownTracks = data.tracks.filter((t) => t.artistId === artist.id);
+  const liveHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && data.liveSessions.some((s) => s.hostArtistId === a.id));
+  return (
+    <>
+      <UploadTrackForm artist={artist} tracks={ownTracks} />
+      <SubmitToHostPanel hosts={liveHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={data.liveSessions} viewer={viewer} />
+      <ShopManagerSection artist={artist} products={data.shopProducts} orders={data.shopOrders} tracks={data.tracks} shopSplit={data.shopSplit} onBuy={onBuy} onPlayTrack={onPlayTrack} />
+      <TipsReceivedSection artist={artist} tips={data.tips} tipSplit={data.tipSplit} />
+      <HostSection data={data} artist={artist} onGoLive={onGoLive} />
+    </>
   );
 }
 
@@ -3078,188 +3651,6 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
   );
 }
 
-function UploadTab({ artists, viewer, onDone, onNeedLogin, onGoArtists }: { artists: Artist[]; viewer: Viewer | null; onDone: () => void; onNeedLogin: () => void; onGoArtists: () => void }) {
-  const queryClient = useQueryClient();
-  const platform = useQuery({ queryKey: ["platform"], queryFn: () => api.getPlatform({}) });
-  // Uploads always go to the logged-in account's own profile — never anyone else's.
-  const artistId = viewer?.artistId ?? 0;
-  const [title, setTitle] = useState("");
-  const [genre, setGenre] = useState(GENRES[0] ?? "Hip-Hop / Rap");
-  const [description, setDescription] = useState("");
-  const [explicit, setExplicit] = useState(false);
-  const [rightsConfirmed, setRightsConfirmed] = useState(false);
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [error, setError] = useState("");
-  const [editingTrack, setEditingTrack] = useState<Track | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-
-  const upload = useMutation({
-    mutationFn: async () => {
-      if (!audioFile) throw new Error("Pick the audio file first.");
-      const audio = await fileToBase64(audioFile);
-      const cover = coverFile ? await fileToBase64(coverFile) : undefined;
-      return api.uploadTrack({ artistId, title: title.trim(), genre, description: description.trim(), explicit, audio, cover });
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
-      onDone();
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : "That upload didn't go through."),
-  });
-
-  const remove = useMutation({
-    mutationFn: (id: number) => api.deleteTrack({ id }),
-    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't delete that track."),
-    onSettled: () => {
-      setConfirmDeleteId(null);
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
-    },
-  });
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!title.trim()) {
-      setError("Give the track a title first.");
-      return;
-    }
-    if (!artistId) {
-      setError("Add an artist profile first, then upload.");
-      return;
-    }
-    if (!audioFile) {
-      setError("Pick the audio file first.");
-      return;
-    }
-    if (!rightsConfirmed) {
-      setError("Confirm you own this music or have the rights to upload it — no copyrighted music allowed.");
-      return;
-    }
-    setError("");
-    upload.mutate();
-  };
-
-  const myTracks = (platform.data?.tracks ?? []).filter((t) => viewer?.artistId === t.artistId);
-
-  // Uploading is for artist accounts only — listeners keep browsing free.
-  if (!viewer) {
-    return (
-      <section aria-label="Upload and manage tracks" className="pt-4">
-        <h2 className="font-display text-xl">UPLOAD A TRACK</h2>
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Uploading is for artist accounts — log in or sign up first. Listening stays free for everybody.</p>
-        <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
-          <LogIn size={17} /> Log in / Sign up
-        </button>
-      </section>
-    );
-  }
-  if (viewer.artistId == null) {
-    return (
-      <section aria-label="Upload and manage tracks" className="pt-4">
-        <h2 className="font-display text-xl">UPLOAD A TRACK</h2>
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You need an artist profile before you can upload — create yours first, then come back here.</p>
-        <button type="button" onClick={onGoArtists} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
-          <Plus size={17} /> Create my artist profile
-        </button>
-      </section>
-    );
-  }
-
-  return (
-    <section aria-label="Upload and manage tracks" className="pt-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">UPLOAD A TRACK</h2>
-        <span className="rounded-full bg-[var(--surface)] border border-[var(--border)] px-3 py-1 text-xs font-bold text-[var(--accent)]">ALWAYS FREE — no host plan needed to upload</span>
-      </div>
-      <p className="mt-2 text-sm text-[var(--dim)]">Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.</p>
-
-      <div role="note" aria-label="No copyrighted music allowed" className="mt-4 flex items-start gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] p-4">
-        <ShieldAlert size={22} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-        <div>
-          <p className="font-display text-base text-white">NO COPYRIGHTED MUSIC ALLOWED</p>
-          <p className="mt-1 text-sm text-[#e8d9cf]">Only upload music you own or have the rights to upload. That means your own originals, music you made, or music you have written permission or a license for. No one else's songs, beats, or recordings — copyrighted uploads will be removed.</p>
-        </div>
-      </div>
-
-      <form onSubmit={submit} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="space-y-3">
-          <div>
-            <span className="text-sm font-medium">Artist</span>
-            <p className="mt-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-semibold">{artists.find((a) => a.id === artistId)?.name ?? "Your profile"}</p>
-          </div>
-          <div>
-            <label htmlFor="upload-title" className="text-sm font-medium">Track title</label>
-            <input id="upload-title" {...FIELDS.uploadTrack.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Im The Man" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-          </div>
-          <div>
-            <label htmlFor="upload-genre" className="text-sm font-medium">Genre</label>
-            <select id="upload-genre" value={genre} onChange={(e) => setGenre(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-              {GENRES.map((g) => (
-                <option key={g} value={g}>{g}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="upload-description" className="text-sm font-medium">Description (optional)</label>
-            <textarea id="upload-description" {...FIELDS.uploadTrack.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
-          </div>
-          <div>
-            <label htmlFor="upload-audio" className="text-sm font-medium">Audio file</label>
-            <input id="upload-audio" type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
-            {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)} MB</p>}
-          </div>
-          <div>
-            <label htmlFor="upload-cover" className="text-sm font-medium">Cover art (optional)</label>
-            <input id="upload-cover" type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
-            Explicit lyrics
-          </label>
-          <label className="flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
-            <input type="checkbox" aria-label="I confirm I own this music or have the rights to upload it" checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
-            <span><span className="font-bold">I own this music or have the rights to upload it.</span> <span className="text-[var(--dim)]">No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.</span></span>
-          </label>
-        </div>
-        {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-        <button type="submit" disabled={upload.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
-          <Mic2 size={17} /> {upload.isPending ? "Uploading…" : "Publish track"}
-        </button>
-        <p className="mt-2 text-xs text-[var(--dim)]">Only upload music you own or have the rights to put up — no copyrighted music allowed. That's the rule that keeps this platform clean.</p>
-      </form>
-
-      <h3 className="font-display mt-8 text-lg">MANAGE TRACKS</h3>
-      {myTracks.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">Nothing uploaded yet.</p>}
-      <ul className="mt-3 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4">
-        {myTracks.map((track) => (
-          <li key={track.id} className="py-3">
-            <div className="flex items-center gap-3">
-              <img src={track.coverUrl ?? defaultCover} alt="" className="h-11 w-11 rounded object-cover" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{track.title}</p>
-                <p className="text-xs text-[var(--dim)]">{track.artistName} · {track.plays.toLocaleString()} plays</p>
-              </div>
-              <button type="button" aria-label={`Edit ${track.title}`} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="p-2 text-[var(--dim)]">
-                <Pencil size={17} />
-              </button>
-              {confirmDeleteId === track.id ? (
-                <button type="button" onClick={() => remove.mutate(track.id)} className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">
-                  Tap again to delete
-                </button>
-              ) : (
-                <button type="button" aria-label={`Delete ${track.title}`} onClick={() => setConfirmDeleteId(track.id)} className="p-2 text-[var(--dim)]">
-                  <Trash2 size={17} />
-                </button>
-              )}
-            </div>
-            {editingTrack?.id === track.id && <TrackEditForm track={track} onDone={() => setEditingTrack(null)} />}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(track.title);
@@ -3326,14 +3717,18 @@ function HostBoostPricingManager({
   defaultTiers,
   hostPercent,
   platformPercent,
+  lockHostId,
 }: {
   artists: Artist[];
   defaultTiers: Platform["boostTiers"];
   hostPercent: number;
   platformPercent: number;
+  lockHostId?: number;
 }) {
   const queryClient = useQueryClient();
-  const hosts = artists.filter((a) => a.isHost);
+  // On an artist's own profile the manager is locked to their station —
+  // no picking someone else's station to price.
+  const hosts = lockHostId != null ? artists.filter((a) => a.id === lockHostId) : artists.filter((a) => a.isHost);
   const [selectedHostId, setSelectedHostId] = useState<number>(hosts[0]?.id ?? 0);
   const selectedHost = hosts.find((h) => h.id === selectedHostId) ?? hosts[0];
 
@@ -3455,6 +3850,7 @@ function HostBoostPricingManager({
       </p>
 
       <form onSubmit={submit} className="mt-4">
+        {lockHostId == null && (
         <div>
           <label htmlFor="pricing-host" className="text-sm font-medium">Your station</label>
           <select
@@ -3478,6 +3874,7 @@ function HostBoostPricingManager({
             </p>
           )}
         </div>
+        )}
 
         <div className="mt-4 space-y-3">
           {draft.map((tier, idx) => {
@@ -3584,315 +3981,6 @@ function HostBoostPricingManager({
         )}
       </form>
     </div>
-  );
-}
-
-function HostTab({
-  artists,
-  viewer,
-  onNeedLogin,
-  subscriptions,
-  hostPlan,
-  hostCount,
-  hostMrrCents,
-  boosts,
-  boostTiers,
-  boostSplit,
-  boostsGrossCents,
-  boostPlatformCutCents,
-  hostBoostEarningsCents,
-  onSeeArtists,
-}: {
-  artists: Artist[];
-  viewer: Viewer | null;
-  onNeedLogin: () => void;
-  subscriptions: HostSub[];
-  hostPlan: Platform["hostPlan"];
-  hostCount: number;
-  hostMrrCents: number;
-  boosts: Boost[];
-  boostTiers: Platform["boostTiers"];
-  boostSplit: Platform["boostSplit"];
-  boostsGrossCents: number;
-  boostPlatformCutCents: number;
-  hostBoostEarningsCents: number;
-  onSeeArtists: () => void;
-}) {
-  const queryClient = useQueryClient();
-  // The host plan always signs up the logged-in account's own profile.
-  const artistId = viewer?.artistId ?? 0;
-  const [subscriberName, setSubscriberName] = useState("");
-  const [email, setEmail] = useState("");
-  const [stationName, setStationName] = useState("");
-  const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
-  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
-
-  const price = money(hostPlan.priceCents); // $2.99
-
-  const become = useMutation({
-    mutationFn: async () =>
-      api.becomeHost({
-        artistId,
-        subscriberName: subscriberName.trim(),
-        email: email.trim(),
-        stationName: stationName.trim(),
-      }),
-    onSuccess: () => {
-      setDone(true);
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : "That signup didn't go through."),
-  });
-
-  const cancel = useMutation({
-    mutationFn: (id: number) => api.cancelHost({ subscriptionId: id }),
-    onError: (e) => setError(e instanceof Error ? e.message : "Couldn't cancel that host plan."),
-    onSettled: () => {
-      setConfirmCancelId(null);
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
-    },
-  });
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!artistId) { setError("Add an artist profile first, then become a host."); return; }
-    if (!subscriberName.trim()) { setError("Put the name that goes on the host account."); return; }
-    if (!email.trim() || !email.includes("@")) { setError("Enter a valid email — that's where billing goes once Stripe is live."); return; }
-    if (!stationName.trim()) { setError("Name your station — that's what listeners will see."); return; }
-    setError("");
-    setDone(false);
-    become.mutate();
-  };
-
-  const liveSubs = subscriptions.filter((s) => s.status !== "cancelled");
-  const hosts = artists.filter((a) => a.isHost);
-
-  return (
-    <section aria-label="Become a host" className="pt-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">BECOME A HOST</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{price} / MONTH</span>
-        <span className="rounded-full border border-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--accent)]">CANCEL ANYTIME — CANCELLATION ACCEPTED</span>
-      </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        Uploading stays free for everybody. Hosting is the paid job on the platform — you run a station, you curate the queue, you build the room listeners come back to. The rule for every host here: <span className="font-bold text-white">you must respect others</span>. If a song is submitted to a host, <span className="font-bold text-white">the host must play it</span> — refusing to play a submitted song may cause termination of being a host. Everyone gets treated fairly.
-      </p>
-      <div role="note" aria-label="Host plan cancellation is accepted" className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <p className="font-display text-base text-white">CANCELLATION IS ACCEPTED</p>
-        <p className="mt-1 text-sm text-[#cfcfd4]">Hosts on the {price}/month plan <span className="font-bold text-white">can cancel anytime</span>. Cancelling stops the host plan — you keep your free artist account, your profile, and all your tracks. No lock-in.</p>
-      </div>
-
-      {/* How the plan works */}
-      <div className="mt-5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <h3 className="font-display text-base">HOW THE PLAN WORKS</h3>
-        <ol className="mt-3 space-y-2 text-sm text-[#cfcfd4]">
-          <li><span className="font-bold text-white">1. You sign up here</span> — pick your artist profile, name your station, leave your billing email. Your host badge turns on right away.</li>
-          <li><span className="font-bold text-white">2. Billing runs through Stripe</span> — {price} a month, cancel anytime. No charge happens until Stripe is connected, so signups today are recorded as <span className="font-semibold text-[var(--accent)]">pending</span> and start charging the day Stripe goes live.</li>
-          <li><span className="font-bold text-white">3. You host</span> — your station page, your queue, your name on the board. When live stations launch, hosts get the live board first.</li>
-        </ol>
-        <p className="mt-3 text-xs text-[var(--dim)]">That's the whole model: free uploads bring artists in, {price}/month hosts pay to run stations, and that subscription money is what keeps the platform running.</p>
-      </div>
-
-      {/* Free vs Host comparison */}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">Artist — Free</p>
-          <p className="font-display mt-1 text-2xl">$0</p>
-          <ul className="mt-3 space-y-2 text-sm">
-            {["Upload unlimited tracks — free forever", "Artist profile page", "Plays, likes & listener tips — you keep 90% of every tip", "Appear in the Listen feed"].map((perk) => (
-              <li key={perk} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-[var(--dim)]" /> <span>{perk}</span></li>
-            ))}
-          </ul>
-        </div>
-        <div className="rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">Host — {price}/mo</p>
-          <p className="font-display mt-1 text-2xl">{price}<span className="text-base text-[var(--dim)]"> / month</span></p>
-          <ul className="mt-3 space-y-2 text-sm">
-            {["Everything in Free", "Your own station page & station name", "HOST badge on your profile", "A queue you curate for listeners", "Set your own boost prices for your station — $1 to $200, your tiers, your call", "First access to live stations when they launch", "Earn from tips & boosts on your station — you keep 90% of every boost, platform takes 10%"].map((perk) => (
-              <li key={perk} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent)]" /> <span>{perk}</span></li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-[var(--dim)]">Billed monthly through Stripe once connected. Cancel anytime — you keep your free artist account and all your tracks.</p>
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
-        <span><span className="font-display text-lg">{hostCount}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Hosts</span></span>
-        <span><span className="font-display text-lg">{money(hostMrrCents)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">/ mo from hosts once billing is live</span></span>
-        <span><span className="font-display text-lg">{liveSubs.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Signups recorded</span></span>
-      </div>
-
-      {/* Boosts */}
-      <div className="mt-6 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Zap size={20} className="text-[var(--accent)]" />
-          <h3 className="font-display text-lg">BOOSTS — HOSTS SET THEIR OWN PRICES</h3>
-          <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">HOST KEEPS {boostSplit.hostPercent}% · PLATFORM {boostSplit.platformPercent}%</span>
-        </div>
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-          A boost puts a track on a host's station — <span className="font-bold text-white">featured up top and guaranteed play</span>. That's the deal here: the host must play a boosted track, same fairness rule as every submission. <span className="font-bold text-white">Every host sets their own boost prices</span> for their station — you pick what a boost costs on your room. The host keeps <span className="font-bold text-white">{boostSplit.hostPercent}% of every boost</span>; the platform takes {boostSplit.platformPercent}%. Boosts are recorded in the ledger now and pay out when Stripe is connected.
-        </p>
-        <p className="mt-2 text-xs text-[var(--dim)]">Platform defaults below are what a station uses until the host sets their own. Once a host sets custom prices, those are the only prices on that station.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {boostTiers.map((tier) => (
-            <div key={tier.name} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">{tier.name} · DEFAULT</p>
-              <p className="font-display mt-1 text-2xl text-white">{money(tier.amountCents)}</p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tier.blurb}</p>
-              <p className="mt-2 text-xs font-semibold">Host gets {money(tier.amountCents - Math.round(tier.amountCents * (boostSplit.platformPercent / 100)))}</p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          <span><span className="font-display text-lg">{money(boostsGrossCents)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Boosted so far</span></span>
-          <span><span className="font-display text-lg">{money(hostBoostEarningsCents)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Hosts keep ({boostSplit.hostPercent}%)</span></span>
-          <span><span className="font-display text-lg">{money(boostPlatformCutCents)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Platform ({boostSplit.platformPercent}%)</span></span>
-          <span><span className="font-display text-lg">{boosts.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">Boosts recorded</span></span>
-        </div>
-        <p className="mt-3 text-sm text-[var(--dim)]">To boost a track, hit the <Zap size={14} className="inline align-[-2px] text-[var(--accent)]" /> boost button on any track in Listen or on an artist's page, pick the station, pick your tier.</p>
-      </div>
-
-      <HostBoostPricingManager artists={artists} defaultTiers={boostTiers} hostPercent={boostSplit.hostPercent} platformPercent={boostSplit.platformPercent} />
-
-      {boosts.length > 0 && (
-        <>
-          <h3 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Recent boosts</h3>
-          <ul className="mt-3 space-y-2">
-            {boosts.map((boost) => (
-              <li key={boost.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-sm">
-                    <span className="font-bold">{boost.boosterName}</span> boosted <span className="font-semibold">{boost.trackTitle ?? "a track"}</span>
-                    <span className="text-[var(--dim)]"> onto {boost.stationName || boost.hostName}</span>
-                  </p>
-                  <span className="font-display shrink-0 text-[var(--accent)]">{money(boost.amountCents)}</span>
-                </div>
-                <p className="mt-1 text-xs text-[var(--dim)]">
-                  {boost.tierName} tier · Host {boost.hostName} gets {money(boost.hostShareCents)} ({boostSplit.hostPercent}%) · Platform gets {money(boost.platformFeeCents)} ({boostSplit.platformPercent}%) · Guaranteed play on the station
-                </p>
-                {boost.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{boost.message}”</p>}
-                <p className="mt-1 text-xs text-[var(--dim)]">{new Date(boost.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {/* Signup form */}
-      <form onSubmit={submit} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <h3 className="font-display text-base">START YOUR HOST PLAN — {price}/MO</h3>
-        {done ? (
-          <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
-            <Radio size={32} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-2 font-semibold">You're in — host badge is on.</p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">Your station “{stationName}” is recorded at {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
-            <button type="button" onClick={onSeeArtists} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">See your profile</button>
-          </div>
-        ) : !viewer ? (
-          <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4">
-            <p className="text-sm text-[#cfcfd4]">Hosting needs an artist account — log in or sign up first. Browsing stays free.</p>
-            <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
-              <LogIn size={16} /> Log in / Sign up
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3 space-y-3">
-            <div>
-              <span className="text-sm font-medium">Artist profile</span>
-              <p className="mt-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm font-semibold">
-                {artists.find((a) => a.id === artistId)?.name ?? "No profile yet"}{artists.find((a) => a.id === artistId)?.isHost ? " — already a host" : ""}
-              </p>
-              {viewer?.artistId == null && <p className="mt-1 text-xs text-[var(--dim)]">You don't have an artist profile yet — add one in Artists first.</p>}
-            </div>
-            <div>
-              <label htmlFor="host-station" className="text-sm font-medium">Station name</label>
-              <input id="host-station" {...FIELDS.becomeHost.stationName} value={stationName} onChange={(e) => setStationName(e.target.value)} placeholder="e.g. Majik Made Live" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </div>
-            <div>
-              <label htmlFor="host-name" className="text-sm font-medium">Your name</label>
-              <input id="host-name" {...FIELDS.becomeHost.subscriberName} value={subscriberName} onChange={(e) => setSubscriberName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
-            </div>
-            <div>
-              <label htmlFor="host-email" className="text-sm font-medium">Billing email</label>
-              <input id="host-email" {...FIELDS.becomeHost.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </div>
-            {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-            <button type="submit" disabled={become.isPending || artists.length === 0} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
-              <Radio size={17} /> {become.isPending ? "Signing up…" : `Become a Host — ${price}/month`}
-            </button>
-            <p className="text-xs text-[var(--dim)]">No charge today. This records your {price}/month plan; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
-          </div>
-        )}
-      </form>
-
-      {/* Current hosts */}
-      <h3 className="font-display mt-8 text-lg">CURRENT HOSTS</h3>
-      {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">No hosts yet — be the first station on the platform.</p>}
-      <ul className="mt-3 space-y-3">
-        {hosts.map((a) => (
-          <li key={a.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-center gap-3">
-              <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 rounded-full object-cover" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{a.stationName || a.name} {a.crowns.length > 0 && <span className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={10} /> CHAMPION</span>} {a.isFounder && <span className="ml-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">FOUNDER</span>}</p>
-                <p className="truncate text-xs text-[var(--dim)]">{a.name} · {a.trackCount} tracks · {a.totalPlays.toLocaleString()} plays{a.boostCount > 0 ? ` · ${money(a.boostEarningsCents)} kept from boosts` : ""}</p>
-              </div>
-              <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">HOST</span>
-              {a.isLive && <LiveBadge />}
-              {a.usesCustomBoostPricing ? (
-                <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">CUSTOM PRICES</span>
-              ) : (
-                <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">DEFAULT PRICES</span>
-              )}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {a.boostTiers.map((t) => (
-                <span key={`${a.id}-${t.name}-${t.amountCents}`} className="rounded-full bg-[var(--bg)] border border-[var(--border)] px-2 py-1 text-[11px] font-semibold">
-                  {t.name} · {money(t.amountCents)} <span className="text-[var(--dim)] font-normal">→ host {money(t.amountCents - Math.round(t.amountCents * 0.1))}</span>
-                </span>
-              ))}
-            </div>
-            {a.badges.length > 0 ? (
-              <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]"><Trophy size={12} className="text-[var(--accent)]" /> Station trophies &amp; badges — {a.badges.filter((b) => b.kind === "trophy").length} trophies earned</p>
-                <div className="mt-1.5"><BadgeRow badges={a.badges} limit={6} /></div>
-              </div>
-            ) : (
-              <p className="mt-2.5 flex items-center gap-1.5 border-t border-[var(--border)] pt-2.5 text-xs text-[var(--dim)]"><Trophy size={12} /> No station trophies yet — boosts kept, tune-ins and live sessions earn them.</p>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      {/* Signups ledger */}
-      {subscriptions.length > 0 && (
-        <>
-          <h3 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Host signups</h3>
-          <ul className="mt-3 space-y-2">
-            {subscriptions.map((sub) => (
-              <li key={sub.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-sm"><span className="font-bold">{sub.stationName || sub.artistName}</span> <span className="text-[var(--dim)]">· {sub.subscriberName} · {sub.email}</span></p>
-                  <span className="font-display text-[var(--accent)]">{money(sub.priceCents)}/mo</span>
-                </div>
-                <p className="mt-1 text-xs text-[var(--dim)]">
-                  {sub.status === "pending_stripe" ? "Pending — starts charging when Stripe connects" : sub.status === "active" ? "Active" : "Cancelled"} · Signed up {new Date(sub.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                </p>
-                {sub.status !== "cancelled" && viewer?.artistId === sub.artistId && (
-                  confirmCancelId === sub.id ? (
-                    <button type="button" onClick={() => cancel.mutate(sub.id)} className="mt-2 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)]">Tap again to cancel this host plan</button>
-                  ) : (
-                    <button type="button" onClick={() => setConfirmCancelId(sub.id)} className="mt-2 rounded-[var(--radius)] border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">Cancel host plan</button>
-                  )
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
   );
 }
 
@@ -4939,228 +5027,17 @@ function GoLivePanel({
   );
 }
 
-function TipsTab({
-  tips,
-  totalCents,
-  platformCutCents,
-  artistTipsCents,
-  platformPercent,
-  artistPercent,
-}: {
-  tips: Tip[];
-  totalCents: number;
-  platformCutCents: number;
-  artistTipsCents: number;
-  platformPercent: number;
-  artistPercent: number;
-}) {
-  return (
-    <section aria-label="Tips" className="pt-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">TIPS</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">PLATFORM TAKES {platformPercent}% · ARTIST KEEPS {artistPercent}%</span>
-      </div>
-      <p className="mt-2 max-w-2xl text-sm text-[var(--dim)]">
-        Every tip splits the same way: <span className="font-bold text-white">the platform takes {platformPercent}%</span> and <span className="font-bold text-white">the artist keeps {artistPercent}%</span>. No hidden cut — you see the split on every tip before you send it and in the ledger below.
-      </p>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <p className="text-sm text-[var(--dim)]">Total tipped</p>
-          <p className="font-display mt-1 text-3xl text-white">{money(totalCents)}</p>
-          <p className="mt-1 text-xs text-[var(--dim)]">Gross — everything listeners sent</p>
-        </div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <p className="text-sm text-[var(--dim)]">Artists keep ({artistPercent}%)</p>
-          <p className="font-display mt-1 text-3xl text-[var(--accent)]">{money(artistTipsCents)}</p>
-          <p className="mt-1 text-xs text-[var(--dim)]">Goes to the artists</p>
-        </div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <p className="text-sm text-[var(--dim)]">Platform takes ({platformPercent}%)</p>
-          <p className="font-display mt-1 text-3xl text-white">{money(platformCutCents)}</p>
-          <p className="mt-1 text-xs text-[var(--dim)]">Keeps the platform running</p>
-        </div>
-      </div>
-
-      <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <p className="text-sm text-[#cfcfd4]">
-          Tips are recorded here the second they come in, with the split locked in. Real payouts start once Stripe is connected — that's the step that turns this ledger into money in the bank. Stripe's own processing fee (about 2.9% + 30¢) is charged by Stripe on top of this split when payments go live.
-        </p>
-      </div>
-
-      <h3 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Recent tips</h3>
-      {tips.length === 0 && <p className="mt-3 text-sm text-[var(--dim)]">No tips yet. When a listener tips an artist or a track, it shows up here with its split.</p>}
-      <ul className="mt-3 space-y-2">
-        {tips.map((tip) => (
-          <li key={tip.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-sm">
-                <span className="font-bold">{tip.tipperName}</span> tipped <span className="font-semibold">{tip.artistName}</span>
-                {tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}
-              </p>
-              <span className="font-display text-[var(--accent)]">{money(tip.amountCents)}</span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--dim)]">
-              Artist gets {money(tip.artistShareCents)} ({artistPercent}%) · Platform gets {money(tip.platformFeeCents)} ({platformPercent}%)
-            </p>
-            {tip.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{tip.message}”</p>}
-            <p className="mt-1 text-xs text-[var(--dim)]">{new Date(tip.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function ShopTab({
-  products,
-  orders,
-  artists,
-  tracks,
-  stats,
-  shopSplit,
-  listenerName,
-  onBuy,
-  onPlayTrack,
-}: {
-  products: ShopProduct[];
-  orders: ShopOrder[];
-  artists: Artist[];
-  tracks: Track[];
-  stats: Platform["stats"];
-  shopSplit: Platform["shopSplit"];
-  listenerName: string;
-  onBuy: (p: ShopProduct) => void;
-  onPlayTrack: (trackId: number) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [kindFilter, setKindFilter] = useState<"all" | "track" | "merch">("all");
-  const [shopSearch, setShopSearch] = useState("");
-  const [showSell, setShowSell] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [manageError, setManageError] = useState("");
-
-  const remove = useMutation({
-    mutationFn: (id: number) => api.deleteShopProduct({ id }),
-    onSuccess: () => { setConfirmDeleteId(null); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
-    onError: (e) => setManageError(e instanceof Error ? e.message : "Couldn't remove that product."),
-  });
-  const toggleActive = useMutation({
-    mutationFn: (args: { id: number; active: boolean }) => api.setShopProductActive(args),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
-    onError: (e) => setManageError(e instanceof Error ? e.message : "Couldn't update that product."),
-  });
-
-  const q = shopSearch.trim().toLowerCase();
-  const visible = products.filter((p) => {
-    if (kindFilter !== "all" && p.kind !== kindFilter) return false;
-    if (q && !`${p.title} ${p.artistName} ${p.description}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
-  const live = visible.filter((p) => p.active);
-  const paused = visible.filter((p) => !p.active);
-
-  return (
-    <section aria-label="Shop" className="pt-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">SHOP</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">ARTIST KEEPS {shopSplit.artistPercent}% · PLATFORM {shopSplit.platformPercent}%</span>
-        <span className="rounded-full border border-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--accent)]">ARTISTS SET THEIR OWN PRICES</span>
-      </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        Buy music and merch straight from the artists. <span className="font-bold text-white">Every artist sets their own price on each track and each merch item</span> — there's no platform price list. When something sells, <span className="font-bold text-white">the platform takes {shopSplit.platformPercent}% of any sold music or merchandise and the artist keeps {shopSplit.artistPercent}%</span>. You see the split on every buy before you pay.
-      </p>
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-4">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">Items for sale</p><p className="font-display mt-1 text-3xl">{stats.shopProductCount}</p><p className="mt-1 text-xs text-[var(--dim)]">Tracks &amp; merch listed</p></div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">Sold</p><p className="font-display mt-1 text-3xl">{money(stats.shopGrossCents)}</p><p className="mt-1 text-xs text-[var(--dim)]">{stats.shopOrderCount} order{stats.shopOrderCount === 1 ? "" : "s"} recorded</p></div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">Artists keep ({shopSplit.artistPercent}%)</p><p className="font-display mt-1 text-3xl text-[var(--accent)]">{money(stats.shopArtistEarningsCents)}</p><p className="mt-1 text-xs text-[var(--dim)]">Goes to the artists</p></div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">Platform takes ({shopSplit.platformPercent}%)</p><p className="font-display mt-1 text-3xl">{money(stats.shopPlatformCutCents)}</p><p className="mt-1 text-xs text-[var(--dim)]">On music &amp; merch sales</p></div>
-      </div>
-
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="relative flex-1">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
-          <input aria-label="Search the shop" value={shopSearch} onChange={(e) => setShopSearch(e.target.value)} placeholder="Search music, merch, artists…" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] py-2 pl-9 pr-3 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        </label>
-        <div className="flex gap-1.5" role="group" aria-label="Filter shop by type">
-          {([["all", "All"], ["track", "Music"], ["merch", "Merch"]] as const).map(([v, label]) => (
-            <button key={v} type="button" aria-pressed={kindFilter === v} onClick={() => setKindFilter(v)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${kindFilter === v ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}>{label}</button>
-          ))}
-        </div>
-        <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center justify-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
-          <Plus size={16} /> Sell in the shop
-        </button>
-      </div>
-
-      {showSell && <ShopSellForm artists={artists} tracks={tracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
-
-      {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
-
-      {products.length === 0 && !showSell && (
-        <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-10 text-center">
-          <Store size={32} className="mx-auto text-[var(--dim)]" />
-          <p className="mt-3 font-semibold">Nothing for sale yet.</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">Artists list a track download or a merch item, set their own price on it, and it lands right here. First listing sets the tone.</p>
-          <button type="button" onClick={() => setShowSell(true)} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">List the first item</button>
-        </div>
-      )}
-      {products.length > 0 && visible.length === 0 && (
-        <p className="mt-6 text-sm text-[var(--dim)]">Nothing matches that search — try a different word or filter.</p>
-      )}
-
-      {live.length > 0 && (
-        <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {live.map((p) => (
-            <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} onToggleActive={() => toggleActive.mutate({ id: p.id, active: false })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
-          ))}
-        </ul>
-      )}
-
-      {paused.length > 0 && (
-        <>
-          <h3 className="font-display mt-8 text-base">PAUSED — NOT ON SALE</h3>
-          <p className="mt-1 text-sm text-[var(--dim)]">These are saved but buyers can't buy them until they're relisted.</p>
-          <ul className="mt-3 grid gap-4 opacity-75 sm:grid-cols-2 lg:grid-cols-3">
-            {paused.map((p) => (
-              <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} onToggleActive={() => toggleActive.mutate({ id: p.id, active: true })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
-            ))}
-          </ul>
-        </>
-      )}
-
-      <div className="mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <p className="text-sm text-[#cfcfd4]">Sales are recorded here the second they come in, with the 90/10 split locked in — <span className="font-bold text-white">artist keeps {shopSplit.artistPercent}%, platform takes {shopSplit.platformPercent}%</span> on music and merch alike. Real payouts and download delivery go live once Stripe is connected. Stripe's own processing fee (about 2.9% + 30¢) is charged by Stripe on top of this split when payments go live. {listenerName ? "" : ""}</p>
-      </div>
-
-      <h3 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Recent sales</h3>
-      {orders.length === 0 && <p className="mt-3 text-sm text-[var(--dim)]">No sales yet. When someone buys a track or merch, it shows up here with its split.</p>}
-      <ul className="mt-3 space-y-2">
-        {orders.map((o) => (
-          <li key={o.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="text-sm"><span className="font-bold">{o.buyerName}</span> bought <span className="font-semibold">{o.productTitle ?? "a shop item"}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}{o.artistName && <span className="text-[var(--dim)]"> · {o.artistName}</span>}</p>
-              <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? "Music download" : o.productKind === "merch" ? "Merch" : "Shop"} · Artist gets {money(o.artistShareCents)} ({shopSplit.artistPercent}%) · Platform gets {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
-            <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function ShopProductCard({ product, onBuy, onPlayTrack, onToggleActive, onDelete, confirmDelete, onAskDelete, onCancelDelete, busy }: {
+function ShopProductCard({ product, onBuy, onPlayTrack, showManage, onToggleActive, onDelete, confirmDelete, onAskDelete, onCancelDelete, busy }: {
   product: ShopProduct;
   onBuy: () => void;
   onPlayTrack: (trackId: number) => void;
-  onToggleActive: () => void;
-  onDelete: () => void;
-  confirmDelete: boolean;
-  onAskDelete: () => void;
-  onCancelDelete: () => void;
-  busy: boolean;
+  showManage?: boolean;
+  onToggleActive?: () => void;
+  onDelete?: () => void;
+  confirmDelete?: boolean;
+  onAskDelete?: () => void;
+  onCancelDelete?: () => void;
+  busy?: boolean;
 }) {
   const img = product.imageUrl ?? product.coverUrl ?? (product.kind === "track" ? defaultCover : null);
   const artistKeeps = product.priceCents - Math.round(product.priceCents * 0.1);
@@ -5195,6 +5072,7 @@ function ShopProductCard({ product, onBuy, onPlayTrack, onToggleActive, onDelete
               <button type="button" aria-label={`Play ${product.trackTitle ?? product.title}`} onClick={() => onPlayTrack(product.trackId!)} className="flex h-10 w-10 items-center justify-center rounded-[var(--radius)] border border-[var(--border)]"><Play size={16} className="ml-0.5" /></button>
             )}
           </div>
+          {showManage && (
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={onToggleActive} className="rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">{product.active ? "Pause listing" : "Relist"}</button>
             {confirmDelete ? (
@@ -5206,6 +5084,7 @@ function ShopProductCard({ product, onBuy, onPlayTrack, onToggleActive, onDelete
               <button type="button" aria-label={`Remove ${product.title} from the shop`} onClick={onAskDelete} className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--dim)]"><Trash2 size={13} /> Remove</button>
             )}
           </div>
+          )}
         </div>
       </div>
     </li>
