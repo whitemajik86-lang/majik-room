@@ -549,35 +549,6 @@ export function App() {
 
         {data && tab === "listen" && (
           <section aria-label="Track feed" className="pt-4">
-            {data.newArtistSpotlight.length > 0 && (
-              <div className="mb-4 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1d0518] p-4">
-                <h3 className="font-display flex items-center gap-2 text-base text-white">
-                  <Sparkles size={17} className="text-[var(--accent)]" /> NEW IN THE ROOM
-                </h3>
-                <p className="mt-1 text-sm text-[#f3d9de]">Fresh artists who just joined — check out their profile and give them a listen.</p>
-                <ul className="mt-3 space-y-2">
-                  {data.newArtistSpotlight.map((artist) => (
-                    <li key={artist.id} className="flex items-center gap-3 rounded-[var(--radius)] bg-[var(--surface)] px-3 py-2">
-                      <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold leading-tight">{artist.name}</p>
-                        <p className="truncate text-xs text-[var(--dim)]">
-                          {artist.tagline || "New artist on The Majik Room"}
-                          {artist.genre && <> · {artist.genre}</>}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openProfile(artist.id)}
-                        className="shrink-0 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)]"
-                      >
-                        View profile
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <label className="relative flex-1">
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
