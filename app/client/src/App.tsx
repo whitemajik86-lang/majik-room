@@ -2481,6 +2481,10 @@ function ImagePicker({
   );
 }
 
+// One section at a time behind buttons on a profile — Songs open by
+// default, never a long stacked list.
+type ProfileTab = "songs" | "shop" | "submit" | "tips" | "stats" | "host" | "studio" | "review";
+
 function ProfileView({
   data,
   focusArtistId,
@@ -2531,8 +2535,8 @@ function ProfileView({
   const tracks = data.tracks;
   const liveSessions = data.liveSessions;
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [showReview, setShowReview] = useState(false);
   const [expandedTrackId, setExpandedTrackId] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<ProfileTab>("songs");
   const [claimError, setClaimError] = useState("");
   const claim = useMutation({
     mutationFn: (artistId: number) => api.claimArtistProfile({ artistId }),
@@ -2549,6 +2553,9 @@ function ProfileView({
   const effectiveId = focusArtistId ?? viewer?.artistId ?? null;
   let artist = effectiveId != null ? artists.find((a) => a.id === effectiveId) ?? null : null;
   if (!artist && viewer?.artistId != null) artist = artists.find((a) => a.id === viewer.artistId) ?? null;
+
+  // Back to Songs whenever a different profile is opened.
+  useEffect(() => { setActiveTab("songs"); }, [effectiveId]);
 
   if (!artist) {
     if (!viewer) {
@@ -2576,6 +2583,31 @@ function ProfileView({
 
   const isOwnProfile = viewer?.artistId === artist.id;
   const pendingReports = data.reports.filter((r) => r.status === "pending").length;
+  const ownTracks = tracks.filter((t) => t.artistId === artist.id);
+  const viewerTracks = tracks.filter((t) => t.artistId === viewer?.artistId);
+  const submittableHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && (liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
+  const hostTakesSubmissions = artist.isHost && (liveSessions.some((s) => s.hostArtistId === artist.id) || artist.acceptOfflineSubmissions);
+  // Buttons for the sections on this profile — owner-only buttons only
+  // exist for the owner; visitors get Songs, Shop, and Submit a track
+  // when this host takes submissions.
+  const profileTabs: { id: ProfileTab; label: string; icon: ReactNode; badge?: number; badgeLabel?: string }[] = [
+    { id: "songs", label: "Songs", icon: <ListMusic size={16} /> },
+    { id: "shop", label: "Shop", icon: <ShoppingBag size={16} /> },
+  ];
+  if ((isOwnProfile && submittableHosts.length > 0) || (!isOwnProfile && hostTakesSubmissions)) {
+    profileTabs.push({ id: "submit", label: "Submit a track", icon: <ListPlus size={16} /> });
+  }
+  if (isOwnProfile) {
+    profileTabs.push(
+      { id: "studio", label: "Studio", icon: <Upload size={16} /> },
+      { id: "tips", label: "Tips", icon: <BadgeDollarSign size={16} /> },
+      { id: "stats", label: "Stats", icon: <BarChart3 size={16} /> },
+      { id: "host", label: "Host", icon: <RadioTower size={16} /> },
+    );
+  }
+  if (isOwnProfile && artist.isFounder) {
+    profileTabs.push({ id: "review", label: "Review", icon: <Flag size={16} />, badge: pendingReports, badgeLabel: `${pendingReports} reports waiting` });
+  }
 
   return (
     <section aria-label={`${artist.name} — profile`} className="pt-4">
@@ -2586,7 +2618,6 @@ function ProfileView({
 
       <div className="mt-4 space-y-4">
         {[artist].map((artist) => {
-          const own = tracks.filter((t) => t.artistId === artist.id);
           // Stats are private: only the logged-in account that owns this
           // profile sees them. Everyone else sees the profile without the
           // stats line — the numbers never even reach their browser.
@@ -2636,21 +2667,6 @@ function ProfileView({
                     )}
                   </p>
                   <p className="mt-1 whitespace-pre-wrap text-sm text-[#cfcfd4]">{artist.bio || "No bio yet — hit Edit profile and tell people who you are."}</p>
-                  {isOwnProfile && (
-                    <p className="mt-2 text-xs text-[var(--dim)]">
-                      <span className="font-bold text-white">Your stats — only you see these: </span>
-                      {artist.trackCount} tracks · {artist.totalPlays.toLocaleString()} plays · {artist.followerCount} followers · {money(artist.tipsCents)} kept from tips
-                      {artist.tipsGrossCents > 0 && (
-                        <span> ({money(artist.tipsGrossCents)} tipped · platform 10% {money(artist.platformCutFromTipsCents)})</span>
-                      )}
-                      {artist.isHost && artist.boostCount > 0 && (
-                        <span> · {money(artist.boostEarningsCents)} kept from {artist.boostCount} boost{artist.boostCount === 1 ? "" : "s"} on their station ({money(artist.boostsGrossCents)} boosted · platform 10% {money(artist.platformCutFromBoostsCents)})</span>
-                      )}
-                      {artist.shopProductCount > 0 && (
-                        <span> · {artist.shopProductCount} shop item{artist.shopProductCount === 1 ? "" : "s"}{artist.shopSalesCount > 0 ? ` · ${money(artist.shopEarningsCents)} kept from shop sales (${money(artist.shopGrossCents)} sold · platform 10% ${money(artist.platformCutFromShopCents)})` : ""}</span>
-                      )}
-                    </p>
-                  )}
                   {artist.followers.length > 0 && <p className="mt-1 text-xs text-[var(--dim)]">Followed by {artist.followers.slice(0, 6).join(", ")}{artist.followers.length > 6 ? ` and ${artist.followers.length - 6} more` : ""}</p>}
                   {artist.badges.length > 0 && <div className="mt-2"><BadgeRow badges={artist.badges} limit={5} /></div>}
                 </div>
@@ -2684,72 +2700,101 @@ function ProfileView({
               {claimError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{claimError}</p>}
               {editingId === artist.id && <ArtistEditForm artist={artist} onDone={() => setEditingId(null)} />}
               <ArtistGallery artist={artist} />
-              {own.length > 0 && (
-                <ul className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
-                  {own.map((track) => (
-                    <TrackRow
-                      key={track.id}
-                      track={track}
-                      comments={data.comments.filter((c) => c.trackId === track.id)}
-                      listenerName={listenerName}
-                      onListenerNameChange={onListenerNameChange}
-                      expanded={expandedTrackId === track.id}
-                      onToggleComments={() => setExpandedTrackId(expandedTrackId === track.id ? null : track.id)}
-                      isCurrent={track.id === currentId}
-                      playing={playing && track.id === currentId}
-                      liked={likedTrackIds.has(track.id)}
-                      isSaved={savedTrackIds.has(track.id)}
-                      onPlay={() => onPlay(track)}
-                      onLike={() => onLikeTrack(track)}
-                      onTip={() => onTip(artist, track)}
-                      onBoost={() => onBoost(track)}
-                      onReport={() => onReport(track)}
-                      onOpenPlaylists={() => onOpenPlaylists(track)}
-                      onArtist={() => onOpenArtist(track.artistId)}
-                      championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
-                    />
-                  ))}
-                </ul>
-              )}
               </div>
             </article>
           );
         })}
       </div>
 
-      {isOwnProfile && (
-        <OwnProfileTools
-          data={data}
-          artist={artist}
-          viewer={viewer}
-          onBuy={onBuy}
-          onPlayTrack={onPlayTrack}
-          onGoLive={onGoLive}
-        />
+      <div role="tablist" aria-label="Profile sections" className="mt-4 flex gap-1 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
+        {profileTabs.map((t) => (
+          <TabButton key={t.id} active={activeTab === t.id} onClick={() => setActiveTab(t.id)} icon={t.icon} label={t.label} badge={t.badge} badgeLabel={t.badgeLabel} />
+        ))}
+      </div>
+
+      {activeTab === "songs" && (
+        <div className="mt-4">
+          <h3 className="font-display text-lg">SONGS</h3>
+          {ownTracks.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--dim)]">No songs on this profile yet.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+              {ownTracks.map((track) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  comments={data.comments.filter((c) => c.trackId === track.id)}
+                  listenerName={listenerName}
+                  onListenerNameChange={onListenerNameChange}
+                  expanded={expandedTrackId === track.id}
+                  onToggleComments={() => setExpandedTrackId(expandedTrackId === track.id ? null : track.id)}
+                  isCurrent={track.id === currentId}
+                  playing={playing && track.id === currentId}
+                  liked={likedTrackIds.has(track.id)}
+                  isSaved={savedTrackIds.has(track.id)}
+                  onPlay={() => onPlay(track)}
+                  onLike={() => onLikeTrack(track)}
+                  onTip={() => onTip(artist, track)}
+                  onBoost={() => onBoost(track)}
+                  onReport={() => onReport(track)}
+                  onOpenPlaylists={() => onOpenPlaylists(track)}
+                  onArtist={() => onOpenArtist(track.artistId)}
+                  championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
-      {!isOwnProfile && artist.isHost && (
-        <SubmitToHostPanel
-          hosts={[artist]}
-          ownTracks={tracks.filter((t) => t.artistId === viewer?.artistId)}
-          submitterName={viewer?.displayName ?? ""}
-          sessions={liveSessions}
-          offlineSubmissions={data.offlineSubmissions}
-          viewer={viewer}
-          onNeedLogin={onNeedLogin}
-        />
+      {activeTab === "shop" && (
+        <ShopManagerSection artist={artist} products={data.shopProducts} orders={data.shopOrders} tracks={data.tracks} shopSplit={data.shopSplit} onBuy={onBuy} onPlayTrack={onPlayTrack} isOwner={isOwnProfile} />
       )}
 
-      {isOwnProfile && artist.isFounder && (
+      {activeTab === "submit" && isOwnProfile && (
+        <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} />
+      )}
+
+      {activeTab === "submit" && !isOwnProfile && (
+        <SubmitToHostPanel hosts={[artist]} ownTracks={viewerTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} />
+      )}
+
+      {activeTab === "studio" && isOwnProfile && (
+        <UploadTrackForm artist={artist} tracks={ownTracks} />
+      )}
+
+      {activeTab === "tips" && isOwnProfile && (
+        <TipsReceivedSection artist={artist} tips={data.tips} tipSplit={data.tipSplit} />
+      )}
+
+      {activeTab === "stats" && isOwnProfile && (
         <div className="mt-8">
-          <button
-            type="button"
-            onClick={() => setShowReview((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-bold"
-          >
-            <Flag size={16} className="text-[var(--accent)]" /> Review queue {pendingReports > 0 ? `(${pendingReports} waiting)` : "— clear"}
-          </button>
-          {showReview && <ReviewTab reports={data.reports} onPlayTrack={onPlayTrack} />}
+          <h3 className="font-display text-lg">YOUR STATS</h3>
+          <p className="mt-1 text-sm text-[var(--dim)]">Only you see these — nobody else's browser even gets the numbers.</p>
+          <p className="mt-3 text-sm text-[#cfcfd4]">
+            <span className="font-bold text-white">Your stats: </span>
+            {artist.trackCount} tracks · {artist.totalPlays.toLocaleString()} plays · {artist.followerCount} followers · {money(artist.tipsCents)} kept from tips
+            {artist.tipsGrossCents > 0 && (
+              <span> ({money(artist.tipsGrossCents)} tipped · platform 10% {money(artist.platformCutFromTipsCents)})</span>
+            )}
+            {artist.isHost && artist.boostCount > 0 && (
+              <span> · {money(artist.boostEarningsCents)} kept from {artist.boostCount} boost{artist.boostCount === 1 ? "" : "s"} on their station ({money(artist.boostsGrossCents)} boosted · platform 10% {money(artist.platformCutFromBoostsCents)})</span>
+            )}
+            {artist.shopProductCount > 0 && (
+              <span> · {artist.shopProductCount} shop item{artist.shopProductCount === 1 ? "" : "s"}{artist.shopSalesCount > 0 ? ` · ${money(artist.shopEarningsCents)} kept from shop sales (${money(artist.shopGrossCents)} sold · platform 10% ${money(artist.platformCutFromShopCents)})` : ""}</span>
+            )}
+          </p>
+        </div>
+      )}
+
+      {activeTab === "host" && isOwnProfile && (
+        <HostSection data={data} artist={artist} onGoLive={onGoLive} />
+      )}
+
+      {activeTab === "review" && isOwnProfile && artist.isFounder && (
+        <div className="mt-8">
+          <h3 className="font-display text-lg">REVIEW QUEUE {pendingReports > 0 ? `(${pendingReports} waiting)` : "— clear"}</h3>
+          <ReviewTab reports={data.reports} onPlayTrack={onPlayTrack} />
         </div>
       )}
     </section>
@@ -3198,7 +3243,9 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
   );
 }
 
-function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy, onPlayTrack }: {
+// The shop on a profile: visitors see the artist's products to buy,
+// the owner sees the same grid plus listing and sales management.
+function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy, onPlayTrack, isOwner }: {
   artist: Artist;
   products: ShopProduct[];
   orders: ShopOrder[];
@@ -3206,6 +3253,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
   shopSplit: Platform["shopSplit"];
   onBuy: (p: ShopProduct) => void;
   onPlayTrack: (trackId: number) => void;
+  isOwner: boolean;
 }) {
   const queryClient = useQueryClient();
   const [showSell, setShowSell] = useState(false);
@@ -3213,6 +3261,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
   const [manageError, setManageError] = useState("");
   const ownTracks = tracks.filter((t) => t.artistId === artist.id);
   const ownProducts = products.filter((p) => p.artistId === artist.id);
+  const visibleProducts = isOwner ? ownProducts : ownProducts.filter((p) => p.active);
   const ownOrders = orders.filter((o) => o.artistId === artist.id);
 
   const remove = useMutation({
@@ -3229,39 +3278,49 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
   return (
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="font-display text-lg">YOUR SHOP</h3>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">YOU KEEP {shopSplit.artistPercent}% · PLATFORM {shopSplit.platformPercent}%</span>
-        <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
-          <Plus size={16} /> Sell in the shop
-        </button>
+        <h3 className="font-display text-lg">{isOwner ? "YOUR SHOP" : "SHOP"}</h3>
+        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">ARTIST KEEPS {shopSplit.artistPercent}% · PLATFORM {shopSplit.platformPercent}%</span>
+        {isOwner && (
+          <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
+            <Plus size={16} /> Sell in the shop
+          </button>
+        )}
       </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep {shopSplit.artistPercent}%, platform takes {shopSplit.platformPercent}%.</p>
+      {isOwner ? (
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep {shopSplit.artistPercent}%, platform takes {shopSplit.platformPercent}%.</p>
+      ) : (
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Tracks and merch from {artist.name} — every item carries a price they picked.</p>
+      )}
       {showSell && <ShopSellForm artists={[artist]} tracks={ownTracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
       {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
-      {ownProducts.length === 0 && !showSell && <p className="mt-3 text-sm text-[var(--dim)]">Nothing listed yet — list a track download or a merch item and it lands in the Shop.</p>}
-      {ownProducts.length > 0 && (
+      {visibleProducts.length === 0 && !showSell && <p className="mt-3 text-sm text-[var(--dim)]">{isOwner ? "Nothing listed yet — list a track download or a merch item and it lands in the Shop." : "Nothing in the shop yet."}</p>}
+      {visibleProducts.length > 0 && (
         <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {ownProducts.map((p) => (
-            <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} showManage onToggleActive={() => toggleActive.mutate({ id: p.id, active: !p.active })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
+          {visibleProducts.map((p) => (
+            <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} showManage={isOwner} onToggleActive={() => toggleActive.mutate({ id: p.id, active: !p.active })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
           ))}
         </ul>
       )}
-      <h4 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Your sales</h4>
-      {ownOrders.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--dim)]">No sales yet. When someone buys one of your items, it shows up here with its split.</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {ownOrders.map((o) => (
-            <li key={o.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="text-sm"><span className="font-bold">{o.buyerName}</span> bought <span className="font-semibold">{o.productTitle ?? "a shop item"}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
-                <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
-              </div>
-              <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? "Music download" : o.productKind === "merch" ? "Merch" : "Shop"} · You get {money(o.artistShareCents)} ({shopSplit.artistPercent}%) · Platform gets {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-            </li>
-          ))}
-        </ul>
+      {isOwner && (
+        <>
+          <h4 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">Your sales</h4>
+          {ownOrders.length === 0 ? (
+            <p className="mt-3 text-sm text-[var(--dim)]">No sales yet. When someone buys one of your items, it shows up here with its split.</p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {ownOrders.map((o) => (
+                <li key={o.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="text-sm"><span className="font-bold">{o.buyerName}</span> bought <span className="font-semibold">{o.productTitle ?? "a shop item"}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
+                    <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? "Music download" : o.productKind === "merch" ? "Merch" : "Shop"} · You get {money(o.artistShareCents)} ({shopSplit.artistPercent}%) · Platform gets {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );
@@ -3422,27 +3481,6 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
       )}
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} />
     </div>
-  );
-}
-
-function OwnProfileTools({ data, artist, viewer, onBuy, onPlayTrack, onGoLive }: {
-  data: Platform;
-  artist: Artist;
-  viewer: Viewer | null;
-  onBuy: (p: ShopProduct) => void;
-  onPlayTrack: (trackId: number) => void;
-  onGoLive: () => void;
-}) {
-  const ownTracks = data.tracks.filter((t) => t.artistId === artist.id);
-  const submittableHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && (data.liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
-  return (
-    <>
-      <UploadTrackForm artist={artist} tracks={ownTracks} />
-      <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={data.liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} />
-      <ShopManagerSection artist={artist} products={data.shopProducts} orders={data.shopOrders} tracks={data.tracks} shopSplit={data.shopSplit} onBuy={onBuy} onPlayTrack={onPlayTrack} />
-      <TipsReceivedSection artist={artist} tips={data.tips} tipSplit={data.tipSplit} />
-      <HostSection data={data} artist={artist} onGoLive={onGoLive} />
-    </>
   );
 }
 
