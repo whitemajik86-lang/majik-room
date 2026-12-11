@@ -758,11 +758,16 @@ async function requirePlaylistOwner(ctx: Ctx, playlistId: number, ownerName: str
   }
 }
 
-async function requireQueueItemOwner(ctx: Ctx, queueItemId: number, listenerName: string): Promise<void> {
+async function requireQueueItemOwner(
+  ctx: Ctx,
+  queueItemId: number,
+  identity: string | null,
+  legacyNames: Set<string>,
+): Promise<void> {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.listenerQueue).where(eq(schema.listenerQueue.id, queueItemId)).limit(1);
   const item = rows[0];
-  if (item && item.listenerName.trim().toLowerCase() !== listenerName.trim().toLowerCase()) {
+  if (item && !ownsListenerRow(identity, legacyNames, item.ownerKey, item.listenerName)) {
     throw new Error("That's not your queue — only the listener who queued it can remove it.");
   }
 }
@@ -979,14 +984,40 @@ async function withdrawTrackFromBattle(
     .where(eq(schema.battles.id, battle.id));
 }
 
-// Battle vote identity — nobody types a name to vote anymore. A logged-in
-// voter is tied to their account; a logged-out voter is tied to the
-// per-browser id their browser sends. Either way it's one vote per listener
-// per matchup, and the key itself never leaves the server.
-function battleVoterIdentity(ctx: Ctx, voterKey?: string | null): string | null {
+// Caller identity — the same key battles, saved songs, queue entries and
+// spend are all bound to. A logged-in caller is tied to their account;
+// a logged-out caller is tied to the per-browser id their browser sends.
+// Either way it's one identity per listener, and the key itself never
+// leaves the server.
+function callerIdentity(ctx: Ctx, voterKey?: string | null): string | null {
   if (ctx.user) return `user:${ctx.user.id}`;
   const key = (voterKey ?? "").trim();
   return key ? `anon:${key}` : null;
+}
+
+// Names a logged-in caller owns for rows written before owner keys
+// existed: their account display name and their artist profile name,
+// lowercased. A legacy listener row carries only a typed name, so it
+// comes back only to the logged-in account that owns that name — never
+// to a logged-out caller who merely knows it.
+async function legacyOwnedNames(ctx: Ctx): Promise<Set<string>> {
+  const names = new Set<string>();
+  if (!ctx.user) return names;
+  names.add(ctx.user.displayName.trim().toLowerCase());
+  if (ctx.user.artistId != null) {
+    const rows = await ctx.db<typeof schema>().select().from(schema.artists).where(eq(schema.artists.id, ctx.user.artistId)).limit(1);
+    if (rows[0]) names.add(rows[0].name.trim().toLowerCase());
+  }
+  return names;
+}
+
+// A listener row belongs to the caller when its owner key is the caller's
+// browser/account identity, or — for rows written before owner keys
+// existed — when the caller is logged in as the account that owns the
+// name on the row.
+function ownsListenerRow(identity: string | null, legacyNames: Set<string>, ownerKey: string | null, name: string): boolean {
+  if (ownerKey != null) return identity != null && ownerKey === identity;
+  return legacyNames.has(name.trim().toLowerCase());
 }
 
 type FreeHostMonthRow = typeof schema.hostFreeMonths.$inferSelect;
@@ -1025,11 +1056,11 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
   return grants;
 }
 
-async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string): Promise<z.infer<typeof platformResponse>> {
+async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof platformResponse>> {
   const db = ctx.db<typeof schema>();
-  // The listener's display name, lowercased — used to scope private
-  // listener data (saved songs, queue, spend totals) to that listener only.
-  const listenerKey = (listenerName ?? "").trim().toLowerCase();
+  // Private listener data (saved songs, queue, spend totals) is bound to
+  // the caller's browser/account identity, so knowing someone's display
+  // name is never enough to read their rows.
   // Settle spent free months first, so host rows loaded below already
   // include the $2.99/mo plan a just-expired grant moves onto.
   const grantRows = await settleExpiredFreeHostMonths(db);
@@ -1075,8 +1106,15 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
   const battleRows = await syncBattles(db, trackRows, allBattleResults);
   const allBattleVotes = await db.select().from(schema.battleVotes).orderBy(asc(schema.battleVotes.id));
   // Whose battle votes are these — so the client can mark "your vote" on
-  // the matchup without ever seeing anyone's voter key.
-  const myBattleIdentity = battleVoterIdentity(ctx, voterKey);
+  // the matchup without ever seeing anyone's voter key. The same identity
+  // binds the caller's saved songs, queue and spend below.
+  const identity = callerIdentity(ctx, voterKey);
+  const myBattleIdentity = identity;
+  // Names this caller owns on legacy rows (written before owner keys).
+  const legacyNames = await legacyOwnedNames(ctx);
+  // Does a listener row belong to this caller — by owner key, or by
+  // legacy name when logged in as the account that owns the name.
+  const ownsRow = (ownerKey: string | null, name: string): boolean => ownsListenerRow(identity, legacyNames, ownerKey, name);
 
   const photosByArtist = new Map<number, z.infer<typeof artistPhotoOut>[]>();
   for (const p of photoRows) {
@@ -1471,8 +1509,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
   const librarySaves: z.infer<typeof librarySaveOut>[] = [];
   for (const s of librarySaveRows) {
     // Saved songs are private to the listener who saved them — only
-    // that listener's own rows ride in this payload.
-    if (listenerKey === "" || s.listenerName.trim().toLowerCase() !== listenerKey) continue;
+    // rows owned by this caller's browser/account (or legacy rows under
+    // a name their account owns) ride in this payload.
+    if (!ownsRow(s.ownerKey, s.listenerName)) continue;
     const track = trackById.get(s.trackId);
     librarySaves.push({
       id: s.id,
@@ -1489,7 +1528,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
   for (const q of queueRows) {
     // Same as saved songs: the queue is private to the listener who
     // queued the tracks.
-    if (listenerKey === "" || q.listenerName.trim().toLowerCase() !== listenerKey) continue;
+    if (!ownsRow(q.ownerKey, q.listenerName)) continue;
     const track = trackById.get(q.trackId);
     queueItems.push({
       id: q.id,
@@ -1932,16 +1971,28 @@ async function loadPlatform(ctx: Ctx, voterKey?: string, listenerName?: string):
       entry.tipsKeptCents = 0;
     }
   }
-  // Listener spend totals are private to that listener — everyone else
-  // sees zeros, and the top-listeners lists (same objects) carry the
-  // same zeros. Counts and scores stay: they rank the leaderboard.
+  // Listener spend totals are private to that listener — each name's
+  // money comes only from rows this caller owns (their browser/account
+  // identity, or a legacy row under a name their account owns). A caller
+  // who merely knows a listener's name sees zeros, and two listeners
+  // sharing a display name never see each other's spend. Counts and
+  // scores stay: they rank the leaderboard.
+  const myTipsCents = new Map<string, number>();
+  const myBoostsCents = new Map<string, number>();
+  const myPurchasesCents = new Map<string, number>();
+  const addMySpend = (map: Map<string, number>, name: string, cents: number, ownerKey: string | null) => {
+    if (!ownsRow(ownerKey, name)) return;
+    const key = name.trim().toLowerCase();
+    map.set(key, (map.get(key) ?? 0) + cents);
+  };
+  for (const tip of allTips) addMySpend(myTipsCents, tip.tipperName, tip.amountCents, tip.ownerKey);
+  for (const b of allBoosts) addMySpend(myBoostsCents, b.boosterName, b.amountCents, b.ownerKey);
+  for (const o of allShopOrders) addMySpend(myPurchasesCents, o.buyerName, o.amountCents, o.ownerKey);
   for (const entry of allListeners) {
-    if (entry.name !== listenerKey) {
-      entry.tipsCents = 0;
-      entry.boostsCents = 0;
-      entry.purchasesCents = 0;
-      entry.totalSpendCents = 0;
-    }
+    entry.tipsCents = myTipsCents.get(entry.name) ?? 0;
+    entry.boostsCents = myBoostsCents.get(entry.name) ?? 0;
+    entry.purchasesCents = myPurchasesCents.get(entry.name) ?? 0;
+    entry.totalSpendCents = entry.tipsCents + entry.boostsCents + entry.purchasesCents;
   }
 
   return {
@@ -2348,18 +2399,17 @@ export const Actions = {
   getPlatform: defineAction({
     description: "Returns the whole platform: artist profiles with badges, crowns and trophies earned from real platform activity (battle champions hold a crown on their profile, hosts earn station trophies, top listeners earn badges — all computed from the platform's own rows, plus a listenerProfiles list carrying every listener's earned badges), tracks with playable audio URLs, recent tips, totals, charts — top tracks by plays/likes/reactions/comments/boosts, top artists and top hosts in different categories, top listeners, and genre charts, all computed from real platform rows — plus the Battle of the Songs: one king-of-the-hill matchup per genre with the current champion, challenger, live vote counts, and recent battle results. Live sessions carry their Auto DJ state — a host can hand the station to Auto DJ, which keeps it playing on its own (boosted tracks first, then submissions, then the queue) until the host takes over.",
     request: z.object({
-      // The voter's per-browser id (logged-out voters only) — lets the
-      // platform mark which battle vote is theirs. Logged-in voters are
-      // identified by their account instead.
+      // The caller's per-browser id (logged-out callers only) — lets the
+      // platform mark which battle vote is theirs and scope private
+      // listener data (saved songs, queue, spend totals) to their own
+      // browser. Logged-in callers are identified by their account
+      // instead. A supplied display name is never enough to read
+      // another listener's rows.
       voterKey: z.string().trim().max(80).optional(),
-      // The listener's display name (typed by them on the site). It scopes
-      // private listener data — saved songs, queue, and their own spend
-      // totals — so nobody else's private rows ride in this payload.
-      listenerName: z.string().trim().max(60).optional(),
     }),
     response: platformResponse,
     async handler(ctx, args) {
-      return loadPlatform(ctx, args.voterKey, args.listenerName);
+      return loadPlatform(ctx, args.voterKey);
     },
   }),
 
@@ -2855,6 +2905,10 @@ export const Actions = {
       tipperName: z.string().trim().min(1).max(60),
       amountCents: z.number().int().min(50).max(100_000),
       message: z.string().trim().max(300).default(""),
+      // Per-browser id (logged-out tippers only) — the tip's spend is
+      // bound to it, so only this browser or the tipping account can
+      // see it in their totals.
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({
       id: z.number(),
@@ -2875,6 +2929,7 @@ export const Actions = {
           artistId: args.artistId,
           trackId: args.trackId,
           tipperName,
+          ownerKey: callerIdentity(ctx, args.voterKey),
           amountCents: args.amountCents,
           platformFeeCents,
           artistShareCents,
@@ -2901,6 +2956,8 @@ export const Actions = {
       boosterName: z.string().trim().min(1).max(60),
       amountCents: z.number().int().min(HOST_BOOST_MIN_CENTS).max(HOST_BOOST_MAX_CENTS),
       message: z.string().trim().max(300).default(""),
+      // Per-browser id (logged-out boosters only) — same owner key as tips.
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({
       id: z.number(),
@@ -2951,6 +3008,7 @@ export const Actions = {
           trackId: args.trackId,
           hostArtistId: args.hostArtistId,
           boosterName,
+          ownerKey: callerIdentity(ctx, args.voterKey),
           amountCents: args.amountCents,
           platformFeeCents,
           hostShareCents,
@@ -3300,6 +3358,8 @@ export const Actions = {
       productId: z.number().int().positive(),
       buyerName: z.string().trim().min(1).max(60),
       quantity: z.number().int().min(1).max(20).default(1),
+      // Per-browser id (logged-out buyers only) — same owner key as tips.
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({
       id: z.number(),
@@ -3324,6 +3384,7 @@ export const Actions = {
         .values({
           productId: args.productId,
           buyerName,
+          ownerKey: callerIdentity(ctx, args.voterKey),
           quantity: args.quantity,
           amountCents,
           platformFeeCents,
@@ -4002,6 +4063,9 @@ export const Actions = {
     request: z.object({
       listenerName: z.string().trim().min(1).max(60),
       trackId: z.number().int().positive(),
+      // Per-browser id (logged-out savers only) — the save is bound to
+      // it, so only this browser or the saving account can read it back.
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({ id: z.number(), alreadySaved: z.boolean() }),
     async handler(ctx, args) {
@@ -4009,12 +4073,14 @@ export const Actions = {
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
       const listenerName = await resolveListenerName(ctx, args.listenerName);
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
       const existing = await db.select().from(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.trackId));
-      const dupe = existing.find((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
+      const dupe = existing.find((r) => ownsListenerRow(identity, legacyNames, r.ownerKey, r.listenerName));
       if (dupe) return { id: dupe.id, alreadySaved: true };
       const [row] = await db
         .insert(schema.librarySaves)
-        .values({ listenerName, trackId: args.trackId })
+        .values({ listenerName, ownerKey: identity, trackId: args.trackId })
         .returning();
       if (!row) throw new Error("saveToLibrary: insert returned no rows");
       ctx.invalidateQueries();
@@ -4027,13 +4093,16 @@ export const Actions = {
     request: z.object({
       listenerName: z.string().trim().min(1).max(60),
       trackId: z.number().int().positive(),
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      const listenerName = await resolveListenerName(ctx, args.listenerName);
+      await resolveListenerName(ctx, args.listenerName);
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
       const rows = await db.select().from(schema.librarySaves).where(eq(schema.librarySaves.trackId, args.trackId));
-      const match = rows.find((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
+      const match = rows.find((r) => ownsListenerRow(identity, legacyNames, r.ownerKey, r.listenerName));
       if (match) await db.delete(schema.librarySaves).where(eq(schema.librarySaves.id, match.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -4045,6 +4114,10 @@ export const Actions = {
     request: z.object({
       listenerName: z.string().trim().min(1).max(60),
       trackId: z.number().int().positive(),
+      // Per-browser id (logged-out listeners only) — the queue entry is
+      // bound to it, so only this browser or the queueing account can
+      // read it back.
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
@@ -4052,12 +4125,16 @@ export const Actions = {
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
       const listenerName = await resolveListenerName(ctx, args.listenerName);
-      const existing = await db.select().from(schema.listenerQueue).where(eq(schema.listenerQueue.listenerName, listenerName));
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
+      const existing = (await db.select().from(schema.listenerQueue)).filter((r) =>
+        ownsListenerRow(identity, legacyNames, r.ownerKey, r.listenerName),
+      );
       // Use max sortOrder + 1 so order stays stable even after removals
       const maxOrder = existing.reduce((m, r) => Math.max(m, r.sortOrder), -1);
       const [row] = await db
         .insert(schema.listenerQueue)
-        .values({ listenerName, trackId: args.trackId, sortOrder: maxOrder + 1 })
+        .values({ listenerName, ownerKey: identity, trackId: args.trackId, sortOrder: maxOrder + 1 })
         .returning();
       if (!row) throw new Error("addToQueue: insert returned no rows");
       ctx.invalidateQueries();
@@ -4067,12 +4144,14 @@ export const Actions = {
 
   removeFromQueue: defineAction({
     description: "Removes one item from a listener's Up Next queue by its queue id.",
-    request: z.object({ id: z.number().int().positive(), listenerName: z.string().trim().min(1).max(60) }),
+    request: z.object({ id: z.number().int().positive(), listenerName: z.string().trim().min(1).max(60), voterKey: z.string().trim().max(80).optional() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      const listenerName = await resolveListenerName(ctx, args.listenerName);
-      await requireQueueItemOwner(ctx, args.id, listenerName);
+      await resolveListenerName(ctx, args.listenerName);
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
+      await requireQueueItemOwner(ctx, args.id, identity, legacyNames);
       await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -4081,13 +4160,15 @@ export const Actions = {
 
   clearQueue: defineAction({
     description: "Clears a listener's whole Up Next queue.",
-    request: z.object({ listenerName: z.string().trim().min(1).max(60) }),
+    request: z.object({ listenerName: z.string().trim().min(1).max(60), voterKey: z.string().trim().max(80).optional() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      const listenerName = await resolveListenerName(ctx, args.listenerName);
+      await resolveListenerName(ctx, args.listenerName);
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
       const rows = await db.select().from(schema.listenerQueue);
-      const mine = rows.filter((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
+      const mine = rows.filter((r) => ownsListenerRow(identity, legacyNames, r.ownerKey, r.listenerName));
       for (const r of mine) {
         await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, r.id));
       }
@@ -4102,13 +4183,16 @@ export const Actions = {
       id: z.number().int().positive(),
       direction: z.enum(["up", "down"]),
       listenerName: z.string().trim().min(1).max(60),
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      const listenerName = await resolveListenerName(ctx, args.listenerName);
+      await resolveListenerName(ctx, args.listenerName);
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
       const all = await db.select().from(schema.listenerQueue).orderBy(asc(schema.listenerQueue.sortOrder), asc(schema.listenerQueue.id));
-      const mine = all.filter((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
+      const mine = all.filter((r) => ownsListenerRow(identity, legacyNames, r.ownerKey, r.listenerName));
       const idx = mine.findIndex((r) => r.id === args.id);
       if (idx < 0) return { ok: true };
       const swapIdx = args.direction === "up" ? idx - 1 : idx + 1;
@@ -4127,11 +4211,14 @@ export const Actions = {
     request: z.object({
       listenerName: z.string().trim().min(1).max(60),
       playlistId: z.number().int().positive(),
+      voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({ ok: z.boolean(), count: z.number() }),
     async handler(ctx, args): Promise<{ ok: boolean; count: number }> {
       const db = ctx.db<typeof schema>();
       const listenerName = await resolveListenerName(ctx, args.listenerName);
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
       const plRows = await db.select().from(schema.playlists).where(eq(schema.playlists.id, args.playlistId)).limit(1);
       if (plRows.length === 0) throw new Error("That playlist doesn't exist anymore.");
       const items = await db
@@ -4142,13 +4229,13 @@ export const Actions = {
       if (items.length === 0) throw new Error("That playlist is empty — add some tracks first.");
       // Clear existing queue for this listener
       const existingQueue = await db.select().from(schema.listenerQueue);
-      const mine = existingQueue.filter((r) => r.listenerName.trim().toLowerCase() === listenerName.trim().toLowerCase());
+      const mine = existingQueue.filter((r) => ownsListenerRow(identity, legacyNames, r.ownerKey, r.listenerName));
       for (const r of mine) {
         await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.id, r.id));
       }
       for (let i = 0; i < items.length; i++) {
         const item = items[i]!;
-        await db.insert(schema.listenerQueue).values({ listenerName, trackId: item.trackId, sortOrder: i });
+        await db.insert(schema.listenerQueue).values({ listenerName, ownerKey: identity, trackId: item.trackId, sortOrder: i });
       }
       ctx.invalidateQueries();
       return { ok: true, count: items.length };
@@ -4198,7 +4285,7 @@ export const Actions = {
       // in, or to the browser when not. No name is asked for. The display
       // name is only recorded for logged-in voters, so their votes still
       // count toward their listener badges; anonymous votes carry none.
-      const identity = battleVoterIdentity(ctx, args.voterKey);
+      const identity = callerIdentity(ctx, args.voterKey);
       if (!identity) throw new Error("Vote again — your browser didn't send an id with it.");
       const displayName = ctx.user ? ctx.user.displayName : "";
       const roundVotes = await db.select().from(schema.battleVotes).where(eq(schema.battleVotes.battleId, battle.id));

@@ -12,10 +12,6 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "voterKey": {
       "name": "voterKey",
       "maxLength": 80
-    },
-    "listenerName": {
-      "name": "listenerName",
-      "maxLength": 60
     }
   },
   "seedFounder": {},
@@ -393,6 +389,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "message": {
       "name": "message",
       "maxLength": 300
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "sendBoost": {
@@ -427,6 +427,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "message": {
       "name": "message",
       "maxLength": 300
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "setHostBoostPricing": {
@@ -653,6 +657,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "min": 1,
       "max": 20
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "unfollowArtist": {
@@ -1063,6 +1071,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "removeFromLibrary": {
@@ -1078,6 +1090,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "addToQueue": {
@@ -1093,6 +1109,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "removeFromQueue": {
@@ -1108,6 +1128,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 60
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "clearQueue": {
@@ -1116,6 +1140,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 60
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "moveQueueItem": {
@@ -1134,6 +1162,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 60
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "queuePlaylist": {
@@ -1149,6 +1181,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "voteBattle": {

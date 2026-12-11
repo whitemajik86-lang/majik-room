@@ -183,6 +183,13 @@
       "when": 1797003979332,
       "tag": "0026_free_host_months",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797006051689,
+      "tag": "0027_listener_owner_key",
+      "breakpoints": true
     }
   ]
 }

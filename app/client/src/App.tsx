@@ -472,12 +472,13 @@ export function App() {
       return "v-anon";
     }
   });
-  // The platform query is keyed by the listener's name: the server scopes
-  // private listener data (saved songs, queue, spend totals) to that name,
-  // so changing the name refetches with the new scope.
+  // The platform query is keyed by the listener's browser id: the server
+  // scopes private listener data (saved songs, queue, spend totals) to
+  // that browser (or the account when logged in), so knowing someone's
+  // display name is never enough to read their rows.
   const platform = useQuery({
-    queryKey: ["platform", listenerName.trim().toLowerCase()],
-    queryFn: () => api.getPlatform({ voterKey, listenerName: listenerName.trim() || undefined }),
+    queryKey: ["platform", voterKey],
+    queryFn: () => api.getPlatform({ voterKey }),
   });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -600,7 +601,7 @@ export function App() {
   const mySavedTrackIds = useMemo(() => new Set(mySaves.map((s) => s.trackId)), [mySaves]);
   const myQueue = useMemo(() => (data?.queueItems ?? []).filter((q) => q.listenerName.trim().toLowerCase() === myNameKey && myNameKey.length > 0).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id), [data, myNameKey]);
 
-  const removeQueueItemMut = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim() }), onError: () => {}, onSettled: invalidate });
+  const removeQueueItemMut = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim(), voterKey }), onError: () => {}, onSettled: invalidate });
 
   const playTrack = (track: Track) => {
     const audio = audioRef.current;
@@ -877,6 +878,7 @@ export function App() {
             viewer={viewer}
             onNeedLogin={() => setLoginOpen(true)}
             listenerName={listenerName}
+            voterKey={voterKey}
             onListenerNameChange={saveListenerName}
             onPlay={playTrack}
             currentId={currentId}
@@ -964,6 +966,7 @@ export function App() {
             tracks={tracks}
             listenerProfiles={data.listenerProfiles}
             listenerName={listenerName}
+            voterKey={voterKey}
             onListenerNameChange={saveListenerName}
             onPlay={playTrack}
             currentId={currentId}
@@ -995,6 +998,7 @@ export function App() {
         <TipPanel
           artist={tipTarget.artist}
           track={tipTarget.track}
+          voterKey={voterKey}
           onClose={() => setTipTarget(null)}
         />
       )}
@@ -1010,6 +1014,7 @@ export function App() {
           boostTiers={data.boostTiers}
           hostPercent={data.boostSplit.hostPercent}
           platformPercent={data.boostSplit.platformPercent}
+          voterKey={voterKey}
           onClose={() => setBoostTarget(null)}
         />
       )}
@@ -1020,6 +1025,7 @@ export function App() {
           platformPercent={data.shopSplit.platformPercent}
           artistPercent={data.shopSplit.artistPercent}
           defaultBuyerName={listenerName}
+          voterKey={voterKey}
           onClose={() => setBuyTarget(null)}
         />
       )}
@@ -1446,6 +1452,7 @@ function TrackRow({
   track,
   comments,
   listenerName,
+  voterKey,
   onListenerNameChange,
   expanded,
   onToggleComments,
@@ -1465,6 +1472,7 @@ function TrackRow({
   championGenre?: string;
   comments: TrackComment[];
   listenerName: string;
+  voterKey: string;
   onListenerNameChange: (n: string) => void;
   expanded: boolean;
   onToggleComments: () => void;
@@ -1485,17 +1493,17 @@ function TrackRow({
   const [libHint, setLibHint] = useState("");
   const [queueAdded, setQueueAdded] = useState(false);
   const saveMut = useMutation({
-    mutationFn: () => api.saveToLibrary({ listenerName: listenerName.trim(), trackId: track.id }),
+    mutationFn: () => api.saveToLibrary({ listenerName: listenerName.trim(), trackId: track.id, voterKey }),
     onSuccess: () => { setLibHint(""); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setLibHint(e instanceof Error ? e.message : "Couldn't save that track."),
   });
   const unsaveMut = useMutation({
-    mutationFn: () => api.removeFromLibrary({ listenerName: listenerName.trim(), trackId: track.id }),
+    mutationFn: () => api.removeFromLibrary({ listenerName: listenerName.trim(), trackId: track.id, voterKey }),
     onSuccess: () => { setLibHint(""); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setLibHint(e instanceof Error ? e.message : "Couldn't remove that save."),
   });
   const queueMut = useMutation({
-    mutationFn: () => api.addToQueue({ listenerName: listenerName.trim(), trackId: track.id }),
+    mutationFn: () => api.addToQueue({ listenerName: listenerName.trim(), trackId: track.id, voterKey }),
     onSuccess: () => { setLibHint(""); setQueueAdded(true); window.setTimeout(() => setQueueAdded(false), 1800); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setLibHint(e instanceof Error ? e.message : "Couldn't add that to your queue."),
   });
@@ -1672,7 +1680,7 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
   );
 }
 
-function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfiles, listenerName, onListenerNameChange, onPlay, currentId, playing, onOpenPlaylists, onGoListen }: { playlists: Playlist[]; librarySaves: LibrarySave[]; queueItems: QueueItem[]; tracks: Track[]; listenerProfiles: ListenerProfile[]; listenerName: string; onListenerNameChange: (n: string) => void; onPlay: (t: Track) => void; currentId: number | null; playing: boolean; onOpenPlaylists: (t: Track) => void; onGoListen: () => void }) {
+function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfiles, listenerName, voterKey, onListenerNameChange, onPlay, currentId, playing, onOpenPlaylists, onGoListen }: { playlists: Playlist[]; librarySaves: LibrarySave[]; queueItems: QueueItem[]; tracks: Track[]; listenerProfiles: ListenerProfile[]; listenerName: string; voterKey: string; onListenerNameChange: (n: string) => void; onPlay: (t: Track) => void; currentId: number | null; playing: boolean; onOpenPlaylists: (t: Track) => void; onGoListen: () => void }) {
   const queryClient = useQueryClient();
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["platform"] });
   const myKey = listenerName.trim().toLowerCase();
@@ -1699,12 +1707,12 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
   const updatePl = useMutation({ mutationFn: (id: number) => api.updatePlaylist({ id, title: editTitle.trim(), description: editDesc.trim(), ownerName: listenerName.trim() }), onSuccess: () => { setEditingPlaylistId(null); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't save that playlist.") });
   const deletePl = useMutation({ mutationFn: (id: number) => api.deletePlaylist({ id, ownerName: listenerName.trim() }), onSuccess: () => { setConfirmDeletePlaylistId(null); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't delete that playlist.") });
   const removeFromPl = useMutation({ mutationFn: (id: number) => api.removeTrackFromPlaylist({ id, ownerName: listenerName.trim() }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that track.") });
-  const unsave = useMutation({ mutationFn: (trackId: number) => api.removeFromLibrary({ listenerName: listenerName.trim(), trackId }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't unsave that track.") });
-  const addQueue = useMutation({ mutationFn: (trackId: number) => api.addToQueue({ listenerName: listenerName.trim(), trackId }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't add that to your queue.") });
-  const removeQueue = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim() }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that from your queue.") });
-  const clearQueueMut = useMutation({ mutationFn: () => api.clearQueue({ listenerName: listenerName.trim() }), onSuccess: () => { setConfirmClearQueue(false); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't clear your queue.") });
-  const moveQueue = useMutation({ mutationFn: (args: { id: number; direction: "up" | "down" }) => api.moveQueueItem({ id: args.id, direction: args.direction, listenerName: listenerName.trim() }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't move that track.") });
-  const queuePlaylistMut = useMutation({ mutationFn: (playlistId: number) => api.queuePlaylist({ listenerName: listenerName.trim(), playlistId }), onSuccess: (_d, playlistId) => { invalidate(); const pl = playlists.find((p) => p.id === playlistId); const firstId = pl?.items[0]?.trackId; const firstTrack = firstId != null ? tracks.find((t) => t.id === firstId) : undefined; if (firstTrack) onPlay(firstTrack); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't play that playlist.") });
+  const unsave = useMutation({ mutationFn: (trackId: number) => api.removeFromLibrary({ listenerName: listenerName.trim(), trackId, voterKey }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't unsave that track.") });
+  const addQueue = useMutation({ mutationFn: (trackId: number) => api.addToQueue({ listenerName: listenerName.trim(), trackId, voterKey }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't add that to your queue.") });
+  const removeQueue = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim(), voterKey }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't remove that from your queue.") });
+  const clearQueueMut = useMutation({ mutationFn: () => api.clearQueue({ listenerName: listenerName.trim(), voterKey }), onSuccess: () => { setConfirmClearQueue(false); invalidate(); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't clear your queue.") });
+  const moveQueue = useMutation({ mutationFn: (args: { id: number; direction: "up" | "down" }) => api.moveQueueItem({ id: args.id, direction: args.direction, listenerName: listenerName.trim(), voterKey }), onSuccess: invalidate, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't move that track.") });
+  const queuePlaylistMut = useMutation({ mutationFn: (playlistId: number) => api.queuePlaylist({ listenerName: listenerName.trim(), playlistId, voterKey }), onSuccess: (_d, playlistId) => { invalidate(); const pl = playlists.find((p) => p.id === playlistId); const firstId = pl?.items[0]?.trackId; const firstTrack = firstId != null ? tracks.find((t) => t.id === firstId) : undefined; if (firstTrack) onPlay(firstTrack); }, onError: (e) => setLibError(e instanceof Error ? e.message : "Couldn't play that playlist.") });
 
   const playQueueItem = (q: QueueItem) => { const t = tracks.find((x) => x.id === q.trackId); if (t) { removeQueue.mutate(q.id); onPlay(t); } };
   const playSaved = (s: LibrarySave) => { const t = tracks.find((x) => x.id === s.trackId); if (t) onPlay(t); };
@@ -2407,6 +2415,7 @@ function ProfileView({
   viewer,
   onNeedLogin,
   listenerName,
+  voterKey,
   onListenerNameChange,
   onPlay,
   currentId,
@@ -2429,6 +2438,7 @@ function ProfileView({
   viewer: Viewer | null;
   onNeedLogin: () => void;
   listenerName: string;
+  voterKey: string;
   onListenerNameChange: (n: string) => void;
   onPlay: (track: Track) => void;
   currentId: number | null;
@@ -2678,6 +2688,7 @@ function ProfileView({
                   track={track}
                   comments={data.comments.filter((c) => c.trackId === track.id)}
                   listenerName={listenerName}
+                  voterKey={voterKey}
                   onListenerNameChange={onListenerNameChange}
                   expanded={expandedTrackId === track.id}
                   onToggleComments={() => setExpandedTrackId(expandedTrackId === track.id ? null : track.id)}
@@ -5499,11 +5510,12 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
   );
 }
 
-function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, onClose }: {
+function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, voterKey, onClose }: {
   product: ShopProduct;
   platformPercent: number;
   artistPercent: number;
   defaultBuyerName: string;
+  voterKey: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -5517,7 +5529,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, o
   const keeps = total - fee;
 
   const buy = useMutation({
-    mutationFn: () => api.buyShopProduct({ productId: product.id, buyerName: name.trim(), quantity: qty }),
+    mutationFn: () => api.buyShopProduct({ productId: product.id, buyerName: name.trim(), quantity: qty, voterKey }),
     onSuccess: () => { setBought(true); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setError(e instanceof Error ? e.message : "That buy didn't go through."),
   });
@@ -5586,7 +5598,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, o
   );
 }
 
-function TipPanel({ artist, track, onClose }: { artist: Artist; track: Track | null; onClose: () => void }) {
+function TipPanel({ artist, track, voterKey, onClose }: { artist: Artist; track: Track | null; voterKey: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [amount, setAmount] = useState<number>(500);
@@ -5608,6 +5620,7 @@ function TipPanel({ artist, track, onClose }: { artist: Artist; track: Track | n
         tipperName: name.trim(),
         amountCents: finalCents,
         message: message.trim(),
+        voterKey,
       }),
     onSuccess: () => {
       setSent(true);
@@ -5712,6 +5725,7 @@ function BoostPanel({
   boostTiers,
   hostPercent,
   platformPercent,
+  voterKey,
   onClose,
 }: {
   track: Track;
@@ -5719,6 +5733,7 @@ function BoostPanel({
   boostTiers: Platform["boostTiers"];
   hostPercent: number;
   platformPercent: number;
+  voterKey: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -5754,6 +5769,7 @@ function BoostPanel({
         boosterName: name.trim(),
         amountCents: amount,
         message: message.trim(),
+        voterKey,
       }),
     onSuccess: () => {
       setSent(true);

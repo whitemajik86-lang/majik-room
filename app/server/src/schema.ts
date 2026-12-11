@@ -128,6 +128,11 @@ export const tips = sqliteTable("tips", {
   artistId: integer("artist_id").notNull(),
   trackId: integer("track_id"),
   tipperName: text("tipper_name").notNull(),
+  // Who the tip belongs to: `user:<account id>` when logged in, or
+  // `anon:<per-browser id>` when not. Null on rows written before owner
+  // keys existed — those are only ever shown to the logged-in account
+  // that owns the name on the row.
+  ownerKey: text("owner_key"),
   amountCents: integer("amount_cents").notNull(),
   platformFeeCents: integer("platform_fee_cents").notNull().default(0),
   artistShareCents: integer("artist_share_cents").notNull().default(0),
@@ -142,6 +147,8 @@ export const boosts = sqliteTable("boosts", {
   trackId: integer("track_id").notNull(),
   hostArtistId: integer("host_artist_id").notNull(),
   boosterName: text("booster_name").notNull().default(""),
+  // Same owner key as tips — see tips.ownerKey.
+  ownerKey: text("owner_key"),
   amountCents: integer("amount_cents").notNull(),
   platformFeeCents: integer("platform_fee_cents").notNull().default(0),
   hostShareCents: integer("host_share_cents").notNull().default(0),
@@ -214,6 +221,8 @@ export const shopOrders = sqliteTable("shop_orders", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   productId: integer("product_id").notNull(),
   buyerName: text("buyer_name").notNull().default(""),
+  // Same owner key as tips — see tips.ownerKey.
+  ownerKey: text("owner_key"),
   quantity: integer("quantity").notNull().default(1),
   amountCents: integer("amount_cents").notNull(),
   platformFeeCents: integer("platform_fee_cents").notNull().default(0),
@@ -301,6 +310,8 @@ export const playlistTracks = sqliteTable("playlist_tracks", {
 export const librarySaves = sqliteTable("library_saves", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   listenerName: text("listener_name").notNull().default(""),
+  // Same owner key as tips — see tips.ownerKey.
+  ownerKey: text("owner_key"),
   trackId: integer("track_id").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -310,6 +321,8 @@ export const librarySaves = sqliteTable("library_saves", {
 export const listenerQueue = sqliteTable("listener_queue", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   listenerName: text("listener_name").notNull().default(""),
+  // Same owner key as tips — see tips.ownerKey.
+  ownerKey: text("owner_key"),
   trackId: integer("track_id").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
