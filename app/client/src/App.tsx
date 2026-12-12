@@ -449,8 +449,15 @@ export function App() {
 
   const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live">("listen");
   // Every tab starts at the top — never carry the old tab's scroll depth
-  // into the next one. Layout effect so it lands before paint.
-  useLayoutEffect(() => { window.scrollTo(0, 0); }, [tab]);
+  // into the next one. Layout effect so it lands before paint. The page
+  // does not scroll on the window: sdk-base.css pins the generated-space
+  // root fixed to the viewport with overflow:auto, so that element is the
+  // scroller and window.scrollTo() is a no-op here.
+  useLayoutEffect(() => {
+    const scroller = document.querySelector<HTMLElement>("[data-generated-space-root]");
+    if (scroller) scroller.scrollTop = 0;
+    else window.scrollTo(0, 0);
+  }, [tab]);
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
   const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({ tab: null, n: 0 });
   const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "battles" | "community" | "live">("listen");
