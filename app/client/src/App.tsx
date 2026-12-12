@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "./sdk/safeArea";
 import { fileToBase64 } from "./sdk/fileEncoding";
@@ -448,6 +448,9 @@ export function App() {
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live">("listen");
+  // Every tab starts at the top — never carry the old tab's scroll depth
+  // into the next one. Layout effect so it lands before paint.
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
   const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({ tab: null, n: 0 });
   const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "battles" | "community" | "live">("listen");
@@ -781,12 +784,12 @@ export function App() {
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label="Platform sections" className="mx-auto max-w-5xl px-3 py-1.5 sm:px-6">
-          <div className="flex gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
-            <TabButton active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={14} />} label="Home" />
-            <TabButton active={tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label="Profile" />
-            <TabButton active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={14} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
-            <TabButton active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={14} />} label="Community" />
-            <TabButton active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={14} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
+          <div className="flex gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
+            <TabButton compact active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={14} />} label="Home" />
+            <TabButton compact active={tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label="Profile" />
+            <TabButton compact active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={14} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
+            <TabButton compact active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={14} />} label="Community" />
+            <TabButton compact active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={14} />} label="Battles" badge={data?.stats.activeBattleCount ?? 0} badgeLabel={`${data?.stats.activeBattleCount ?? 0} battles live now`} />
           </div>
         </nav>
       </div>
@@ -903,6 +906,7 @@ export function App() {
 
         {data && tab === "battles" && (
           <BattlesTab
+            viewerArtistId={viewer?.artistId ?? null}
             battles={data.battles}
             results={data.battleResults}
             voteGoal={data.battleVoteGoal}
@@ -943,6 +947,7 @@ export function App() {
 
         {data && tab === "live" && (
           <LiveTab
+            viewerArtistId={viewer?.artistId ?? null}
             artists={data.artists}
             sessions={data.liveSessions}
             offlineSubmissions={data.offlineSubmissions}
@@ -953,7 +958,6 @@ export function App() {
             tunedSessionId={tunedSessionId}
             onTuneIn={setTunedSessionId}
             onLeave={() => setTunedSessionId(null)}
-            onBecomeHost={openMyProfile}
           />
         )}
 
@@ -1118,13 +1122,13 @@ export function App() {
   );
 }
 
-function TabButton({ active, onClick, icon, label, badge, badgeLabel }: { active: boolean; onClick: () => void; icon: ReactNode; label: string; badge?: number; badgeLabel?: string }) {
+function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }: { active: boolean; onClick: () => void; icon: ReactNode; label: string; badge?: number; badgeLabel?: string; compact?: boolean }) {
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-1.5 text-xs font-semibold sm:gap-1.5 sm:px-3 sm:text-[13px] ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0 px-0.5 py-1 text-[10px] leading-tight tracking-[-0.01em] min-[380px]:text-[11px] sm:flex-row sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
     >
       {icon}
       {label}
@@ -2609,7 +2613,7 @@ function ProfileView({
         })}
       </div>
 
-      <div role="tablist" aria-label="Profile sections" className="mt-4 flex gap-1 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
+      <div role="tablist" aria-label="Profile sections" className="mt-4 flex flex-wrap gap-1 rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-1">
         {profileTabs.map((t) => (
           <TabButton key={t.id} active={activeTab === t.id} onClick={() => setActiveTab(t.id)} icon={t.icon} label={t.label} badge={t.badge} badgeLabel={t.badgeLabel} />
         ))}
@@ -3485,7 +3489,7 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
         </button>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Your station “{artist.stationName || artist.name}” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep {data.boostSplit.hostPercent}%, platform takes {data.boostSplit.platformPercent}%.</p>
-      <GoLivePanel artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} onBecomeHost={() => {}} />
+      <GoLivePanel ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
       {boosts.length > 0 && (
@@ -4190,6 +4194,7 @@ function HostBoostPricingManager({
 }
 
 function LiveTab({
+  viewerArtistId,
   artists,
   sessions,
   offlineSubmissions,
@@ -4200,8 +4205,8 @@ function LiveTab({
   tunedSessionId,
   onTuneIn,
   onLeave,
-  onBecomeHost,
 }: {
+  viewerArtistId: number | null;
   artists: Artist[];
   sessions: LiveSession[];
   offlineSubmissions: OfflineSubmission[];
@@ -4212,7 +4217,6 @@ function LiveTab({
   tunedSessionId: number | null;
   onTuneIn: (id: number) => void;
   onLeave: () => void;
-  onBecomeHost: () => void;
 }) {
   const liveArtists = artists.filter((a) => a.isLive);
   const hosts = artists.filter((a) => a.isHost);
@@ -4399,7 +4403,7 @@ function LiveTab({
         </ul>
       )}
 
-      <GoLivePanel artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} onBecomeHost={onBecomeHost} />
+      <GoLivePanel ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
 
       {/* Stations & stream links */}
       <h3 className="font-display mt-8 text-lg">STATIONS &amp; STREAM LINKS</h3>
@@ -5030,20 +5034,24 @@ function LiveRoom({
 }
 
 function GoLivePanel({
+  ownerArtistId,
   artists,
   sessions,
   songRequests,
   tracks,
-  onBecomeHost,
 }: {
+  ownerArtistId: number | null;
   artists: Artist[];
   sessions: LiveSession[];
   songRequests: SongRequest[];
   tracks: Track[];
-  onBecomeHost: () => void;
 }) {
   const queryClient = useQueryClient();
-  const hosts = artists.filter((a) => a.isHost);
+  // Host console is owner-only: it renders solely for the logged-in
+  // account that owns the station. Guests and other artists get the
+  // listener view — no GO LIVE, stream-link, queue, or end-session
+  // controls (the server locks those actions to the owner too).
+  const hosts = artists.filter((a) => a.isHost && a.id === ownerArtistId);
   const [hostId, setHostId] = useState<number>(hosts[0]?.id ?? 0);
   const host = hosts.find((h) => h.id === hostId) ?? hosts[0];
   const [mode, setMode] = useState<"onsite" | "external">("onsite");
@@ -5114,6 +5122,8 @@ function GoLivePanel({
     onError: onErr,
   });
 
+  if (hosts.length === 0) return null;
+
   return (
     <div className="mt-8 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -5125,16 +5135,7 @@ function GoLivePanel({
         Your station, your room. Go live <span className="font-bold text-white">right here</span> and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.
       </p>
 
-      {hosts.length === 0 ? (
-        <div className="mt-4 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
-          <p className="font-semibold">Going live is a host move.</p>
-          <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">Become a host first — $2.99/month, cancel anytime — and your station can go live here and on your streams.</p>
-          <button type="button" onClick={onBecomeHost} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
-            <Radio size={16} /> Become a Host — $2.99/mo
-          </button>
-        </div>
-      ) : (
-        <div className="mt-4 space-y-4">
+      <div className="mt-4 space-y-4">
           <div>
             <label htmlFor="golive-host" className="text-sm font-medium">Your station</label>
             <select id="golive-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
@@ -5319,8 +5320,7 @@ function GoLivePanel({
               />
             )}
           </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -6300,6 +6300,7 @@ function BattleSideCard({
 }
 
 function BattleMatchup({
+  viewerArtistId,
   battle,
   voteGoal,
   tracks,
@@ -6308,6 +6309,7 @@ function BattleMatchup({
   playing,
   onPlay,
 }: {
+  viewerArtistId: number | null;
   battle: Battle;
   voteGoal: number;
   tracks: Track[];
@@ -6357,6 +6359,11 @@ function BattleMatchup({
   const myVote = battle.votes.find((v) => v.mine);
   const champ = battle.champion;
   const chall = battle.challenger;
+  // Removing a song from its battle is the song owner's move only —
+  // guests and other artists never see the control (the server locks
+  // the action to the track owner too).
+  const ownsSide = (side: BattleSide | null) =>
+    side != null && viewerArtistId != null && tracks.some((t) => t.id === side.trackId && t.artistId === viewerArtistId);
 
   const castVote = (trackId: number) => {
     setError("");
@@ -6414,9 +6421,9 @@ function BattleMatchup({
             isPlaying={playing}
             onPlay={() => playSide(champ.trackId)}
             onVote={() => castVote(champ.trackId)}
-            onAskRemove={() => setConfirmRemoveKey("champion")}
+            onAskRemove={ownsSide(champ) ? () => setConfirmRemoveKey("champion") : undefined}
             confirmingRemove={confirmRemoveKey === "champion"}
-            onRemove={() => removeFromBattle.mutate(champ.trackId)}
+            onRemove={ownsSide(champ) ? () => removeFromBattle.mutate(champ.trackId) : undefined}
             removing={removeFromBattle.isPending}
           />
           <div className="flex items-center justify-center">
@@ -6434,9 +6441,9 @@ function BattleMatchup({
             isPlaying={playing}
             onPlay={() => playSide(chall.trackId)}
             onVote={() => castVote(chall.trackId)}
-            onAskRemove={() => setConfirmRemoveKey("challenger")}
+            onAskRemove={ownsSide(chall) ? () => setConfirmRemoveKey("challenger") : undefined}
             confirmingRemove={confirmRemoveKey === "challenger"}
-            onRemove={() => removeFromBattle.mutate(chall.trackId)}
+            onRemove={ownsSide(chall) ? () => removeFromBattle.mutate(chall.trackId) : undefined}
             removing={removeFromBattle.isPending}
           />
         </div>
@@ -6455,9 +6462,9 @@ function BattleMatchup({
             isPlaying={playing}
             onPlay={() => playSide(champ.trackId)}
             onVote={() => {}}
-            onAskRemove={() => setConfirmRemoveKey("champion")}
+            onAskRemove={ownsSide(champ) ? () => setConfirmRemoveKey("champion") : undefined}
             confirmingRemove={confirmRemoveKey === "champion"}
-            onRemove={() => removeFromBattle.mutate(champ.trackId)}
+            onRemove={ownsSide(champ) ? () => removeFromBattle.mutate(champ.trackId) : undefined}
             removing={removeFromBattle.isPending}
           />
           <div className="flex items-center rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6">
@@ -6477,6 +6484,7 @@ function BattleMatchup({
 }
 
 function BattlesTab({
+  viewerArtistId,
   battles,
   results,
   voteGoal,
@@ -6488,6 +6496,7 @@ function BattlesTab({
   playing,
   onGoListen,
 }: {
+  viewerArtistId: number | null;
   battles: Battle[];
   results: BattleResult[];
   voteGoal: number;
@@ -6545,6 +6554,7 @@ function BattlesTab({
         {ordered.map((b) => (
           <BattleMatchup
             key={b.id}
+            viewerArtistId={viewerArtistId}
             battle={b}
             voteGoal={voteGoal}
             tracks={tracks}
