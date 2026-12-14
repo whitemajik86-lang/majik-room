@@ -450,7 +450,7 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
 export function App() {
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live" | "messages">("listen");
+  const [tab, setTab] = useState<"listen" | "artists" | "library" | "profile" | "battles" | "community" | "live" | "messages">("listen");
   // Every tab starts at the top — never carry the old tab's scroll depth
   // into the next one. Layout effect so it lands before paint. The page
   // does not scroll on the window: sdk-base.css pins the generated-space
@@ -463,7 +463,7 @@ export function App() {
   }, [tab]);
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
   const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({ tab: null, n: 0 });
-  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "battles" | "community" | "live" | "messages">("listen");
+  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "artists" | "library" | "battles" | "community" | "live" | "messages">("listen");
   const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
@@ -807,9 +807,10 @@ export function App() {
           </button>
         </div>
         {/* Row 3: segmented pill tab bar */}
-        <nav aria-label="Platform sections" className="mx-auto max-w-5xl px-3 py-1.5 sm:px-6">
+        <nav aria-label="Platform sections" className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
           <div className="flex gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
             <TabButton compact active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={14} />} label="Home" />
+            <TabButton compact active={tab === "artists"} onClick={() => setTab("artists")} icon={<Users size={14} />} label="Artists" />
             <TabButton compact active={tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label="Profile" />
             <TabButton compact active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={14} />} label="Live" badge={data?.stats.liveNowCount ?? 0} badgeLabel={`${data?.stats.liveNowCount ?? 0} stations live now`} />
             <TabButton compact active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={14} />} label="Community" />
@@ -858,6 +859,10 @@ export function App() {
         )}
 
         {tab === "listen" && <PlatformRules />}
+
+        {data && tab === "artists" && (
+          <ArtistsTab artists={data.artists} onSeeArtist={(artistId) => openProfile(artistId)} />
+        )}
 
         {data && tab === "profile" && (
           <ProfileView
@@ -1133,7 +1138,7 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0 px-0.5 py-1 text-[10px] leading-tight tracking-[-0.01em] min-[380px]:text-[11px] sm:flex-row sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0 px-0 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[380px]:text-[10px] min-[480px]:text-[11px] sm:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
     >
       {icon}
       {label}
@@ -1161,7 +1166,7 @@ function LiveBadge() {
 // Home tab, per White's order (2026-12-14): sign-up/login up top, then the
 // rules of the platform — simple n sweet. No artist directory on the front
 // page; everything an artist does lives on their profile, and discovery
-// happens through Live, Community, Battles and profile links.
+// happens through the Artists tab, Live, Community, Battles and profile links.
 function PlatformRules() {
   const rules: { icon: ReactNode; title: string; body: string }[] = [
     {
@@ -2013,6 +2018,64 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
       <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{value}</p>
       {sub && <p className="mt-1 text-[11px] leading-snug text-[var(--dim)]">{sub}</p>}
     </div>
+  );
+}
+
+// Artists tab, per White's order (2026-12-14): tap Artists to bring up the
+// other artists' profiles. The front page stays sign-up + rules; this is the
+// directory. Hosts first, then most followed. Guests browse freely — profiles
+// are public, and the Message button on a profile still asks guests to log in.
+function ArtistsTab({
+  artists,
+  onSeeArtist,
+}: {
+  artists: Artist[];
+  onSeeArtist: (artistId: number) => void;
+}) {
+  const sorted = [...artists].sort((a, b) =>
+    Number(b.isHost) - Number(a.isHost) ||
+    b.followerCount - a.followerCount ||
+    b.trackCount - a.trackCount ||
+    a.name.localeCompare(b.name),
+  );
+  return (
+    <section aria-label="Artists" className="pt-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-display text-xl">THE ARTISTS</h2>
+        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{sorted.length} IN THE ROOM</span>
+      </div>
+      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.</p>
+
+      {sorted.length === 0 && <p className="mt-4 text-sm text-[var(--dim)]">No artists yet — be the first to join the room.</p>}
+      <ul className="mt-2 grid sm:grid-cols-2 sm:gap-x-8">
+        {sorted.map((a) => (
+          <li key={a.id} className="border-b border-[var(--border)]/60">
+            <button
+              type="button"
+              onClick={() => onSeeArtist(a.id)}
+              aria-label={`Open ${a.name}'s profile`}
+              className="flex w-full items-center gap-3 px-1 py-3 text-left"
+            >
+              <img src={a.avatarUrl ?? defaultAvatar} alt="" className={`h-14 w-14 shrink-0 rounded-full object-cover ${a.isHost ? "ring-2 ring-[var(--accent)]" : ""}`} />
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate text-base font-bold">{a.name}</span>
+                  {a.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">HOST</span>}
+                  {a.crowns.length > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--on-accent)]"><Crown size={9} /> CHAMPION</span>}
+                </span>
+                {a.isHost && a.stationName && (
+                  <span className="mt-0.5 flex items-center gap-1 truncate text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> {a.stationName}</span>
+                )}
+                <span className="mt-0.5 block truncate text-xs text-[var(--dim)]">
+                  {a.trackCount} track{a.trackCount === 1 ? "" : "s"} · {a.followerCount} follower{a.followerCount === 1 ? "" : "s"} · {a.totalPlays.toLocaleString()} play{a.totalPlays === 1 ? "" : "s"}{a.genre ? ` · ${a.genre}` : ""}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold">View profile</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
