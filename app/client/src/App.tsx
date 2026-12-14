@@ -2047,9 +2047,9 @@ function ArtistsTab({
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.</p>
 
       {sorted.length === 0 && <p className="mt-4 text-sm text-[var(--dim)]">No artists yet — be the first to join the room.</p>}
-      <ul className="mt-2 grid sm:grid-cols-2 sm:gap-x-8">
+      <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 sm:gap-x-8">
         {sorted.map((a) => (
-          <li key={a.id} className="border-b border-[var(--border)]/60">
+          <li key={a.id} className="min-w-0 border-b border-[var(--border)]/60">
             <button
               type="button"
               onClick={() => onSeeArtist(a.id)}
@@ -2059,18 +2059,18 @@ function ArtistsTab({
               <img src={a.avatarUrl ?? defaultAvatar} alt="" className={`h-14 w-14 shrink-0 rounded-full object-cover ${a.isHost ? "ring-2 ring-[var(--accent)]" : ""}`} />
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="truncate text-base font-bold">{a.name}</span>
+                  <span className="min-w-0 truncate text-base font-bold">{a.name}</span>
                   {a.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">HOST</span>}
                   {a.crowns.length > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--on-accent)]"><Crown size={9} /> CHAMPION</span>}
                 </span>
                 {a.isHost && a.stationName && (
-                  <span className="mt-0.5 flex items-center gap-1 truncate text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> {a.stationName}</span>
+                  <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
                 )}
                 <span className="mt-0.5 block truncate text-xs text-[var(--dim)]">
                   {a.trackCount} track{a.trackCount === 1 ? "" : "s"} · {a.followerCount} follower{a.followerCount === 1 ? "" : "s"} · {a.totalPlays.toLocaleString()} play{a.totalPlays === 1 ? "" : "s"}{a.genre ? ` · ${a.genre}` : ""}
                 </span>
               </span>
-              <span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold">View profile</span>
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold">View profile</span>
             </button>
           </li>
         ))}
