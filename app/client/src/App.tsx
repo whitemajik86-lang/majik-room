@@ -84,6 +84,7 @@ type Tip = Platform["tips"][number];
 type Report = Platform["reports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
+type Spotlight = NonNullable<Platform["spotlight"]>;
 type TrackComment = Platform["comments"][number];
 type Follow = Platform["follows"][number];
 type ShopProduct = Platform["shopProducts"][number];
@@ -861,6 +862,17 @@ export function App() {
 
         {tab === "listen" && <PlatformRules />}
 
+        {tab === "listen" && data?.spotlight && (
+          <ArtistSpotlightSection
+            spotlight={data.spotlight}
+            track={tracks.find((t) => t.id === data.spotlight!.trackId) ?? null}
+            isCurrent={currentId === data.spotlight.trackId}
+            playing={playing}
+            onPlay={playTrack}
+            onSeeArtist={(artistId) => openProfile(artistId)}
+          />
+        )}
+
         {data && tab === "artists" && (
           <ArtistsTab artists={data.artists} onSeeArtist={(artistId) => openProfile(artistId)} />
         )}
@@ -1231,6 +1243,72 @@ function PlatformRules() {
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+// Artist Spotlight Fridays: the founder's weekly pick, featured on the
+// front page under the rules. Only renders when a spotlight is live
+// (the server withholds scheduled picks from guests). Same shrinking
+// chevron header as the live console — consistency everywhere.
+function ArtistSpotlightSection({
+  spotlight,
+  track,
+  isCurrent,
+  playing,
+  onPlay,
+  onSeeArtist,
+}: {
+  spotlight: Spotlight;
+  track: Track | null;
+  isCurrent: boolean;
+  playing: boolean;
+  onPlay: (t: Track) => void;
+  onSeeArtist: (artistId: number) => void;
+}) {
+  return (
+    <section aria-label="Artist spotlight" className="pt-10">
+      <LiveSection
+        id="artist-spotlight"
+        title="ARTIST SPOTLIGHT"
+        icon={<Flame size={20} className="shrink-0 text-[var(--accent)]" />}
+        titleClassName="font-display text-xl sm:text-2xl"
+      >
+        <p className="text-[13px] text-[var(--dim)]">Picked by White Majik — one artist, every Friday.</p>
+        <div className="mt-4 grid grid-cols-1">
+          <div className="flex min-w-0 items-center gap-3 px-1 py-3">
+            <img src={spotlight.avatarUrl ?? defaultAvatar} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="min-w-0 truncate text-lg font-bold">{spotlight.artistName}</span>
+                {spotlight.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">HOST</span>}
+              </span>
+              <span className="mt-0.5 block truncate text-sm text-[#e8d9cf]">
+                Featured track: <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
+              </span>
+              {spotlight.genre && <span className="mt-0.5 block truncate text-xs text-[var(--dim)]">{spotlight.genre}</span>}
+            </span>
+            {track && (
+              <button
+                type="button"
+                aria-label={isCurrent && playing ? `Pause ${spotlight.trackTitle}` : `Play ${spotlight.trackTitle}`}
+                onClick={() => onPlay(track)}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+              >
+                {isCurrent && playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSeeArtist(spotlight.artistId)}
+              aria-label={`Open ${spotlight.artistName}'s profile`}
+              className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold"
+            >
+              View profile
+            </button>
+          </div>
+        </div>
+      </LiveSection>
     </section>
   );
 }
@@ -2813,7 +2891,7 @@ function ProfileView({
       {activeTab === "review" && isOwnProfile && artist.isFounder && (
         <div className="mt-8">
           <h3 className="font-display text-lg">REVIEW QUEUE {pendingReports > 0 ? `(${pendingReports} waiting)` : "— clear"}</h3>
-          <ReviewTab reports={data.reports} artists={data.artists} freeHostMonths={data.freeHostMonths} onPlayTrack={onPlayTrack} />
+          <ReviewTab reports={data.reports} artists={data.artists} tracks={data.tracks} freeHostMonths={data.freeHostMonths} founderSpotlight={data.founderSpotlight} onPlayTrack={onPlayTrack} />
         </div>
       )}
     </section>
@@ -6483,7 +6561,22 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
   );
 }
 
-function ReviewTab({ reports, artists, freeHostMonths, onPlayTrack }: { reports: Report[]; artists: Artist[]; freeHostMonths: FreeHostMonth[]; onPlayTrack: (trackId: number) => void }) {
+// Next Friday at noon, local time — the spotlight's default start.
+// If today is Friday and noon hasn't passed, that's today.
+function nextFridayNoon(): Date {
+  const now = new Date();
+  const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
+  candidate.setDate(candidate.getDate() + ((5 - candidate.getDay() + 7) % 7));
+  if (candidate.getTime() <= now.getTime()) candidate.setDate(candidate.getDate() + 7);
+  return candidate;
+}
+
+function toLocalInputValue(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight, onPlayTrack }: { reports: Report[]; artists: Artist[]; tracks: Track[]; freeHostMonths: FreeHostMonth[]; founderSpotlight: Spotlight | null; onPlayTrack: (trackId: number) => void }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
@@ -6499,6 +6592,71 @@ function ReviewTab({ reports, artists, freeHostMonths, onPlayTrack }: { reports:
   const [grantArtistId, setGrantArtistId] = useState<number | null>(null);
   const [grantStationName, setGrantStationName] = useState("");
   const selectedGrantArtist = grantable.find((a) => a.id === grantArtistId) ?? grantable[0] ?? null;
+
+  // Artist Spotlight: only profiles with a song uploaded can be picked
+  // (White's rule — the server enforces it too).
+  const spotlightEligible = artists.filter((a) => a.trackCount > 0);
+  const [spotlightError, setSpotlightError] = useState("");
+  const [spotlightNotice, setSpotlightNotice] = useState("");
+  const [confirmClearSpotlight, setConfirmClearSpotlight] = useState(false);
+  const [spotlightArtistId, setSpotlightArtistId] = useState<number | null>(founderSpotlight?.artistId ?? null);
+  const [spotlightTrackId, setSpotlightTrackId] = useState<number | null>(founderSpotlight?.trackId ?? null);
+  const [spotlightStartsAt, setSpotlightStartsAt] = useState(() =>
+    toLocalInputValue(founderSpotlight ? new Date(founderSpotlight.startsAt) : nextFridayNoon()),
+  );
+  const selectedSpotlightArtist = spotlightEligible.find((a) => a.id === spotlightArtistId) ?? spotlightEligible[0] ?? null;
+  const selectedSpotlightTracks = selectedSpotlightArtist ? tracks.filter((t) => t.artistId === selectedSpotlightArtist.id) : [];
+  const selectedSpotlightTrack = selectedSpotlightTracks.find((t) => t.id === spotlightTrackId) ?? selectedSpotlightTracks[0] ?? null;
+
+  const setSpotlight = useMutation({
+    mutationFn: (args: { artistId: number; trackId: number; startsAt: string }) => api.setSpotlight(args),
+    onError: (e) => {
+      setSpotlightError(e instanceof Error ? e.message : "Couldn't set that spotlight.");
+      setSpotlightNotice("");
+    },
+    onSuccess: (res) => {
+      const when = new Date(res.startsAt);
+      setSpotlightNotice(
+        when.getTime() <= Date.now()
+          ? "Spotlight is live on the front page."
+          : `Spotlight set — it goes live ${when.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })} at ${when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. Nobody sees the pick until then.`,
+      );
+      setSpotlightError("");
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const clearSpotlight = useMutation({
+    mutationFn: () => api.clearSpotlight({}),
+    onError: (e) => {
+      setSpotlightError(e instanceof Error ? e.message : "Couldn't clear the spotlight.");
+      setSpotlightNotice("");
+    },
+    onSuccess: () => {
+      setSpotlightNotice("Spotlight cleared — the front page section is gone.");
+      setSpotlightError("");
+    },
+    onSettled: () => {
+      setConfirmClearSpotlight(false);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const pickSpotlightArtist = (id: number) => {
+    setSpotlightArtistId(id);
+    setSpotlightTrackId(tracks.find((t) => t.artistId === id)?.id ?? null);
+  };
+
+  const submitSpotlight = (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedSpotlightArtist) { setSpotlightError("Pick an artist first — only profiles with a song uploaded can be spotlighted."); return; }
+    if (!selectedSpotlightTrack) { setSpotlightError("Pick one of their uploaded songs to feature."); return; }
+    const startsAt = new Date(spotlightStartsAt);
+    if (Number.isNaN(startsAt.getTime())) { setSpotlightError("Pick a valid start date and time."); return; }
+    setSpotlightError("");
+    setSpotlightNotice("");
+    setSpotlight.mutate({ artistId: selectedSpotlightArtist.id, trackId: selectedSpotlightTrack.id, startsAt: startsAt.toISOString() });
+  };
 
   const grant = useMutation({
     mutationFn: (args: { artistId: number; stationName: string }) => api.grantFreeHostMonth(args),
@@ -6696,6 +6854,91 @@ function ReviewTab({ reports, artists, freeHostMonths, onPlayTrack }: { reports:
               ))}
             </ul>
           </>
+        )}
+      </section>
+
+      {/* Founder-only Artist Spotlight — only the founder ever sees this tab. */}
+      <section aria-label="Artist spotlight" className="mt-10">
+        <h3 className="font-display text-lg">ARTIST SPOTLIGHT</h3>
+        <p className="mt-2 max-w-2xl text-sm text-[var(--dim)]">
+          One artist featured on the front page every Friday, picked by you. Only profiles with a song uploaded can be picked. Nobody sees the pick until its start time — then it shows under the platform rules.
+        </p>
+        {spotlightError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{spotlightError}</p>}
+        {spotlightNotice && <p className="mt-3 text-sm font-semibold text-[var(--accent)]">{spotlightNotice}</p>}
+        {founderSpotlight ? (
+          <div className="mt-4 px-4 py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="min-w-0 text-sm">
+                <span className="font-semibold">{founderSpotlight.artistName}</span>
+                <span className="text-[var(--dim)]"> · {founderSpotlight.trackTitle}</span>
+              </p>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                {new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? "LIVE NOW" : "SCHEDULED"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              {new Date(founderSpotlight.startsAt).getTime() <= Date.now()
+                ? `Live on the front page since ${new Date(founderSpotlight.startsAt).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}`
+                : `Goes live ${new Date(founderSpotlight.startsAt).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })} at ${new Date(founderSpotlight.startsAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} — hidden until then`}
+            </p>
+            {confirmClearSpotlight ? (
+              <button type="button" disabled={clearSpotlight.isPending} onClick={() => clearSpotlight.mutate()} className="mt-3 rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+                Tap again to clear this spotlight
+              </button>
+            ) : (
+              <button type="button" onClick={() => setConfirmClearSpotlight(true)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold">
+                Clear spotlight
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-[var(--dim)]">No spotlight set — the front page shows no spotlight section.</p>
+        )}
+        {spotlightEligible.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--dim)]">No artist can be spotlighted yet — nobody has a song uploaded.</p>
+        ) : (
+          <form onSubmit={submitSpotlight} className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="spotlight-artist" className="text-sm font-medium">Artist (song uploaded only)</label>
+              <select
+                id="spotlight-artist"
+                value={selectedSpotlightArtist?.id ?? ""}
+                onChange={(e) => pickSpotlightArtist(Number(e.target.value))}
+                className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              >
+                {spotlightEligible.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name} — {a.trackCount} song{a.trackCount === 1 ? "" : "s"} uploaded</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="spotlight-track" className="text-sm font-medium">Featured track</label>
+              <select
+                id="spotlight-track"
+                value={selectedSpotlightTrack?.id ?? ""}
+                onChange={(e) => setSpotlightTrackId(Number(e.target.value))}
+                className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              >
+                {selectedSpotlightTracks.map((t) => (
+                  <option key={t.id} value={t.id}>{t.title}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="spotlight-starts" className="text-sm font-medium">Goes live</label>
+              <input
+                id="spotlight-starts"
+                type="datetime-local"
+                value={spotlightStartsAt}
+                onChange={(e) => setSpotlightStartsAt(e.target.value)}
+                className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              />
+              <p className="mt-1 text-xs text-[var(--dim)]">Defaults to next Friday at noon. Set it in the past to go live right away.</p>
+            </div>
+            <button type="submit" disabled={setSpotlight.isPending} className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+              <Flame size={16} /> {setSpotlight.isPending ? "Setting…" : founderSpotlight ? "Replace spotlight" : "Set spotlight"}
+            </button>
+          </form>
         )}
       </section>
     </section>

@@ -240,6 +240,25 @@ const freeHostMonthOut = z.object({
   createdAt: z.string(),
 });
 
+// Artist Spotlight: the founder's weekly front-page feature. Public
+// fields only — the same discipline as the Artists directory, no money
+// or private data. Guests receive it only once startsAt has passed;
+// the founder additionally receives the scheduled pick so he can verify
+// it's set before it goes live.
+const spotlightOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  avatarUrl: z.string().nullable(),
+  isHost: z.boolean(),
+  genre: z.string(),
+  trackId: z.number(),
+  trackTitle: z.string(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  startsAt: z.string(),
+});
+
 const trackOut = z.object({
   id: z.number(),
   artistId: z.number(),
@@ -658,6 +677,12 @@ const platformResponse = z.object({
   shopOrders: z.array(shopOrderOut),
   hostSubscriptions: z.array(hostSubscriptionOut),
   freeHostMonths: z.array(freeHostMonthOut),
+  // The live Artist Spotlight (startsAt passed) — null when none is
+  // live, including while one is merely scheduled.
+  spotlight: spotlightOut.nullable(),
+  // Founder-only: the current pick whether scheduled or live, so the
+  // founder can verify what's set. Null for everyone else.
+  founderSpotlight: spotlightOut.nullable(),
   playlists: z.array(playlistOut),
   librarySaves: z.array(librarySaveOut),
   queueItems: z.array(queueItemOut),
@@ -1111,6 +1136,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // Settle spent free months first, so host rows loaded below already
   // include the $2.99/mo plan a just-expired grant moves onto.
   const grantRows = await settleExpiredFreeHostMonths(db);
+  // Artist Spotlight: the current pick is the one uncleared row.
+  const spotlightRows = await db
+    .select()
+    .from(schema.artistSpotlights)
+    .where(isNull(schema.artistSpotlights.clearedAt))
+    .orderBy(desc(schema.artistSpotlights.id))
+    .limit(1);
+  const currentSpotlightRow = spotlightRows[0] ?? null;
   const artistRows = await db.select().from(schema.artists).orderBy(desc(schema.artists.isFounder), asc(schema.artists.id));
   const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
   // Each table is read once: the recent-N lists the response carries are
@@ -2045,6 +2078,34 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     entry.totalSpendCents = entry.tipsCents + entry.boostsCents + entry.purchasesCents;
   }
 
+  // Artist Spotlight payload: public fields only, built from the same
+  // artist/track rows the directory uses. The public `spotlight` is
+  // live only once startsAt has passed — a scheduled pick never leaks
+  // to guests early. The founder also gets `founderSpotlight` (the
+  // current pick scheduled or live) to verify what's set. If the
+  // artist or featured track is gone, there is no spotlight.
+  const spotlightPayload = ((): z.infer<typeof spotlightOut> | null => {
+    if (!currentSpotlightRow) return null;
+    const artist = artists.find((a) => a.id === currentSpotlightRow.artistId);
+    const track = tracks.find((t) => t.id === currentSpotlightRow.trackId);
+    if (!artist || !track || track.artistId !== artist.id) return null;
+    return {
+      id: currentSpotlightRow.id,
+      artistId: artist.id,
+      artistName: artist.name,
+      avatarUrl: artist.avatarUrl,
+      isHost: artist.isHost,
+      genre: artist.genre,
+      trackId: track.id,
+      trackTitle: track.title,
+      coverUrl: track.coverUrl,
+      audioUrl: track.audioUrl,
+      startsAt: currentSpotlightRow.startsAt.toISOString(),
+    };
+  })();
+  const spotlightIsLive =
+    spotlightPayload != null && currentSpotlightRow != null && currentSpotlightRow.startsAt.getTime() <= Date.now();
+
   return {
     viewer,
     charts,
@@ -2209,6 +2270,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         createdAt: g.createdAt.toISOString(),
       }));
     })(),
+    spotlight: spotlightIsLive ? spotlightPayload : null,
+    founderSpotlight: viewerIsFounder ? spotlightPayload : null,
     playlists,
     librarySaves,
     queueItems,
@@ -2942,6 +3005,66 @@ export const Actions = {
       if (!stillLive && artistRows[0]?.isFounder !== 1) {
         await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, grant.artistId));
       }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setSpotlight: defineAction({
+    description: "Founder-only: sets the Artist Spotlight — one artist featured on the front page, picked by the founder. Only profiles with a song uploaded can be picked, and the featured track must be that artist's own. Guests see the spotlight only once startsAt has passed; until then only the founder can see the scheduled pick. Setting a new spotlight replaces the current one; past spotlights stay as history.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      trackId: z.number().int().positive(),
+      startsAt: z.string().trim().min(1).max(64),
+    }),
+    response: z.object({ id: z.number(), startsAt: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
+      const startsAt = new Date(args.startsAt);
+      if (Number.isNaN(startsAt.getTime())) throw new Error("Pick a valid start date and time for the spotlight.");
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      // White's rule: only pick profiles with a song uploaded.
+      const ownTracks = await db.select().from(schema.tracks).where(eq(schema.tracks.artistId, args.artistId));
+      if (ownTracks.length === 0) {
+        throw new Error(`${artist.name} has no songs uploaded yet — only profiles with a song uploaded can be spotlighted.`);
+      }
+      const track = ownTracks.find((t) => t.id === args.trackId);
+      if (!track) {
+        const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+        if (!trackRows[0]) throw new Error("That track doesn't exist anymore.");
+        throw new Error(`That song isn't ${artist.name}'s — pick one of their own uploaded songs to feature.`);
+      }
+      const now = new Date();
+      // One current spotlight at a time: the old pick becomes history.
+      await db
+        .update(schema.artistSpotlights)
+        .set({ clearedAt: now, updatedAt: now })
+        .where(isNull(schema.artistSpotlights.clearedAt));
+      const [row] = await db
+        .insert(schema.artistSpotlights)
+        .values({ artistId: args.artistId, trackId: args.trackId, startsAt, createdAt: now, updatedAt: now })
+        .returning();
+      if (!row) throw new Error("setSpotlight: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id, startsAt: row.startsAt.toISOString() };
+    },
+  }),
+
+  clearSpotlight: defineAction({
+    description: "Founder-only: clears the current Artist Spotlight — scheduled or live, it comes off the front page and stays in history. Only the platform owner can see or use this.",
+    request: z.object({}),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
+      const now = new Date();
+      await db
+        .update(schema.artistSpotlights)
+        .set({ clearedAt: now, updatedAt: now })
+        .where(isNull(schema.artistSpotlights.clearedAt));
       ctx.invalidateQueries();
       return { ok: true };
     },

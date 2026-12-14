@@ -304,6 +304,26 @@ export const directMessages = sqliteTable("direct_messages", {
   readAt: integer("read_at", { mode: "timestamp_ms" }),
 });
 
+// Artist Spotlight: one artist featured on the front page each week,
+// picked by the founder — only profiles with a song uploaded qualify
+// (enforced in setSpotlight). One current spotlight at a time: the row
+// with clearedAt NULL is the current pick, scheduled or live; setting a
+// new one or clearing stamps clearedAt on the old row, keeping past
+// spotlights as history. Guests see it only once startsAt has passed.
+export const artistSpotlights = sqliteTable("artist_spotlights", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  trackId: integer("track_id").notNull(),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  clearedAt: integer("cleared_at", { mode: "timestamp_ms" }),
+});
+
 export const playlists = sqliteTable("playlists", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerName: text("owner_name").notNull().default(""),

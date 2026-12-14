@@ -358,6 +358,29 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "setSpotlight": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "startsAt": {
+      "name": "startsAt",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 64
+    }
+  },
+  "clearSpotlight": {},
   "sendTip": {
     "artistId": {
       "name": "artistId",
