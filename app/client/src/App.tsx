@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "./sdk/safeArea";
 import { fileToBase64 } from "./sdk/fileEncoding";
@@ -15,6 +15,7 @@ BookmarkCheck,
 Bot,
 Camera,
 Check,
+ChevronDown,
 Crown,
 Disc3,
 ExternalLink,
@@ -4763,6 +4764,154 @@ function SubmitToLiveForm({
   );
 }
 
+// Collapsible live sections, Loudman-style: every section in the live
+// room and the host console gets the same header row with a shrink/expand
+// chevron, so the host can shrink down everything but what they're
+// working. Children stay mounted while shrunk (hidden, not unmounted) so
+// chat scroll, typed forms and queue state survive a shrink. Open/shut
+// choices are remembered for the page session, across tab switches.
+// Defaults: everything starts open except pure setup (stream links).
+const liveSectionOpenState = new Map<string, boolean>();
+
+function LiveSection({
+  id,
+  title,
+  icon,
+  badge,
+  headerExtra,
+  defaultOpen = true,
+  className = "",
+  titleClassName = "text-sm font-bold",
+  children,
+}: {
+  id: string;
+  title: ReactNode;
+  icon?: ReactNode;
+  badge?: ReactNode;
+  headerExtra?: ReactNode;
+  defaultOpen?: boolean;
+  className?: string;
+  titleClassName?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(() => liveSectionOpenState.get(id) ?? defaultOpen);
+  const toggle = () =>
+    setOpen((v) => {
+      liveSectionOpenState.set(id, !v);
+      return !v;
+    });
+  return (
+    <div className={className}>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left">
+          {icon}
+          <span className={`min-w-0 flex-1 ${titleClassName}`}>{title}</span>
+          {badge}
+          <ChevronDown size={16} className={`shrink-0 text-[var(--dim)] transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        {headerExtra}
+      </div>
+      <div className={open ? "mt-2" : "hidden"}>{children}</div>
+    </div>
+  );
+}
+
+// Auto DJ driver: watches the station's current track and, when it ends,
+// asks the server to advance. The server only honors the call if that
+// track is still the one playing, so every room/console calling at once
+// still moves the station exactly one track.
+//
+// A track counts as over when ANY of these fire — belt and braces, because
+// relying on one signal is how the station used to go silent after a
+// single song (the old code only checked elapsed-vs-duration inside the
+// playback-sync effect, which runs when the track CHANGES — never when
+// it ends — so nothing ever told Auto DJ to move on):
+//  - the audio element's 'ended' event (natural end while audible),
+//  - the audio element's 'error' event (broken file — skip it, don't die),
+//  - a 1s watchdog comparing station elapsed time (now − currentStartedAt)
+//    against the track's duration from metadata (covers listeners who
+//    paused locally, missed events, and the host console's probe element).
+// "Over" is keyed to the queue item AND its start time, so a replayed or
+// restarted track never inherits the previous play's over flag.
+function useAutoDjAdvance(
+  session: LiveSession | null,
+  audioRef: RefObject<HTMLAudioElement | null>,
+): { trackOver: boolean; markOver: () => void } {
+  const queryClient = useQueryClient();
+  const [overKey, setOverKey] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  const nudgeRef = useRef<{ key: string; at: number }>({ key: "", at: 0 });
+  const current = session?.queue.find((q) => q.isCurrent) ?? null;
+  const currentKey = current && session?.currentStartedAt ? `${current.id}:${session.currentStartedAt}` : null;
+  const trackOver = currentKey != null && overKey === currentKey;
+  const markOver = () => {
+    if (currentKey) setOverKey(currentKey);
+  };
+
+  // Detect the end of the current track.
+  useEffect(() => {
+    if (!session || !current || !currentKey) return;
+    const audio = audioRef.current;
+    const startedAtMs = session.currentStartedAt ? new Date(session.currentStartedAt).getTime() : null;
+    const srcMatches = () => !!audio && !!current.audioUrl && audio.getAttribute("src") === current.audioUrl;
+    const check = () => {
+      if (!audio || !srcMatches()) return;
+      if (audio.ended) {
+        setOverKey(currentKey);
+        return;
+      }
+      if (
+        startedAtMs != null &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        (Date.now() - startedAtMs) / 1000 >= audio.duration
+      ) {
+        setOverKey(currentKey);
+      }
+    };
+    const onEndedOrError = () => {
+      if (srcMatches()) setOverKey(currentKey);
+    };
+    audio?.addEventListener("ended", onEndedOrError);
+    audio?.addEventListener("error", onEndedOrError);
+    check();
+    const t = setInterval(check, 1000);
+    return () => {
+      audio?.removeEventListener("ended", onEndedOrError);
+      audio?.removeEventListener("error", onEndedOrError);
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id, current?.id, current?.audioUrl, session?.currentStartedAt]);
+
+  // Advance when the track is over (or the station is idle) and Auto DJ
+  // is on. One nudge per track, retried if the station still hasn't moved
+  // after a few seconds, so a single dropped request can't silence it.
+  useEffect(() => {
+    if (!session?.autoDj) return;
+    if (current && !trackOver) return;
+    const idle = !current;
+    const key = current
+      ? `track-${currentKey}`
+      : `idle-${session.queue.length}-${session.queue.filter((q) => !q.played).length}`;
+    const retryMs = idle ? 30000 : 8000;
+    const now = Date.now();
+    if (nudgeRef.current.key === key && now - nudgeRef.current.at < retryMs) return;
+    nudgeRef.current = { key, at: now };
+    setTimeout(() => setRetryTick((v) => v + 1), retryMs);
+    void api
+      .advanceAutoDj({ sessionId: session.id, fromQueueItemId: current?.id ?? null })
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: ["platform"] });
+      })
+      .catch(() => {
+        nudgeRef.current = { key: "", at: 0 };
+      });
+  }, [session?.autoDj, session?.id, session?.queue, current, trackOver, currentKey, retryTick, queryClient]);
+
+  return { trackOver, markOver };
+}
+
 function LiveChatPanel({
   session,
   listenerName,
@@ -4802,9 +4951,13 @@ function LiveChatPanel({
   };
 
   return (
-    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
-      <p className="flex items-center gap-2 text-sm font-bold"><MessageCircle size={15} className="text-[var(--accent)]" /> Live chat — {session.stationName || session.hostName}</p>
-      <div ref={scrollRef} className="mt-2 max-h-64 space-y-2 overflow-y-auto pr-1" aria-live="polite" aria-label="Live chat messages">
+    <LiveSection
+      id="room-chat"
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+      icon={<MessageCircle size={15} className="shrink-0 text-[var(--accent)]" />}
+      title={<>Live chat — {session.stationName || session.hostName}</>}
+    >
+      <div ref={scrollRef} className="max-h-64 space-y-2 overflow-y-auto pr-1" aria-live="polite" aria-label="Live chat messages">
         {session.chat.length === 0 && <p className="py-4 text-center text-sm text-[var(--dim)]">No messages yet — say the first word in the room.</p>}
         {session.chat.map((m) => (
           <p key={m.id} className="text-sm leading-snug">
@@ -4839,7 +4992,7 @@ function LiveChatPanel({
         </div>
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
       </form>
-    </div>
+    </LiveSection>
   );
 }
 
@@ -5087,13 +5240,14 @@ function LiveRoom({
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const countedRef = useRef(false);
-  const autoDjNudgeRef = useRef<string>("");
   const [localPlaying, setLocalPlaying] = useState(true);
-  const [trackOver, setTrackOver] = useState(false);
+  const [audible, setAudible] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
   const [heartbeatedCount, setHeartbeatedCount] = useState<number | null>(null);
   const current = session.queue.find((q) => q.isCurrent) ?? null;
+  // Auto DJ: this room detects the track ending and nudges the station on.
+  const { trackOver, markOver } = useAutoDjAdvance(session, audioRef);
   const roomRequests = songRequests.filter((r) => r.hostArtistId === session.hostArtistId);
   const listeningNow = heartbeatedCount ?? session.listeningNow;
 
@@ -5148,10 +5302,9 @@ function LiveRoom({
       const elapsed = (Date.now() - startedAtMs) / 1000;
       if (Number.isFinite(audio.duration) && audio.duration > 0 && elapsed >= audio.duration) {
         audio.pause();
-        setTrackOver(true);
+        markOver();
         return;
       }
-      setTrackOver(false);
       if (elapsed > 0 && Math.abs(audio.currentTime - elapsed) > 2.5) audio.currentTime = elapsed;
       if (localPlaying) void audio.play().catch(() => {});
     };
@@ -5165,27 +5318,27 @@ function LiveRoom({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, current?.audioUrl, session.currentStartedAt]);
 
-  // Auto DJ: when the host has it on, the room itself moves the station on.
-  // When the current track ends — or the station is sitting idle — one room
-  // calls the advance; the server only honors the call if that track is
-  // still the one playing, so every listener calling at once still moves
-  // the station exactly one track.
+  // Track whether sound is actually coming out, so the button never shows
+  // "pause" over silence (e.g. the browser blocked autoplay on tune-in).
   useEffect(() => {
-    if (!session.autoDj) return;
-    if (current && !trackOver) return;
-    const key = current ? `track-${current.id}` : `idle-${session.queue.length}-${session.queue.filter((q) => !q.played).length}`;
-    if (autoDjNudgeRef.current === key) return;
-    autoDjNudgeRef.current = key;
-    void api
-      .advanceAutoDj({ sessionId: session.id, fromQueueItemId: current?.id ?? null })
-      .then(() => { void queryClient.invalidateQueries({ queryKey: ["platform"] }); })
-      .catch(() => {});
-  }, [session.autoDj, session.id, session.queue, current, trackOver, queryClient]);
+    const audio = audioRef.current;
+    if (!audio) return;
+    const onPlay = () => setAudible(true);
+    const onSilent = () => setAudible(false);
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onSilent);
+    audio.addEventListener("ended", onSilent);
+    return () => {
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onSilent);
+      audio.removeEventListener("ended", onSilent);
+    };
+  }, []);
 
   const toggleLocal = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (localPlaying) {
+    if (audible) {
       audio.pause();
       setLocalPlaying(false);
     } else {
@@ -5218,48 +5371,60 @@ function LiveRoom({
       </div>
       {session.title && <p className="mt-1 text-sm font-semibold text-white">“{session.title}”</p>}
 
-      <div className="mt-3 flex items-center gap-3 rounded-[var(--radius)] bg-[var(--surface)] p-3">
-        <img src={current?.coverUrl ?? defaultCover} alt="" className="h-14 w-14 shrink-0 rounded object-cover" />
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#ff4d5e]">
-            {current && localPlaying && (
-              <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
-                <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "100%" }} />
-                <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "70%", animationDelay: "0.15s" }} />
-                <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "85%", animationDelay: "0.3s" }} />
-              </span>
-            )}
-            {current ? "Now playing — live" : "On air"}
-          </p>
-          <p className="break-words font-bold text-white">{current ? (current.trackTitle ?? "Untitled track") : "Waiting for the host to drop the first track…"}</p>
-          <p className="break-words text-xs text-[var(--dim)]">
-            {current
-              ? <>{current.trackArtistName ?? ""}{current.isSubmission && current.submittedBy && <> · submitted by {current.submittedBy}</>}</>
-              : session.autoDj
+      <LiveSection
+        id="room-now-playing"
+        className="mt-3 rounded-[var(--radius)] bg-[var(--surface)] p-3"
+        titleClassName="text-[10px] font-bold uppercase tracking-wider text-[#ff4d5e]"
+        title={current ? "Now playing — live" : "On air"}
+        icon={
+          current && audible ? (
+            <span className="flex h-3 shrink-0 items-end gap-[2px]" aria-hidden="true">
+              <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "100%" }} />
+              <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "70%", animationDelay: "0.15s" }} />
+              <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "85%", animationDelay: "0.3s" }} />
+            </span>
+          ) : undefined
+        }
+        headerExtra={
+          current ? (
+            <button
+              type="button"
+              aria-label={audible ? "Mute the live station" : "Listen to the live station"}
+              onClick={toggleLocal}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e8112d] text-white"
+            >
+              {audible ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="flex items-center gap-3">
+          <img src={current?.coverUrl ?? defaultCover} alt="" className="h-14 w-14 shrink-0 rounded object-cover" />
+          <div className="min-w-0 flex-1">
+            <p className="break-words font-bold text-white">{current ? (current.trackTitle ?? "Untitled track") : "Waiting for the host to drop the first track…"}</p>
+            <p className="break-words text-xs text-[var(--dim)]">
+              {current
                 ? trackOver
-                  ? "That track finished — Auto DJ is dropping the next one now."
-                  : "Auto DJ is running this station — it's lining up the next track on its own."
-                : trackOver
-                  ? "That track finished — the next one starts when the host hits play."
+                  ? session.autoDj
+                    ? "That track finished — Auto DJ is dropping the next one now."
+                    : "That track finished — the next one starts when the host hits play."
+                  : <>{current.trackArtistName ?? ""}{current.isSubmission && current.submittedBy && <> · submitted by {current.submittedBy}</>}</>
+                : session.autoDj
+                  ? "Auto DJ is running this station — it's lining up the next track on its own."
                   : "You're in the room. When the host plays a track, you hear it live, together with everybody tuned in."}
-          </p>
+            </p>
+          </div>
         </div>
-        {current && (
-          <button
-            type="button"
-            aria-label={localPlaying ? "Mute the live station" : "Listen to the live station"}
-            onClick={toggleLocal}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e8112d] text-white"
-          >
-            {localPlaying ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
-          </button>
-        )}
-      </div>
+      </LiveSection>
 
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
-          <p className="flex items-center gap-2 text-sm font-bold"><ListMusic size={15} className="text-[var(--accent)]" /> The live queue</p>
-          {session.autoDj && <p className="mt-1 text-xs text-[var(--dim)]">Auto DJ is running this queue: <span className="font-semibold text-[#d8d8dc]">boosted tracks play first</span> — guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over, so the station never goes quiet.</p>}
+        <LiveSection
+          id="room-queue"
+          className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+          icon={<ListMusic size={15} className="shrink-0 text-[var(--accent)]" />}
+          title="The live queue"
+        >
+          {session.autoDj && <p className="text-xs text-[var(--dim)]">Auto DJ is running this queue: <span className="font-semibold text-[#d8d8dc]">boosted tracks play first</span> — guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over, so the station never goes quiet.</p>}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">Nothing queued yet — submit a track and get it in line.</p>}
           <ul className="mt-2 space-y-1.5">
             {session.queue.map((q) => (
@@ -5297,11 +5462,15 @@ function LiveRoom({
           </div>
           {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} />}
           {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
-          <div className="mt-4 border-t border-[var(--border)] pt-3">
-            <p className="flex items-center gap-2 text-sm font-bold"><Disc3 size={15} className="text-[var(--accent)]" /> Song requests for this station</p>
+          <LiveSection
+            id="room-requests"
+            className="mt-4 border-t border-[var(--border)] pt-3"
+            icon={<Disc3 size={15} className="shrink-0 text-[var(--accent)]" />}
+            title="Song requests for this station"
+          >
             <SongRequestBoard requests={roomRequests} emptyText="No requests yet — be the first to ask the host for a song." />
-          </div>
-        </div>
+          </LiveSection>
+        </LiveSection>
         <LiveChatPanel session={session} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
       </div>
     </div>
@@ -5397,10 +5566,30 @@ function GoLivePanel({
     onError: onErr,
   });
 
+  // Auto DJ driver for the console: a silent metadata probe learns the
+  // current track's duration so this console can move the station on when
+  // the track ends — even if the host isn't tuned into the room and no
+  // listener is there to nudge it. The server dedupes simultaneous calls.
+  const probeRef = useRef<HTMLAudioElement | null>(null);
+  const probeUrl = session?.autoDj ? (nowPlaying?.audioUrl ?? null) : null;
+  useEffect(() => {
+    const audio = probeRef.current;
+    if (!audio) return;
+    if (probeUrl && audio.getAttribute("src") !== probeUrl) {
+      audio.src = probeUrl;
+      audio.load();
+    } else if (!probeUrl && audio.getAttribute("src")) {
+      audio.removeAttribute("src");
+      audio.load();
+    }
+  }, [probeUrl]);
+  useAutoDjAdvance(session, probeRef);
+
   if (hosts.length === 0) return null;
 
   return (
     <div className="mt-8 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] p-4">
+      <audio ref={probeRef} preload="metadata" className="hidden" />
       <div className="flex flex-wrap items-center gap-2">
         <RadioTower size={20} className="text-[#ff4d5e]" />
         <h3 className="font-display text-lg">GO LIVE — HOST CONSOLE</h3>
@@ -5419,9 +5608,13 @@ function GoLivePanel({
           </div>
 
           {/* Stream links */}
-          <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
-            <p className="text-sm font-bold">Your stream links — shown on your station page</p>
-            <div className="mt-2 space-y-2">
+          <LiveSection
+            id="console-stream-links"
+            defaultOpen={false}
+            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+            title="Your stream links — shown on your station page"
+          >
+            <div className="space-y-2">
               <div>
                 <label htmlFor="golive-twitch" className="text-xs font-semibold text-[var(--dim)]">Twitch</label>
                 <input id="golive-twitch" {...FIELDS.setStreamLinks.twitchUrl} value={twitch} onChange={(e) => { setTwitch(e.target.value); setLinksSaved(false); }} placeholder="twitch.tv/yourchannel" className="mt-0.5 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
@@ -5441,10 +5634,16 @@ function GoLivePanel({
               </button>
               {linksSaved && <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--accent)]"><Check size={15} /> Links saved to your station page</span>}
             </div>
-          </div>
+          </LiveSection>
 
           {!host?.isLive && (
-            <>
+            <LiveSection
+              id="console-go-live"
+              className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+              icon={<RadioTower size={15} className="shrink-0 text-[#ff4d5e]" />}
+              title="Go live"
+            >
+             <div className="space-y-4">
               <div>
                 <span className="text-sm font-medium" id="golive-mode-label">Where are you going live?</span>
                 <div className="mt-1 grid gap-2 sm:grid-cols-2" role="group" aria-labelledby="golive-mode-label">
@@ -5466,35 +5665,63 @@ function GoLivePanel({
               <button type="button" onClick={() => { setError(""); goLiveMut.mutate(); }} disabled={goLiveMut.isPending} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[#e8112d] px-4 py-3 font-display text-base text-white disabled:opacity-50">
                 <RadioTower size={18} /> {goLiveMut.isPending ? "Going live…" : "GO LIVE"}
               </button>
-            </>
+             </div>
+            </LiveSection>
           )}
 
           {host?.isLive && !session && (
-            <div className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4">
-              <p className="flex flex-wrap items-center gap-2 font-bold text-white">You're live on your stream <LiveBadge /></p>
-              <p className="mt-1 text-sm text-[#f0d4d8]">Your station is on the LIVE NOW list, sending listeners to your channels:</p>
+            <LiveSection
+              id="console-live-external"
+              className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4"
+              titleClassName="font-bold text-white"
+              title="You're live on your stream"
+              badge={<LiveBadge />}
+            >
+              <p className="text-sm text-[#f0d4d8]">Your station is on the LIVE NOW list, sending listeners to your channels:</p>
               <p className="mt-2">{host && <StreamLinkButtons artist={host} showWatchLabel />}</p>
               {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
               <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
                 <Square size={15} /> {endLiveMut.isPending ? "Ending…" : "End stream"}
               </button>
-            </div>
+            </LiveSection>
           )}
 
           {host?.isLive && session && (
             <div className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4">
               <p className="flex flex-wrap items-center gap-2 font-bold text-white">You're live right here <LiveBadge /></p>
-              <p className="mt-1 text-sm text-[#f0d4d8]">
-                {nowPlaying ? <>Now playing for the room: <span className="font-bold text-white">{nowPlaying.trackTitle ?? "a track"}</span> — listeners tuned in hear it with you.</> : "Nothing's playing yet — start a track from your queue and the whole room hears it."}
-                {" "}{session.tunedInCount} tune-in{session.tunedInCount === 1 ? "" : "s"} so far · {session.chat.length} chat message{session.chat.length === 1 ? "" : "s"}.
-              </p>
+
+              <LiveSection
+                id="console-now-playing"
+                className="mt-3"
+                icon={<Radio size={15} className="shrink-0 text-[#ff4d5e]" />}
+                title="Now playing & controls"
+                titleClassName="text-sm font-bold text-white"
+              >
+                <p className="text-sm text-[#f0d4d8]">
+                  {nowPlaying ? <>Now playing for the room: <span className="font-bold text-white">{nowPlaying.trackTitle ?? "a track"}</span> — listeners tuned in hear it with you.</> : "Nothing's playing yet — start a track from your queue and the whole room hears it."}
+                  {" "}{session.tunedInCount} tune-in{session.tunedInCount === 1 ? "" : "s"} so far · {session.chat.length} chat message{session.chat.length === 1 ? "" : "s"}.
+                </p>
+                {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => { setError(""); advanceMut.mutate(); }} disabled={advanceMut.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+                    <SkipForward size={15} /> {nowPlaying ? "Next track" : "Start the queue"}
+                  </button>
+                  <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                    <Square size={14} /> {endLiveMut.isPending ? "Ending…" : "End stream"}
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-[#f0d4d8]">Fairness rule runs live too: a track marked SUBMISSION was sent in by a listener — it gets played, same as any submission to your station.{session.autoDj ? " With Auto DJ on, the Next button still works — it just hands the controls back to Auto DJ when the track you picked ends." : ""}</p>
+              </LiveSection>
 
               {/* Auto DJ */}
-              <div className={`mt-3 rounded-[var(--radius)] border-2 p-3 ${session.autoDj ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
-                <p className="flex flex-wrap items-center gap-2 font-bold text-white">
-                  <Bot size={17} className="text-[var(--accent)]" /> AUTO DJ
-                  {session.autoDj && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">ON — STATION PLAYS ITSELF</span>}
-                </p>
+              <LiveSection
+                id="console-autodj"
+                className={`mt-3 rounded-[var(--radius)] border-2 p-3 ${session.autoDj ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--surface)]"}`}
+                icon={<Bot size={17} className="shrink-0 text-[var(--accent)]" />}
+                title="AUTO DJ"
+                titleClassName="font-bold text-white"
+                badge={session.autoDj ? <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">ON — STATION PLAYS ITSELF</span> : undefined}
+              >
                 {session.autoDj ? (
                   <>
                     <p className="mt-1 text-sm text-[#e8d9cf]">
@@ -5525,9 +5752,21 @@ function GoLivePanel({
                     </button>
                   </>
                 )}
-              </div>
+              </LiveSection>
 
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <LiveSection
+                id="console-queue"
+                className="mt-3"
+                icon={<ListMusic size={15} className="shrink-0 text-[var(--accent)]" />}
+                title="Your live queue"
+                titleClassName="text-sm font-bold text-white"
+                badge={
+                  <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">
+                    {session.queue.filter((q) => !q.played).length} TO PLAY
+                  </span>
+                }
+              >
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <label className="sr-only" htmlFor="golive-queue-track">Track to add to the live queue</label>
                 <select id="golive-queue-track" value={queueTrackId} onChange={(e) => setQueueTrackId(Number(e.target.value))} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
                   {tracks.map((t) => (<option key={t.id} value={t.id}>{t.title} — {t.artistName}</option>))}
@@ -5562,31 +5801,25 @@ function GoLivePanel({
               ) : (
                 <p className="mt-3 text-sm text-[#f0d4d8]">Your queue is empty — add tracks above, or wait for listeners to submit theirs.</p>
               )}
-
-              {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" onClick={() => { setError(""); advanceMut.mutate(); }} disabled={advanceMut.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
-                  <SkipForward size={15} /> {nowPlaying ? "Next track" : "Start the queue"}
-                </button>
-                <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-                  <Square size={14} /> {endLiveMut.isPending ? "Ending…" : "End stream"}
-                </button>
-              </div>
-              <p className="mt-2 text-xs text-[#f0d4d8]">Fairness rule runs live too: a track marked SUBMISSION was sent in by a listener — it gets played, same as any submission to your station.{session.autoDj ? " With Auto DJ on, the Next button still works — it just hands the controls back to Auto DJ when the track you picked ends." : ""}</p>
+              </LiveSection>
             </div>
           )}
 
           {/* Song requests board for the selected station */}
-          <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
-            <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
-              <Disc3 size={15} className="text-[var(--accent)]" /> Song requests — {host ? (host.stationName || host.name) : "your station"}
-              {host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 && (
-                <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">
+          <LiveSection
+            id="console-requests"
+            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+            icon={<Disc3 size={15} className="shrink-0 text-[var(--accent)]" />}
+            title={<>Song requests — {host ? (host.stationName || host.name) : "your station"}</>}
+            badge={
+              host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
+                <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">
                   {songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length} WAITING
                 </span>
-              )}
-            </p>
-            <p className="mt-1 text-xs text-[var(--dim)]">Listeners asking to hear a song — different from submissions of their own tracks. Play a platform track right into the room, mark one played, or pass. Requests are asks, not must-plays — but working the board keeps your listeners in the room.</p>
+              ) : undefined
+            }
+          >
+            <p className="text-xs text-[var(--dim)]">Listeners asking to hear a song — different from submissions of their own tracks. Play a platform track right into the room, mark one played, or pass. Requests are asks, not must-plays — but working the board keeps your listeners in the room.</p>
             {host && (
               <SongRequestBoard
                 requests={songRequests.filter((r) => r.hostArtistId === host.id)}
@@ -5594,7 +5827,7 @@ function GoLivePanel({
                 emptyText="No song requests yet. When listeners request songs on your live station, they land here."
               />
             )}
-          </div>
+          </LiveSection>
       </div>
     </div>
   );
