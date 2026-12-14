@@ -45,7 +45,6 @@ Plus,
 Radio,
 RadioTower,
 Send,
-Share2,
 ShieldAlert,
 ShoppingBag,
 SkipBack,
@@ -497,7 +496,6 @@ export function App() {
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
-  const feedRef = useRef<HTMLElement | null>(null);
   const saveListenerName = (name: string) => {
     setListenerName(name);
     try { localStorage.setItem("mp-listener-name", name); } catch { /* private mode */ }
@@ -615,23 +613,6 @@ export function App() {
     setTab("live");
   };
 
-  // Per-artist totals for the Home feed rail — likes summed off the
-  // artist's tracks, comments counted off those tracks.
-  const artistTotals = useMemo(() => {
-    const map = new Map<number, { likes: number; comments: number }>();
-    for (const a of data?.artists ?? []) map.set(a.id, { likes: 0, comments: 0 });
-    for (const t of tracks) {
-      const entry = map.get(t.artistId);
-      if (entry) entry.likes += t.likes;
-    }
-    const trackArtist = new Map(tracks.map((t) => [t.id, t.artistId]));
-    for (const c of data?.comments ?? []) {
-      const artistId = trackArtist.get(c.trackId);
-      const entry = artistId != null ? map.get(artistId) : undefined;
-      if (entry) entry.comments += 1;
-    }
-    return map;
-  }, [data, tracks]);
   // The player walks public tracks for Next/Previous. Songs live on
   // profiles — profile-only songs play from their artist's profile.
   const visibleTracks = useMemo(() => tracks.filter((t) => !t.profileOnly), [tracks]);
@@ -849,34 +830,16 @@ export function App() {
           <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
-          <div className="hero-copy-shadow relative mx-auto flex min-h-[62vh] max-w-5xl flex-col items-center justify-center px-4 py-6 text-center">
+          <div className="hero-copy-shadow relative mx-auto flex max-w-5xl flex-col items-center justify-center px-4 py-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[var(--gold)]">Majik Made Entertainment</p>
             <h1 className="font-display fire-title mt-2 text-2xl leading-[0.95] min-[420px]:text-3xl sm:text-4xl">
               YOUR MUSIC.
               <br />
               <span className="fire-gradient-text">YOUR PLATFORM.</span>
             </h1>
+            <img src={wmLogoMini} alt="White Majik" className="hero-ring mt-4 h-24 w-24 rounded-full object-cover sm:h-28 sm:w-28" />
             <span className="mt-3 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ The City Is Burning ★</span>
-            <div className="relative mt-5">
-              <img src={wmLogoMini} alt="White Majik" className="hero-ring h-40 w-40 rounded-full object-cover sm:h-48 sm:w-48" />
-              {(() => {
-                const artists = data?.artists ?? [];
-                const positions = ["left-0 top-4", "right-0 top-0", "left-1 bottom-8", "right-1 bottom-14", "left-6 -top-3", "right-6 -bottom-3"];
-                return positions.map((pos, i) => {
-                  const src = artists.length > 0 ? (artists[i % artists.length]?.avatarUrl ?? defaultAvatar) : defaultAvatar;
-                  return (
-                    <span key={i} aria-hidden="true" className={`bubble-float absolute ${pos} h-8 w-8 overflow-hidden rounded-full ring-2 ring-[var(--accent)]`} style={{ animationDelay: `${i * 0.7}s` }}>
-                      <img src={src} alt="" className="h-full w-full object-cover" />
-                    </span>
-                  );
-                });
-              })()}
-            </div>
-            <button type="button" onClick={() => feedRef.current?.scrollIntoView({ behavior: "smooth" })} className="mt-5 inline-flex flex-col items-center gap-1 text-[11px] font-bold uppercase tracking-[0.25em] text-white">
-              Tap or swipe
-              <ArrowDown size={15} className="animate-bounce" />
-            </button>
-            <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
               <Radio size={14} /> Become a Host — $2.99/mo
             </button>
           </div>
@@ -894,28 +857,7 @@ export function App() {
           </div>
         )}
 
-        {data && tab === "listen" && (
-          <section aria-label="Artists" ref={feedRef} className="scroll-mt-32 pt-4">
-            <h2 className="font-display text-lg">THE ARTISTS</h2>
-            <p className="mt-0.5 text-[13px] text-[var(--dim)]">Pick an artist and their music is right there on their page, ready to play.</p>
-            {data.artists.length === 0 ? (
-              <div className="mt-4 px-4 py-6 text-center">
-                <Disc3 size={26} className="mx-auto text-[var(--dim)]" />
-                <p className="mt-2 text-[13px] font-semibold">No artists up yet.</p>
-                <p className="mx-auto mt-1 max-w-xs text-[13px] text-[var(--dim)]">Be the first — sign up and build your page.</p>
-                <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-semibold text-[var(--on-accent)]">
-                  Create your profile
-                </button>
-              </div>
-            ) : (
-              <div className="mt-3 space-y-4">
-                {data.artists.map((artist) => (
-                  <ArtistFeedCard key={artist.id} artist={artist} listenerName={listenerName} totalLikes={artistTotals.get(artist.id)?.likes ?? 0} totalComments={artistTotals.get(artist.id)?.comments ?? 0} onOpenProfile={() => openProfile(artist.id)} />
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+        {tab === "listen" && <PlatformRules />}
 
         {data && tab === "profile" && (
           <ProfileView
@@ -1216,102 +1158,74 @@ function LiveBadge() {
   );
 }
 
-// Loudman-style artist card: one artist per near-full-height card in a
-// single-column feed. Songs live on profiles — the card shows the artist,
-// and tapping it opens their profile where the music plays.
-function ArtistFeedCard({ artist, listenerName, totalLikes, totalComments, onOpenProfile }: { artist: Artist; listenerName: string; totalLikes: number; totalComments: number; onOpenProfile: () => void }) {
-  const queryClient = useQueryClient();
-  const [copied, setCopied] = useState(false);
-  const myName = listenerName.trim();
-  const isFollowing = myName.length > 0 && artist.followers.some((f) => f.trim().toLowerCase() === myName.toLowerCase());
-  const follow = useMutation({
-    mutationFn: (name: string) => api.followArtist({ artistId: artist.id, followerName: name }),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
-  });
-  const unfollow = useMutation({
-    mutationFn: () => api.unfollowArtist({ artistId: artist.id, followerName: myName }),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
-  });
-  const handleFollow = () => {
-    if (isFollowing) { unfollow.mutate(); return; }
-    if (myName) { follow.mutate(myName); return; }
-    onOpenProfile();
-  };
-  const handleShare = async () => {
-    const url = `${window.location.origin}${window.location.pathname}`;
-    const text = `${artist.name} on The Majik Room — ${artist.trackCount} songs on their profile.`;
-    try {
-      if (navigator.share) { await navigator.share({ title: `${artist.name} — The Majik Room`, text, url }); return; }
-      throw new Error("share unavailable");
-    } catch {
-      try {
-        await navigator.clipboard.writeText(`${text} ${url}`);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      } catch { /* clipboard unavailable — nothing to do */ }
-    }
-  };
-  const champion = artist.crowns[0];
+// Home tab, per White's order (2026-12-14): sign-up/login up top, then the
+// rules of the platform — simple n sweet. No artist directory on the front
+// page; everything an artist does lives on their profile, and discovery
+// happens through Live, Community, Battles and profile links.
+function PlatformRules() {
+  const rules: { icon: ReactNode; title: string; body: string }[] = [
+    {
+      icon: <Headphones size={20} />,
+      title: "Everyone can listen — free",
+      body: "Anyone can listen, browse, vote and check the charts. No account needed. Artists and hosts log in with email.",
+    },
+    {
+      icon: <Upload size={20} />,
+      title: "Uploads are always free",
+      body: "Artists upload their music for free. Always. Build your page and put your songs up.",
+    },
+    {
+      icon: <RadioTower size={20} />,
+      title: "Hosting is $2.99/month",
+      body: "Become a host and run your own station for $2.99/month. Cancel anytime — you keep your free artist account and all your tracks.",
+    },
+    {
+      icon: <BadgeDollarSign size={20} />,
+      title: "Artists keep 90%",
+      body: "Tips, boosts and shop sales split the same way every time: the artist or host keeps 90%, the platform takes 10%.",
+    },
+    {
+      icon: <Users size={20} />,
+      title: "Submitted songs get played",
+      body: "A song submitted to a host must be played. Hosts who don't play submissions may lose their host spot. Everyone gets treated fairly.",
+    },
+    {
+      icon: <ShieldAlert size={20} />,
+      title: "No copyrighted music",
+      body: "Only upload music you own or have the rights to. You confirm your rights on every upload — that's the rule that keeps this platform clean.",
+    },
+    {
+      icon: <Flame size={20} />,
+      title: "Boosts are guaranteed play",
+      body: "Boost a track on a host's station and it's featured up top with guaranteed play. Not a maybe — a guarantee.",
+    },
+    {
+      icon: <Swords size={20} />,
+      title: "Battle of the Songs",
+      body: "First song to 50 votes wins and stays champion. Win 5 battles in a row and you get a free host month, granted by the founder.",
+    },
+    {
+      icon: <User size={20} />,
+      title: "Everything lives on your profile",
+      body: "Your songs, your shop, your photos, your trophies, your messages — it all lives on your profile. That's your page, your house.",
+    },
+  ];
   return (
-    <article className="relative overflow-hidden py-2">
-      <div className="flex flex-col items-center justify-center px-4 py-6 pr-14 text-center">
-        <div className="relative">
-          <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="block">
-            <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="hero-ring h-36 w-36 rounded-full object-cover sm:h-44 sm:w-44" />
-          </button>
-          {champion ? (
-            <span className="absolute -left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[9px] font-bold text-[var(--on-accent)]">
-              <Crown size={11} /> {champion.genre.toUpperCase()} CHAMPION
-            </span>
-          ) : artist.isLive ? (
-            <span className="absolute -left-3 top-3"><LiveBadge /></span>
-          ) : null}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-          {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2.5 py-0.5 text-[11px] font-semibold">{artist.genre}</span>}
-          {artist.isLive ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white"><span className="h-1.5 w-1.5 rounded-full bg-white" /> LIVE NOW</span>
-          ) : artist.isHost ? (
-            <span className="rounded-full border border-[var(--gold)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--gold)]">HOST</span>
-          ) : null}
-        </div>
-        <h3 className="font-display mt-3 text-xl leading-tight">{artist.name}</h3>
-        {artist.tagline && <p className="mt-1 text-[13px] font-semibold">{artist.tagline}</p>}
-        {artist.bio && <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-[#cfcfd4] line-clamp-2">{artist.bio}</p>}
-        <p className="mt-1.5 text-[11px] text-[var(--dim)]">{artist.trackCount} song{artist.trackCount === 1 ? "" : "s"} on their profile · {artist.followerCount} follower{artist.followerCount === 1 ? "" : "s"}</p>
-        <button type="button" onClick={onOpenProfile} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]">
-          <User size={14} /> View profile
-        </button>
+    <section aria-label="The rules of the platform" className="pt-8">
+      <h2 className="font-display text-center text-xl sm:text-2xl">THE RULES OF THE PLATFORM</h2>
+      <p className="mx-auto mt-1 max-w-md text-center text-[13px] text-[var(--dim)]">Simple n sweet. This is how The Majik Room runs.</p>
+      <div className="mx-auto mt-8 grid max-w-3xl gap-x-10 gap-y-8 sm:grid-cols-2">
+        {rules.map((rule) => (
+          <div key={rule.title}>
+            <p className="flex items-center gap-2 text-[var(--accent)]">
+              {rule.icon}
+              <span className="font-display text-base text-[var(--text)]">{rule.title}</span>
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#e8d9cf]">{rule.body}</p>
+          </div>
+        ))}
       </div>
-      {/* Action rail — floats on the right edge, like Loudman's. */}
-      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 flex-col items-center gap-2.5">
-        <button type="button" onClick={onOpenProfile} aria-label={`Open ${artist.name}'s profile`} className="h-9 w-9 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
-          <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-full w-full object-cover" />
-        </button>
-        <span className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]" aria-label={`${totalLikes} likes`}>
-          <Heart size={17} className="text-[var(--accent)]" />
-          {totalLikes}
-        </span>
-        <button type="button" onClick={handleFollow} disabled={follow.isPending || unfollow.isPending} aria-label={isFollowing ? `Unfollow ${artist.name}` : `Follow ${artist.name}`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)] disabled:opacity-50">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
-            {isFollowing ? <UserCheck size={16} className="text-[var(--accent)]" /> : <UserPlus size={16} />}
-          </span>
-          {isFollowing ? "Following" : "Follow"}
-        </button>
-        <button type="button" onClick={onOpenProfile} aria-label={`Comments on ${artist.name}'s tracks`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
-            <MessageCircle size={16} />
-          </span>
-          {totalComments}
-        </button>
-        <button type="button" onClick={() => void handleShare()} aria-label={`Share ${artist.name}'s profile`} className="flex flex-col items-center gap-0.5 text-[10px] font-bold text-[var(--dim)]">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-black/60">
-            <Share2 size={16} />
-          </span>
-          {copied ? "Copied" : "Share"}
-        </button>
-      </div>
-    </article>
+    </section>
   );
 }
 
