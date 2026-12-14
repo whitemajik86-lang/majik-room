@@ -104,6 +104,10 @@ type HostChart = Charts["topHostsByBoostEarnings"][number];
 type Badge = Artist["badges"][number];
 type ListenerProfile = Platform["listenerProfiles"][number];
 type ReactionType = "fire" | "love" | "hype" | "respect";
+type DirectMessages = ApiResponse<typeof api, "getDirectMessages">;
+type DmConversation = DirectMessages["conversations"][number];
+type DmThread = ApiResponse<typeof api, "getDirectMessageThread">;
+type DmMessage = DmThread["messages"][number];
 
 // Whether a listener can submit a track to a host right now, and why not
 // when they can't. Mirrors the server's submission limits exactly: a host
@@ -447,7 +451,7 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
 export function App() {
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live">("listen");
+  const [tab, setTab] = useState<"listen" | "library" | "profile" | "battles" | "community" | "live" | "messages">("listen");
   // Every tab starts at the top — never carry the old tab's scroll depth
   // into the next one. Layout effect so it lands before paint. The page
   // does not scroll on the window: sdk-base.css pins the generated-space
@@ -460,7 +464,7 @@ export function App() {
   }, [tab]);
   const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
   const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({ tab: null, n: 0 });
-  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "battles" | "community" | "live">("listen");
+  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "library" | "battles" | "community" | "live" | "messages">("listen");
   const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
@@ -520,6 +524,30 @@ export function App() {
   // Listening stays free — this only gates artist/host actions.
   const viewer = data?.viewer ?? null;
 
+  // Direct messages: private artist-to-artist talk, fetched on its own —
+  // never part of the platform payload. The inbox query runs only for a
+  // logged-in artist and refreshes on the same 20s cadence as the rest
+  // of the page, so the unread badge stays current; the Messages view
+  // polls faster while it's open.
+  const [dmThreadArtistId, setDmThreadArtistId] = useState<number | null>(null);
+  const directMessages = useQuery({
+    queryKey: ["directMessages", viewer?.artistId ?? null],
+    queryFn: () => api.getDirectMessages({}),
+    enabled: viewer?.artistId != null,
+    refetchInterval: 20000,
+  });
+  const dmUnread = viewer?.artistId != null ? (directMessages.data?.totalUnread ?? 0) : 0;
+  const openMessages = (artistId: number | null = null) => {
+    if (!viewer) {
+      setLoginOpen(true);
+      return;
+    }
+    setDmThreadArtistId(artistId);
+    setMenuOpen(false);
+    setBellOpen(false);
+    setTab("messages");
+  };
+
   // Profiles are the home for artist/host tools: opening a profile shows
   // that artist's page, and the artist's own uploads, shop, host controls
   // and stats all live there — behind their buttons. A caller can ask for
@@ -550,6 +578,11 @@ export function App() {
   };
   const logOut = async () => {
     try { await fetch("./auth/logout", { method: "POST" }); } catch { /* already out */ }
+    // Private messages leave with the account — nothing of the inbox
+    // stays cached for whoever uses this browser next.
+    queryClient.removeQueries({ queryKey: ["directMessages"] });
+    queryClient.removeQueries({ queryKey: ["directMessageThread"] });
+    setDmThreadArtistId(null);
     void queryClient.invalidateQueries({ queryKey: ["platform"] });
   };
 
@@ -778,8 +811,11 @@ export function App() {
                 </div>
               )}
             </div>
-            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label="Open menu" className="h-9 w-9 shrink-0 overflow-hidden rounded-full ring-2 ring-[var(--accent)]">
-              <img src={viewerAvatar} alt="" className="h-full w-full object-cover" />
+            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={dmUnread > 0 ? `Open menu — ${dmUnread} unread message${dmUnread === 1 ? "" : "s"}` : "Open menu"} className="relative h-9 w-9 shrink-0 rounded-full ring-2 ring-[var(--accent)]">
+              <img src={viewerAvatar} alt="" className="h-full w-full rounded-full object-cover" />
+              {dmUnread > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white">{dmUnread}</span>
+              )}
             </button>
           </div>
         </div>
@@ -904,6 +940,7 @@ export function App() {
             savedTrackIds={mySavedTrackIds}
             onOpenPlaylists={(track) => setPlaylistTarget(track)}
             onOpenArtist={(artistId) => openProfile(artistId)}
+            onMessage={(artistId) => openMessages(artistId)}
             onGoLive={() => setTab("live")}
             onBack={closeProfile}
             initialTab={profileTabRequest.tab}
@@ -968,6 +1005,19 @@ export function App() {
           />
         )}
 
+
+        {data && tab === "messages" && (
+          <MessagesView
+            viewer={viewer}
+            artists={data.artists}
+            threadArtistId={dmThreadArtistId}
+            onSelectThread={setDmThreadArtistId}
+            onOpenProfile={(artistId) => openProfile(artistId)}
+            onGoMyProfile={() => openMyProfile()}
+            onNeedLogin={() => setLoginOpen(true)}
+            hasPlayer={currentTrack != null}
+          />
+        )}
 
         {data && tab === "library" && (
           <LibraryTab
@@ -1075,6 +1125,12 @@ export function App() {
                 <Library size={17} /> My Library
                 {myQueue.length > 0 && (
                   <span className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]" aria-label={`${myQueue.length} tracks in your queue`}>{myQueue.length}</span>
+                )}
+              </button>
+              <button type="button" onClick={() => openMessages()} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                <MessageCircle size={17} /> Messages
+                {dmUnread > 0 && (
+                  <span className="ml-auto shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white" aria-label={`${dmUnread} unread messages`}>{dmUnread}</span>
                 )}
               </button>
               {viewer ? (
@@ -2439,6 +2495,7 @@ function ProfileView({
   savedTrackIds,
   onOpenPlaylists,
   onOpenArtist,
+  onMessage,
   onGoLive,
   onBack,
   initialTab,
@@ -2462,6 +2519,7 @@ function ProfileView({
   savedTrackIds: Set<number>;
   onOpenPlaylists: (track: Track) => void;
   onOpenArtist: (artistId: number) => void;
+  onMessage: (artistId: number) => void;
   onGoLive: () => void;
   onBack: () => void;
   initialTab?: ProfileTab | null;
@@ -2587,6 +2645,15 @@ function ProfileView({
                 <button type="button" onClick={() => onTip(artist, null)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
                   <BadgeDollarSign size={16} /> Tip {artist.name.split(" ")[0]}
                 </button>
+                {!isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => { if (viewer) onMessage(artist.id); else onNeedLogin(); }}
+                    className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+                  >
+                    <MessageCircle size={16} className="text-[var(--accent)]" /> Message
+                  </button>
+                )}
                 {artist.spotifyUrl && (
                   <a href={streamHref(artist.spotifyUrl)} target="_blank" rel="noreferrer" aria-label={`Listen to ${artist.name} on Spotify`} className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
                     <Music2 size={16} className="text-[var(--accent)]" /> Spotify
@@ -4796,6 +4863,230 @@ function LiveChatPanel({
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
       </form>
     </div>
+  );
+}
+
+// Direct messages: private one-on-one talk between artist profiles.
+// The conversation list and each thread poll on their own while this
+// view is open — message content never rides the platform payload.
+function fmtDmTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function MessagesView({
+  viewer,
+  artists,
+  threadArtistId,
+  onSelectThread,
+  onOpenProfile,
+  onGoMyProfile,
+  onNeedLogin,
+  hasPlayer,
+}: {
+  viewer: Viewer | null;
+  artists: Artist[];
+  threadArtistId: number | null;
+  onSelectThread: (artistId: number | null) => void;
+  onOpenProfile: (artistId: number) => void;
+  onGoMyProfile: () => void;
+  onNeedLogin: () => void;
+  hasPlayer: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+  const [error, setError] = useState("");
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const myArtistId = viewer?.artistId ?? null;
+
+  const inbox = useQuery({
+    queryKey: ["directMessages", myArtistId],
+    queryFn: () => api.getDirectMessages({}),
+    enabled: myArtistId != null,
+    refetchInterval: 10000,
+  });
+  const thread = useQuery({
+    queryKey: ["directMessageThread", myArtistId, threadArtistId],
+    queryFn: () => api.getDirectMessageThread({ artistId: threadArtistId as number }),
+    enabled: myArtistId != null && threadArtistId != null,
+    refetchInterval: 10000,
+  });
+
+  // Opening (or polling) a thread marks it read on the server — refresh
+  // the inbox so unread badges clear without waiting for the next poll.
+  const threadUpdatedAt = thread.dataUpdatedAt;
+  useEffect(() => {
+    if (threadUpdatedAt > 0) void queryClient.invalidateQueries({ queryKey: ["directMessages"] });
+  }, [threadUpdatedAt, queryClient]);
+
+  const messageCount = thread.data?.messages.length ?? 0;
+  useEffect(() => {
+    // Land on the newest message when a thread opens or grows — unless
+    // the artist scrolled up to read history, then leave them be.
+    const scroller = document.querySelector<HTMLElement>("[data-generated-space-root]");
+    const nearBottom = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 320;
+    if (nearBottom) bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [threadArtistId, messageCount]);
+
+  const send = useMutation({
+    mutationFn: () => api.sendDirectMessage({ recipientArtistId: threadArtistId as number, body: body.trim() }),
+    onSuccess: () => {
+      setBody("");
+      setError("");
+      void queryClient.invalidateQueries({ queryKey: ["directMessageThread"] });
+      void queryClient.invalidateQueries({ queryKey: ["directMessages"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "That message didn't send."),
+  });
+
+  if (!viewer) {
+    return (
+      <section aria-label="Messages" className="pt-4">
+        <h2 className="font-display text-xl">MESSAGES</h2>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">Messages are artist to artist — log in first. Listening stays free for everybody.</p>
+        <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+          <LogIn size={17} /> Log in
+        </button>
+      </section>
+    );
+  }
+  if (myArtistId == null) {
+    return (
+      <section aria-label="Messages" className="pt-4">
+        <h2 className="font-display text-xl">MESSAGES</h2>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">You need an artist profile to message other artists — create yours first, then every artist's page has a Message button.</p>
+        <button type="button" onClick={onGoMyProfile} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+          <User size={17} /> Go to your profile
+        </button>
+      </section>
+    );
+  }
+
+  if (threadArtistId == null) {
+    const conversations = inbox.data?.conversations ?? [];
+    return (
+      <section aria-label="Messages" className="pt-4">
+        <h2 className="font-display text-xl">MESSAGES</h2>
+        <p className="mt-0.5 text-[13px] text-[var(--dim)]">Private talk between artists — only you and the artist you're talking to can read it.</p>
+        {inbox.isPending && <p className="py-8 text-sm text-[var(--dim)]">Loading your messages…</p>}
+        {inbox.error && (
+          <div className="py-8">
+            <p className="text-sm text-[var(--dim)]">Your messages couldn't load.</p>
+            <button type="button" className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]" onClick={() => void inbox.refetch()}>
+              Try again
+            </button>
+          </div>
+        )}
+        {inbox.data && conversations.length === 0 && (
+          <div className="mt-4 px-4 py-6 text-center">
+            <MessageCircle size={26} className="mx-auto text-[var(--dim)]" />
+            <p className="mt-2 text-[13px] font-semibold">No conversations yet.</p>
+            <p className="mx-auto mt-1 max-w-xs text-[13px] text-[var(--dim)]">Open any artist's profile and tap Message — your talk with them lands right here.</p>
+          </div>
+        )}
+        <ul className="mt-3 divide-y divide-[var(--border)]/60">
+          {conversations.map((c: DmConversation) => (
+            <li key={c.artistId}>
+              <button type="button" onClick={() => onSelectThread(c.artistId)} className="flex w-full items-center gap-3 px-1 py-3 text-left">
+                <img src={c.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="truncate text-sm font-bold">{c.artistName}</span>
+                    <span className="ml-auto shrink-0 text-[11px] text-[var(--dim)]">{fmtDmTime(c.lastMessageAt)}</span>
+                  </span>
+                  <span className={`mt-0.5 block truncate text-[13px] ${c.unreadCount > 0 ? "font-semibold text-[var(--text)]" : "text-[var(--dim)]"}`}>
+                    {c.lastMessageFromMe ? "You: " : ""}{c.lastMessageBody}
+                  </span>
+                </span>
+                {c.unreadCount > 0 && (
+                  <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white" aria-label={`${c.unreadCount} unread`}>
+                    {c.unreadCount}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+
+  const counterpart = artists.find((a) => a.id === threadArtistId) ?? null;
+  const counterpartName = thread.data?.artistName ?? counterpart?.name ?? "Artist";
+  const counterpartAvatar = thread.data?.avatarUrl ?? counterpart?.avatarUrl ?? defaultAvatar;
+  const messages = thread.data?.messages ?? [];
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!body.trim()) { setError("Write something first."); return; }
+    setError("");
+    send.mutate();
+  };
+
+  return (
+    <section aria-label={`Messages with ${counterpartName}`} className="pt-4">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => onSelectThread(null)} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+          ← Messages
+        </button>
+        <button type="button" onClick={() => onOpenProfile(threadArtistId)} className="flex min-w-0 items-center gap-2 text-left" aria-label={`Open ${counterpartName}'s profile`}>
+          <img src={counterpartAvatar} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+          <span className="truncate font-bold">{counterpartName}</span>
+        </button>
+      </div>
+
+      {thread.isPending && <p className="py-8 text-sm text-[var(--dim)]">Loading the conversation…</p>}
+      {thread.error && (
+        <div className="py-8">
+          <p className="text-sm text-[var(--dim)]">This conversation couldn't load.</p>
+          <button type="button" className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]" onClick={() => void thread.refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {thread.data && messages.length === 0 && (
+        <p className="py-8 text-center text-sm text-[var(--dim)]">No messages yet — say the first word to {counterpartName}.</p>
+      )}
+      <div className="mt-4 space-y-2" aria-live="polite" aria-label={`Conversation with ${counterpartName}`}>
+        {messages.map((m: DmMessage) => {
+          const mine = m.senderArtistId === myArtistId;
+          return (
+            <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+              <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-[var(--accent)] text-[var(--on-accent)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)]"}`}>
+                <p className="whitespace-pre-wrap break-words text-sm leading-snug">{m.body}</p>
+                <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"}`}>
+                  {fmtDmTime(m.createdAt)}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div ref={bottomRef} />
+
+      <form onSubmit={submit} className={`sticky z-20 mt-4 ${hasPlayer ? "bottom-[7.5rem]" : "bottom-2"}`}>
+        <div className="flex gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-2 shadow-2xl">
+          <input
+            aria-label={`Message ${counterpartName}`}
+            {...FIELDS.sendDirectMessage.body}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder={`Message ${counterpartName}…`}
+            className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+          />
+          <button type="submit" disabled={send.isPending || !body.trim()} className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <Send size={15} /> Send
+          </button>
+        </div>
+        {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+      </form>
+    </section>
   );
 }
 

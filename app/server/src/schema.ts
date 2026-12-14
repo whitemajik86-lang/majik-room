@@ -287,6 +287,23 @@ export const liveChatMessages = sqliteTable("live_chat_messages", {
     .$defaultFn(() => new Date()),
 });
 
+// Artist-to-artist direct messages: private one-on-one messages between
+// two artist profiles. Only the two participants can ever read a thread —
+// the founder gets no special access, and message content never rides the
+// public platform payload (getPlatform). `readAt` stays null until the
+// recipient opens the thread; unread counts are only ever returned to
+// the recipient's own account.
+export const directMessages = sqliteTable("direct_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  senderArtistId: integer("sender_artist_id").notNull(),
+  recipientArtistId: integer("recipient_artist_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+});
+
 export const playlists = sqliteTable("playlists", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerName: text("owner_name").notNull().default(""),

@@ -1236,5 +1236,30 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "battleOptIn": {
       "name": "battleOptIn"
     }
+  },
+  "sendDirectMessage": {
+    "recipientArtistId": {
+      "name": "recipientArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 1000
+    }
+  },
+  "getDirectMessages": {},
+  "getDirectMessageThread": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
   }
 } as const;

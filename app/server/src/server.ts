@@ -312,7 +312,18 @@ async function main(): Promise<void> {
       // A successful write changes what getPlatform returns — drop every
       // cached payload so the next load re-reads. Presence heartbeats
       // only move last-seen timestamps, so they leave the cache alone.
-      if (body.action !== "heartbeatLiveListener" && body.action !== "tuneInLive" && body.action !== "leaveLiveListener") {
+      // Direct messages are private and never ride the platform payload,
+      // so they leave the cache alone too — the client polls them for
+      // unread counts, and busting the cache on every poll would undo
+      // the speed fix.
+      if (
+        body.action !== "heartbeatLiveListener" &&
+        body.action !== "tuneInLive" &&
+        body.action !== "leaveLiveListener" &&
+        body.action !== "sendDirectMessage" &&
+        body.action !== "getDirectMessages" &&
+        body.action !== "getDirectMessageThread"
+      ) {
         invalidatePlatformCache();
       }
       console.log(`[majik-room] ${body.action} ${Date.now() - started}ms`);

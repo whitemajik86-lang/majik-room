@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
-import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 
@@ -20,6 +20,13 @@ const BATTLE_VOTE_GOAL = 50;
 // Live presence: a tuned-in listener heartbeats every ~20s; a listener counts
 // as "listening now" while their last heartbeat is inside this window.
 const LIVE_LISTENER_WINDOW_MS = 90_000;
+// Direct messages: one message caps at this many characters, a thread
+// view returns at most this many of the latest messages, and one artist
+// can send at most this many messages inside the rate window.
+const DM_MAX_BODY_CHARS = 1000;
+const DM_THREAD_LIMIT = 200;
+const DM_RATE_LIMIT = 30;
+const DM_RATE_WINDOW_MS = 60_000;
 
 const BOOST_TIERS = [
   { name: "Spark", amountCents: 500, blurb: "Featured on the host's station board" },
@@ -374,6 +381,28 @@ const liveChatMessageOut = z.object({
   createdAt: z.string(),
 });
 
+// Direct messages are private: these shapes only ever go to one of the
+// two artists in the conversation, from the DM actions below — never
+// through getPlatform or any other public payload.
+const directMessageOut = z.object({
+  id: z.number(),
+  senderArtistId: z.number(),
+  recipientArtistId: z.number(),
+  body: z.string(),
+  createdAt: z.string(),
+  readAt: z.string().nullable(),
+});
+
+const directMessageConversationOut = z.object({
+  artistId: z.number(),
+  artistName: z.string(),
+  avatarUrl: z.string().nullable(),
+  lastMessageBody: z.string(),
+  lastMessageAt: z.string(),
+  lastMessageFromMe: z.boolean(),
+  unreadCount: z.number(),
+});
+
 const liveSessionOut = z.object({
   id: z.number(),
   hostArtistId: z.number(),
@@ -723,6 +752,17 @@ function requireOwnArtist(ctx: Ctx, artistId: number): AuthUser {
     throw new Error("That's not your artist profile — log in with the account that owns it.");
   }
   return user;
+}
+
+// Direct messages belong to artist profiles, so the caller must be
+// logged in AND own one. The caller's artist id always comes from their
+// session — a client-supplied sender id is never trusted.
+function requireOwnArtistId(ctx: Ctx): number {
+  const user = requireAuth(ctx);
+  if (user.artistId == null) {
+    throw new Error("You need an artist profile to message other artists — create yours from your profile first.");
+  }
+  return user.artistId;
 }
 
 async function requireOwnTrack(ctx: Ctx, trackId: number): Promise<AuthUser> {
@@ -4471,6 +4511,166 @@ export const Actions = {
       await db.update(schema.tracks).set({ battleOptIn: 1, battleOptOut: 0 }).where(eq(schema.tracks.id, args.trackId));
       ctx.invalidateQueries();
       return { ok: true, battleOptIn: true, removedFromBattle: false };
+    },
+  }),
+
+  // Artist-to-artist direct messages. Private one-on-one talk between two
+  // artist profiles: only the two participants can ever read a thread —
+  // the founder gets no special access — and nothing here rides
+  // getPlatform, charts, badges or any public payload. The sender is
+  // always the caller's own artist, taken from the session.
+  sendDirectMessage: defineAction({
+    description: "Sends a private direct message from the caller's own artist profile to another artist. The sender always comes from the logged-in account — it can never be spoofed. Only the two artists in the conversation can read it.",
+    request: z.object({
+      recipientArtistId: z.number().int().positive(),
+      body: z.string().trim().min(1).max(DM_MAX_BODY_CHARS),
+    }),
+    response: z.object({ message: directMessageOut }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const senderArtistId = requireOwnArtistId(ctx);
+      if (args.recipientArtistId === senderArtistId) {
+        throw new Error("You can't message yourself — pick another artist.");
+      }
+      const recipientRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.recipientArtistId)).limit(1);
+      if (!recipientRows[0]) throw new Error("That artist doesn't exist anymore.");
+      // Rate limit: one artist can only send so many messages a minute,
+      // so nobody can flood another artist's inbox.
+      const windowStart = new Date(Date.now() - DM_RATE_WINDOW_MS);
+      const recent = await db
+        .select({ id: schema.directMessages.id })
+        .from(schema.directMessages)
+        .where(and(eq(schema.directMessages.senderArtistId, senderArtistId), gte(schema.directMessages.createdAt, windowStart)));
+      if (recent.length >= DM_RATE_LIMIT) {
+        throw new Error("You're sending messages too fast — give it a minute and try again.");
+      }
+      const [row] = await db
+        .insert(schema.directMessages)
+        .values({ senderArtistId, recipientArtistId: args.recipientArtistId, body: args.body })
+        .returning();
+      if (!row) throw new Error("sendDirectMessage: insert returned no rows");
+      return {
+        message: {
+          id: row.id,
+          senderArtistId: row.senderArtistId,
+          recipientArtistId: row.recipientArtistId,
+          body: row.body,
+          createdAt: row.createdAt.toISOString(),
+          readAt: row.readAt ? row.readAt.toISOString() : null,
+        },
+      };
+    },
+  }),
+
+  getDirectMessages: defineAction({
+    description: "Lists the caller's own direct-message conversations — one row per artist they've talked with, newest first, with the last message and how many are unread — plus their total unread count. Only ever the caller's own inbox.",
+    request: z.object({}),
+    response: z.object({
+      conversations: z.array(directMessageConversationOut),
+      totalUnread: z.number(),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const rows = await db
+        .select()
+        .from(schema.directMessages)
+        .where(or(eq(schema.directMessages.senderArtistId, myArtistId), eq(schema.directMessages.recipientArtistId, myArtistId)))
+        .orderBy(desc(schema.directMessages.id));
+      const byCounterpart = new Map<number, { last: (typeof rows)[number]; unreadCount: number }>();
+      let totalUnread = 0;
+      for (const row of rows) {
+        const counterpartId = row.senderArtistId === myArtistId ? row.recipientArtistId : row.senderArtistId;
+        let entry = byCounterpart.get(counterpartId);
+        if (!entry) {
+          // Rows come back newest first, so the first row seen for a
+          // counterpart is that conversation's last message.
+          entry = { last: row, unreadCount: 0 };
+          byCounterpart.set(counterpartId, entry);
+        }
+        if (row.recipientArtistId === myArtistId && row.readAt == null) {
+          entry.unreadCount += 1;
+          totalUnread += 1;
+        }
+      }
+      const counterpartIds = [...byCounterpart.keys()];
+      const artistRows = counterpartIds.length > 0
+        ? await db.select().from(schema.artists).where(inArray(schema.artists.id, counterpartIds))
+        : [];
+      const conversations = [];
+      for (const [artistId, entry] of byCounterpart) {
+        const artist = artistRows.find((a) => a.id === artistId);
+        conversations.push({
+          artistId,
+          artistName: artist?.name ?? "Unknown artist",
+          avatarUrl: artist?.avatarBlobKey ? await ctx.blobs.getUrl(artist.avatarBlobKey) : null,
+          lastMessageBody: entry.last.body,
+          lastMessageAt: entry.last.createdAt.toISOString(),
+          lastMessageFromMe: entry.last.senderArtistId === myArtistId,
+          unreadCount: entry.unreadCount,
+        });
+      }
+      conversations.sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
+      return { conversations, totalUnread };
+    },
+  }),
+
+  getDirectMessageThread: defineAction({
+    description: "Returns the private thread between the caller's artist and one other artist — the latest messages, oldest first — and marks the messages they sent the caller as read. Only the two participants can read it; anyone else gets their own (empty) thread with that artist, never this one.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+    }),
+    response: z.object({
+      artistId: z.number(),
+      artistName: z.string(),
+      avatarUrl: z.string().nullable(),
+      messages: z.array(directMessageOut),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist doesn't exist anymore.");
+      // Opening the thread reads it: everything they sent me that I
+      // hadn't seen is seen now.
+      await db
+        .update(schema.directMessages)
+        .set({ readAt: new Date() })
+        .where(
+          and(
+            eq(schema.directMessages.senderArtistId, args.artistId),
+            eq(schema.directMessages.recipientArtistId, myArtistId),
+            isNull(schema.directMessages.readAt),
+          ),
+        );
+      const rows = await db
+        .select()
+        .from(schema.directMessages)
+        .where(
+          or(
+            and(eq(schema.directMessages.senderArtistId, myArtistId), eq(schema.directMessages.recipientArtistId, args.artistId)),
+            and(eq(schema.directMessages.senderArtistId, args.artistId), eq(schema.directMessages.recipientArtistId, myArtistId)),
+          ),
+        )
+        .orderBy(desc(schema.directMessages.id))
+        .limit(DM_THREAD_LIMIT);
+      const messages = rows
+        .reverse()
+        .map((row) => ({
+          id: row.id,
+          senderArtistId: row.senderArtistId,
+          recipientArtistId: row.recipientArtistId,
+          body: row.body,
+          createdAt: row.createdAt.toISOString(),
+          readAt: row.readAt ? row.readAt.toISOString() : null,
+        }));
+      return {
+        artistId: artist.id,
+        artistName: artist.name,
+        avatarUrl: artist.avatarBlobKey ? await ctx.blobs.getUrl(artist.avatarBlobKey) : null,
+        messages,
+      };
     },
   }),
 } satisfies ActionsModule;
