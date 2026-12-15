@@ -27,6 +27,7 @@ const result = await Bun.build({
   outdir,
   target: "browser",
   minify: true,
+  splitting: true,
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   naming: {
     chunk: "assets/[name]-[hash].[ext]",
@@ -74,6 +75,10 @@ for (const file of textFiles) {
   }
   let changed = false;
   for (const name of assetNames) {
+    // JS/CSS chunks are imported relative to the importing chunk (already
+    // inside assets/), so re-prefixing them would break lazy imports
+    // (e.g. the language dictionaries). Only media assets need this.
+    if (name.endsWith(".js") || name.endsWith(".css")) continue;
     const bare = `./${name}`;
     const prefixed = `./assets/${name}`;
     if (text.includes(bare) && !text.includes(prefixed)) {
