@@ -241,6 +241,9 @@ export const liveSessions = sqliteTable("live_sessions", {
   currentStartedAt: integer("current_started_at", { mode: "timestamp_ms" }),
   autoDj: integer("auto_dj").notNull().default(0),
   tunedInCount: integer("tuned_in_count").notNull().default(0),
+  // Highest simultaneous listening-now count the presence heartbeat saw
+  // during this session — shown in the host's show results recap.
+  peakListeners: integer("peak_listeners").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -253,6 +256,9 @@ export const liveQueueItems = sqliteTable("live_queue_items", {
   trackId: integer("track_id").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
   played: integer("played").notNull().default(0),
+  // How many times this item actually started playing — the show
+  // results recap's "most played track" is counted from this.
+  playCount: integer("play_count").notNull().default(0),
   submittedBy: text("submitted_by").notNull().default(""),
   isSubmission: integer("is_submission").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })

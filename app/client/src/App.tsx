@@ -48,6 +48,7 @@ Plus,
 Radio,
 RadioTower,
 Send,
+Share2,
 ShieldAlert,
 ShoppingBag,
 SkipBack,
@@ -95,6 +96,8 @@ type Follow = Platform["follows"][number];
 type ShopProduct = Platform["shopProducts"][number];
 type ShopOrder = Platform["shopOrders"][number];
 type LiveSession = Platform["liveSessions"][number];
+type ShowResults = NonNullable<ApiResponse<typeof api, "getShowResults">["last"]>;
+type ShowHistoryItem = ApiResponse<typeof api, "getShowResults">["history"][number];
 type OfflineSubmission = Platform["offlineSubmissions"][number];
 type SongRequest = Platform["songRequests"][number];
 type Battle = Platform["battles"][number];
@@ -2517,7 +2520,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "host" | "studio" | "review";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "host" | "shows" | "studio" | "review";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -2767,6 +2770,9 @@ function ProfileView({
       { id: "stats", label: tr("Stats"), icon: <BarChart3 size={16} /> },
       { id: "host", label: tr("Host"), icon: <RadioTower size={16} /> },
     );
+    if (artist.isHost || artist.isFounder) {
+      profileTabs.push({ id: "shows", label: tr("Shows"), icon: <ListOrdered size={16} /> });
+    }
   }
   if (isOwnProfile && artist.isFounder) {
     profileTabs.push({ id: "review", label: tr("Review"), icon: <Flag size={16} />, badge: pendingReports, badgeLabel: tr("{a} reports waiting", { a: pendingReports }) });
@@ -3002,6 +3008,10 @@ function ProfileView({
         <HostSection data={data} artist={artist} onGoLive={onGoLive} />
       )}
 
+      {activeTab === "shows" && isOwnProfile && (artist.isHost || artist.isFounder) && (
+        <ShowResultsSection artist={artist} />
+      )}
+
       {activeTab === "review" && isOwnProfile && artist.isFounder && (
         <div className="mt-8">
           <h3 className="font-display text-lg">{tr("REVIEW QUEUE")} {pendingReports > 0 ? tr("({a} waiting)", { a: pendingReports }) : tr("— clear")}</h3>
@@ -3080,6 +3090,225 @@ function DeleteProfileSection({ artist, onDeleted }: { artist: Artist; onDeleted
             </button>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+// Show results recap (White's order, 2026-12-15): when a host ends
+// live, they see how the show did — real counted numbers only. The same
+// card lives on their own profile (Shows tab) with a short history.
+// Owner-only end to end: the server refuses anyone else, so the money
+// lines never reach a guest's or another artist's browser.
+function fmtShowDuration(durationSec: number): string {
+  const h = Math.floor(durationSec / 3600);
+  const m = Math.floor((durationSec % 3600) / 60);
+  if (h > 0) return tr("{a}h {b}m", { a: h, b: m });
+  if (m > 0) return tr("{a} min", { a: m });
+  return tr("{a} sec", { a: durationSec });
+}
+
+function showResultsShareText(results: ShowResults, hostName: string): string {
+  const title = results.title.trim();
+  const lines = [
+    title
+      ? tr("🔥 {a} on The Majik Room — {b} live, {c} tune-ins, {d} requests.", {
+          a: title,
+          b: fmtShowDuration(results.durationSec),
+          c: results.tunedInCount,
+          d: results.requestCount,
+        })
+      : tr("🔥 Live on The Majik Room — {a} live, {b} tune-ins, {c} requests.", {
+          a: fmtShowDuration(results.durationSec),
+          b: results.tunedInCount,
+          c: results.requestCount,
+        }),
+    tr("Thank you to everyone who came home. themajikroom.com"),
+    tr("— {a}", { a: hostName }),
+  ];
+  return lines.join("\n");
+}
+
+function ShareResultsButton({ results, hostName }: { results: ShowResults; hostName: string }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const text = showResultsShareText(results, hostName);
+    try {
+      if (typeof navigator !== "undefined" && "share" in navigator) {
+        await navigator.share({ text });
+        return;
+      }
+      throw new Error("no share sheet");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2500);
+      } catch {
+        // Clipboard unavailable — the card itself still shows the numbers.
+      }
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void share()}
+      className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]"
+    >
+      {copied ? <Check size={16} /> : <Share2 size={16} />}
+      {copied ? tr("Copied — paste it anywhere") : tr("Share results")}
+    </button>
+  );
+}
+
+function ShowResultsCard({ results, hostName }: { results: ShowResults; hostName: string }) {
+  const keptCents = results.tipsKeptCents + results.boostsKeptCents;
+  const stats: { label: string; value: string }[] = [
+    { label: tr("Time on air"), value: fmtShowDuration(results.durationSec) },
+    { label: tr("Peak listeners"), value: String(results.peakListeners) },
+    { label: tr("Tune-ins"), value: String(results.tunedInCount) },
+    { label: tr("Chat messages"), value: String(results.chatCount) },
+    { label: tr("Song requests"), value: String(results.requestCount) },
+    {
+      label: tr("Submissions played"),
+      value: tr("{a} of {b}", { a: results.submissionsPlayed, b: results.submissionsReceived }),
+    },
+    { label: tr("Tracks played"), value: String(results.tracksPlayed) },
+  ];
+  if (results.tipsCount > 0) {
+    stats.push({
+      label: tr("Tips — you keep 90%"),
+      value: tr("{a} kept of {b}", { a: money(results.tipsKeptCents), b: money(results.tipsGrossCents) }),
+    });
+  }
+  if (results.boostsCount > 0) {
+    stats.push({
+      label: tr("Boosts — you keep 90%"),
+      value: tr("{a} kept of {b}", { a: money(results.boostsKeptCents), b: money(results.boostsGrossCents) }),
+    });
+  }
+  return (
+    <div>
+      <p className="text-sm text-[var(--dim)]">
+        {results.title.trim()
+          ? tr("“{a}” — {b}", {
+              a: results.title.trim(),
+              b: new Date(results.startedAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" }),
+            })
+          : new Date(results.startedAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+            <p className="font-display text-lg leading-tight">{s.value}</p>
+            <p className="mt-0.5 text-xs font-semibold text-[var(--dim)]">{s.label}</p>
+          </div>
+        ))}
+        {keptCents > 0 && (
+          <div className="rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--bg)] px-3 py-2.5">
+            <p className="font-display text-lg leading-tight text-[var(--accent)]">{money(keptCents)}</p>
+            <p className="mt-0.5 text-xs font-semibold text-[var(--dim)]">{tr("You kept from this show")}</p>
+          </div>
+        )}
+      </div>
+      {results.mostPlayed && (
+        <p className="mt-3 text-sm text-[#cfcfd4]">
+          <span className="font-bold text-white">{tr("Most played:")}</span>{" "}
+          {tr("{a} by {b} ({c} plays)", { a: results.mostPlayed.title, b: results.mostPlayed.artistName, c: results.mostPlayed.count })}
+        </p>
+      )}
+      {results.mostReacted && (
+        <p className="mt-1 text-sm text-[#cfcfd4]">
+          <span className="font-bold text-white">{tr("Most reacted:")}</span>{" "}
+          {tr("{a} by {b} ({c} reactions)", { a: results.mostReacted.title, b: results.mostReacted.artistName, c: results.mostReacted.count })}
+        </p>
+      )}
+      <div className="mt-4">
+        <ShareResultsButton results={results} hostName={hostName} />
+      </div>
+    </div>
+  );
+}
+
+function ShowResultsModal({ results, hostName, onClose }: { results: ShowResults; hostName: string; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Show results")}>
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:rounded-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="font-display flex items-center gap-2 text-lg">
+            <RadioTower size={18} className="text-[var(--accent)]" /> {tr("SHOW RESULTS")}
+          </h3>
+          <button type="button" onClick={onClose} aria-label={tr("Close")} className="rounded-full border border-[var(--border)] p-1.5 text-[var(--dim)]">
+            <X size={16} />
+          </button>
+        </div>
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("That's a wrap — here's how your show did. Only you see these numbers.")}</p>
+        <div className="mt-3">
+          <ShowResultsCard results={results} hostName={hostName} />
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 w-full rounded-[var(--radius)] border border-[var(--border)] px-4 py-2.5 text-sm font-semibold"
+        >
+          {tr("Done")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ShowResultsSection({ artist }: { artist: Artist }) {
+  const query = useQuery({
+    queryKey: ["show-results", artist.id],
+    queryFn: () => api.getShowResults({ artistId: artist.id }),
+  });
+  const last = query.data?.last ?? null;
+  const history = query.data?.history ?? [];
+  return (
+    <div className="mt-8">
+      <h3 className="font-display text-lg">{tr("YOUR SHOWS")}</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Only you see these — nobody else's browser even gets the numbers.")}</p>
+      {query.isPending ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("Loading your show results…")}</p>
+      ) : !last ? (
+        <p className="mt-3 text-sm text-[#cfcfd4]">{tr("No finished shows yet. Go live on the platform, and your results will land here when you end the show.")}</p>
+      ) : (
+        <>
+          <LiveSection
+            id="profile-last-show-results"
+            className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+            icon={<RadioTower size={15} className="shrink-0 text-[var(--accent)]" />}
+            title={tr("LAST SHOW RESULTS")}
+          >
+            <ShowResultsCard results={last} hostName={artist.name} />
+          </LiveSection>
+          {history.length > 1 && (
+            <LiveSection
+              id="profile-show-history"
+              defaultOpen={false}
+              className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+              icon={<ListOrdered size={15} className="shrink-0 text-[var(--accent)]" />}
+              title={tr("SHOW HISTORY")}
+            >
+              <ul className="divide-y divide-[var(--border)]">
+                {history.map((h: ShowHistoryItem) => (
+                  <li key={h.sessionId} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2 text-sm">
+                    <span className="min-w-0 font-semibold">
+                      {h.title.trim() || tr("Untitled show")}
+                      <span className="ml-2 font-normal text-[var(--dim)]">
+                        {new Date(h.startedAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
+                      </span>
+                    </span>
+                    <span className="text-[var(--dim)]">
+                      {tr("{a} · {b} tune-ins · peak {c}", { a: fmtShowDuration(h.durationSec), b: h.tunedInCount, c: h.peakListeners })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </LiveSection>
+          )}
+        </>
       )}
     </div>
   );
@@ -5815,6 +6044,7 @@ function GoLivePanel({
   const [youtube, setYoutube] = useState("");
   const [linksSaved, setLinksSaved] = useState(false);
   const [error, setError] = useState("");
+  const [showResults, setShowResults] = useState<ShowResults | null>(null);
   const [queueTrackId, setQueueTrackId] = useState<number>(tracks[0]?.id ?? 0);
 
   const session = host ? sessions.find((s) => s.hostArtistId === host.id) ?? null : null;
@@ -5847,7 +6077,14 @@ function GoLivePanel({
   });
   const endLiveMut = useMutation({
     mutationFn: async () => api.endLive({ artistId: host?.id ?? 0 }),
-    onSuccess: () => { setError(""); invalidate(); },
+    onSuccess: (data) => {
+      setError("");
+      invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["show-results"] });
+      // The results card pops right when the show ends — dismissible,
+      // and it never blocks going live again.
+      if (data.results) setShowResults(data.results);
+    },
     onError: onErr,
   });
   const addQueueMut = useMutation({
@@ -5900,6 +6137,9 @@ function GoLivePanel({
   return (
     <div className="mt-8 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] p-4">
       <audio ref={probeRef} preload="metadata" className="hidden" />
+      {showResults && host && (
+        <ShowResultsModal results={showResults} hostName={host.name} onClose={() => setShowResults(null)} />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <RadioTower size={20} className="text-[#ff4d5e]" />
         <h3 className="font-display text-lg">{tr("GO LIVE — HOST CONSOLE")}</h3>

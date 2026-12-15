@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 import { detectLang, hasLetters, translateText } from "./translate";
@@ -446,6 +446,50 @@ const liveSessionOut = z.object({
   queue: z.array(liveQueueItemOut),
   chat: z.array(liveChatMessageOut),
   createdAt: z.string(),
+});
+
+// Show results recap (White's order, 2026-12-15): what a host sees when
+// their live ends, and on their own profile after. Owner-only — the
+// money lines never ride getPlatform or any public payload. Every
+// number is counted from real rows; nothing is estimated.
+const showTrackStatOut = z.object({
+  trackId: z.number(),
+  title: z.string(),
+  artistName: z.string(),
+  count: z.number(),
+});
+
+const showResultsOut = z.object({
+  sessionId: z.number(),
+  title: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string(),
+  durationSec: z.number(),
+  peakListeners: z.number(),
+  tunedInCount: z.number(),
+  chatCount: z.number(),
+  requestCount: z.number(),
+  submissionsReceived: z.number(),
+  submissionsPlayed: z.number(),
+  tracksPlayed: z.number(),
+  tipsCount: z.number(),
+  tipsGrossCents: z.number(),
+  tipsKeptCents: z.number(),
+  boostsCount: z.number(),
+  boostsGrossCents: z.number(),
+  boostsKeptCents: z.number(),
+  mostPlayed: showTrackStatOut.nullable(),
+  mostReacted: showTrackStatOut.nullable(),
+});
+
+const showHistoryItemOut = z.object({
+  sessionId: z.number(),
+  title: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string(),
+  durationSec: z.number(),
+  tunedInCount: z.number(),
+  peakListeners: z.number(),
 });
 
 const songRequestOut = z.object({
@@ -2369,6 +2413,119 @@ async function loadLiveSessionForHost(ctx: Ctx, hostArtistId: number) {
   return rows.find((s) => s.status === "live") ?? null;
 }
 
+// Show results recap: counted from the session's real rows — chat,
+// requests and queue items are session-scoped; tips, boosts and
+// reactions are counted inside the show window (start to end). Money
+// shows gross and the host/artist 90% share from the ledger rows
+// themselves. Owner-only: callers must requireOwnArtist first.
+async function computeShowResults(
+  ctx: Ctx,
+  session: typeof schema.liveSessions.$inferSelect,
+  endedAt: Date,
+): Promise<z.infer<typeof showResultsOut>> {
+  const db = ctx.db<typeof schema>();
+  const startedAt = session.createdAt;
+  const [chatRows, requestRows, queueRows, tipRows, boostRows] = await Promise.all([
+    db.select().from(schema.liveChatMessages).where(eq(schema.liveChatMessages.sessionId, session.id)),
+    db.select().from(schema.songRequests).where(eq(schema.songRequests.sessionId, session.id)),
+    db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id)),
+    db
+      .select()
+      .from(schema.tips)
+      .where(
+        and(
+          eq(schema.tips.artistId, session.hostArtistId),
+          gte(schema.tips.createdAt, startedAt),
+          lte(schema.tips.createdAt, endedAt),
+        ),
+      ),
+    db
+      .select()
+      .from(schema.boosts)
+      .where(
+        and(
+          eq(schema.boosts.hostArtistId, session.hostArtistId),
+          gte(schema.boosts.createdAt, startedAt),
+          lte(schema.boosts.createdAt, endedAt),
+        ),
+      ),
+  ]);
+
+  const submissions = queueRows.filter((q) => q.isSubmission === 1);
+  const submissionsPlayed = submissions.filter(
+    (q) => q.played === 1 || q.playCount > 0 || q.id === session.currentQueueItemId,
+  ).length;
+  const tracksPlayed = queueRows.reduce((sum, q) => sum + q.playCount, 0);
+
+  // Most played / most reacted need track titles; load only queued tracks.
+  const queuedTrackIds = [...new Set(queueRows.map((q) => q.trackId))];
+  const trackRows = queuedTrackIds.length
+    ? await db.select().from(schema.tracks).where(inArray(schema.tracks.id, queuedTrackIds))
+    : [];
+  const trackById = new Map(trackRows.map((t) => [t.id, t]));
+  const artistIds = [...new Set(trackRows.map((t) => t.artistId))];
+  const artistRows = artistIds.length
+    ? await db.select().from(schema.artists).where(inArray(schema.artists.id, artistIds))
+    : [];
+  const artistNameById = new Map(artistRows.map((a) => [a.id, a.name]));
+  const statFor = (trackId: number, count: number) => {
+    const track = trackById.get(trackId);
+    if (!track) return null;
+    return { trackId, title: track.title, artistName: artistNameById.get(track.artistId) ?? "", count };
+  };
+
+  const playsByTrack = new Map<number, number>();
+  for (const q of queueRows) {
+    if (q.playCount > 0) playsByTrack.set(q.trackId, (playsByTrack.get(q.trackId) ?? 0) + q.playCount);
+  }
+  let mostPlayed: z.infer<typeof showTrackStatOut> | null = null;
+  for (const [trackId, count] of playsByTrack) {
+    if (!mostPlayed || count > mostPlayed.count) mostPlayed = statFor(trackId, count) ?? mostPlayed;
+  }
+
+  let mostReacted: z.infer<typeof showTrackStatOut> | null = null;
+  if (queuedTrackIds.length) {
+    const reactionRows = await db
+      .select()
+      .from(schema.trackReactions)
+      .where(
+        and(
+          inArray(schema.trackReactions.trackId, queuedTrackIds),
+          gte(schema.trackReactions.createdAt, startedAt),
+          lte(schema.trackReactions.createdAt, endedAt),
+        ),
+      );
+    const reactionsByTrack = new Map<number, number>();
+    for (const r of reactionRows) reactionsByTrack.set(r.trackId, (reactionsByTrack.get(r.trackId) ?? 0) + 1);
+    for (const [trackId, count] of reactionsByTrack) {
+      if (!mostReacted || count > mostReacted.count) mostReacted = statFor(trackId, count) ?? mostReacted;
+    }
+  }
+
+  return {
+    sessionId: session.id,
+    title: session.title,
+    startedAt: startedAt.toISOString(),
+    endedAt: endedAt.toISOString(),
+    durationSec: Math.max(0, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
+    peakListeners: session.peakListeners,
+    tunedInCount: session.tunedInCount,
+    chatCount: chatRows.length,
+    requestCount: requestRows.length,
+    submissionsReceived: submissions.length,
+    submissionsPlayed,
+    tracksPlayed,
+    tipsCount: tipRows.length,
+    tipsGrossCents: tipRows.reduce((sum, t) => sum + t.amountCents, 0),
+    tipsKeptCents: tipRows.reduce((sum, t) => sum + t.artistShareCents, 0),
+    boostsCount: boostRows.length,
+    boostsGrossCents: boostRows.reduce((sum, b) => sum + b.amountCents, 0),
+    boostsKeptCents: boostRows.reduce((sum, b) => sum + b.hostShareCents, 0),
+    mostPlayed,
+    mostReacted,
+  };
+}
+
 // Auto DJ: moves a live session to its next track with nobody at the controls.
 // Order of play: tracks boosted on this station first (highest boost total
 // first — a boost is guaranteed play), then listener submissions (the
@@ -2447,6 +2604,10 @@ async function runAutoDjAdvance(
       a.id - b.id,
   )[0];
   if (!next) return false;
+  await db
+    .update(schema.liveQueueItems)
+    .set({ playCount: next.playCount + 1 })
+    .where(eq(schema.liveQueueItems.id, next.id));
   await db
     .update(schema.liveSessions)
     .set({ currentQueueItemId: next.id, currentStartedAt: new Date() })
@@ -3738,18 +3899,21 @@ export const Actions = {
   }),
 
   endLive: defineAction({
-    description: "Ends a host's live state — closes their on-platform live session if one is running and takes the LIVE NOW badge off their station.",
+    description: "Ends a host's live state — closes their on-platform live session if one is running and takes the LIVE NOW badge off their station. Returns the show results recap for the session that just ended (null when the host was live on an external stream, where the platform tracks no show stats).",
     request: z.object({ artistId: z.number().int().positive() }),
-    response: z.object({ ok: z.boolean() }),
-    async handler(ctx, args): Promise<{ ok: boolean }> {
+    response: z.object({ ok: z.boolean(), results: showResultsOut.nullable() }),
+    async handler(ctx, args): Promise<{ ok: boolean; results: z.infer<typeof showResultsOut> | null }> {
       const db = ctx.db<typeof schema>();
       requireOwnArtist(ctx, args.artistId);
+      const endedAt = new Date();
       const existing = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, args.artistId));
+      let endedSession: typeof schema.liveSessions.$inferSelect | null = null;
       for (const s of existing) {
         if (s.status === "live") {
+          endedSession = s;
           await db
             .update(schema.liveSessions)
-            .set({ status: "ended", endedAt: new Date(), currentQueueItemId: null, currentStartedAt: null })
+            .set({ status: "ended", endedAt, currentQueueItemId: null, currentStartedAt: null })
             .where(eq(schema.liveSessions.id, s.id));
         }
       }
@@ -3758,7 +3922,39 @@ export const Actions = {
         .set({ isLive: 0, liveTitle: "", liveStartedAt: null })
         .where(eq(schema.artists.id, args.artistId));
       ctx.invalidateQueries();
-      return { ok: true };
+      const results = endedSession ? await computeShowResults(ctx, endedSession, endedAt) : null;
+      return { ok: true, results };
+    },
+  }),
+
+  getShowResults: defineAction({
+    description: "Returns a host's own show results — the full recap of their last ended on-platform show plus a short history of past shows. Owner-only: the money lines are private and never go to guests or other artists.",
+    request: z.object({ artistId: z.number().int().positive() }),
+    response: z.object({
+      last: showResultsOut.nullable(),
+      history: z.array(showHistoryItemOut),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const rows = await db
+        .select()
+        .from(schema.liveSessions)
+        .where(eq(schema.liveSessions.hostArtistId, args.artistId))
+        .orderBy(desc(schema.liveSessions.id));
+      const ended = rows.filter((s) => s.status === "ended" && s.endedAt != null);
+      const lastSession = ended[0] ?? null;
+      const last = lastSession ? await computeShowResults(ctx, lastSession, lastSession.endedAt!) : null;
+      const history = ended.slice(0, 10).map((s) => ({
+        sessionId: s.id,
+        title: s.title,
+        startedAt: s.createdAt.toISOString(),
+        endedAt: s.endedAt!.toISOString(),
+        durationSec: Math.max(0, Math.round((s.endedAt!.getTime() - s.createdAt.getTime()) / 1000)),
+        tunedInCount: s.tunedInCount,
+        peakListeners: s.peakListeners,
+      }));
+      return { last, history };
     },
   }),
 
@@ -3827,7 +4023,7 @@ export const Actions = {
       const itemRows = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.id, args.queueItemId)).limit(1);
       const item = itemRows[0];
       if (!item || item.sessionId !== session.id) throw new Error("That track isn't in this live queue.");
-      await db.update(schema.liveQueueItems).set({ played: 0 }).where(eq(schema.liveQueueItems.id, item.id));
+      await db.update(schema.liveQueueItems).set({ played: 0, playCount: item.playCount + 1 }).where(eq(schema.liveQueueItems.id, item.id));
       await db
         .update(schema.liveSessions)
         .set({ currentQueueItemId: item.id, currentStartedAt: new Date() })
@@ -3855,6 +4051,12 @@ export const Actions = {
         .where(eq(schema.liveQueueItems.sessionId, session.id))
         .orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
       const next = items.find((i) => i.played !== 1);
+      if (next) {
+        await db
+          .update(schema.liveQueueItems)
+          .set({ playCount: next.playCount + 1 })
+          .where(eq(schema.liveQueueItems.id, next.id));
+      }
       await db
         .update(schema.liveSessions)
         .set({ currentQueueItemId: next ? next.id : null, currentStartedAt: next ? new Date() : null })
@@ -4065,7 +4267,7 @@ export const Actions = {
           const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
           const [item] = await db
             .insert(schema.liveQueueItems)
-            .values({ sessionId: session.id, trackId: req.trackId, sortOrder: existing.length, played: 0, submittedBy: req.requesterName, isSubmission: 0 })
+            .values({ sessionId: session.id, trackId: req.trackId, sortOrder: existing.length, played: 0, playCount: 1, submittedBy: req.requesterName, isSubmission: 0 })
             .returning();
           if (item) {
             await db
@@ -4151,6 +4353,13 @@ export const Actions = {
         .select()
         .from(schema.liveListeners)
         .where(and(eq(schema.liveListeners.sessionId, args.sessionId), gte(schema.liveListeners.lastSeenAt, new Date(now.getTime() - LIVE_LISTENER_WINDOW_MS))));
+      // Track the show's peak simultaneous listeners for the results recap.
+      if (present.length > session.peakListeners) {
+        await db
+          .update(schema.liveSessions)
+          .set({ peakListeners: present.length })
+          .where(eq(schema.liveSessions.id, args.sessionId));
+      }
       return { listeningNow: present.length };
     },
   }),

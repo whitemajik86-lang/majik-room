@@ -747,6 +747,15 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "getShowResults": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
   "addToLiveQueue": {
     "hostArtistId": {
       "name": "hostArtistId",
