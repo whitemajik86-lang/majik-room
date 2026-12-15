@@ -163,10 +163,10 @@ function submissionStatusFor(
   let limitReason: string | null = null;
   if (host.maxSubmissions != null && queueCount >= host.maxSubmissions) {
     limitReached = true;
-    limitReason = tr("This station's submission queue is full — the host caps it at {a} submission{b}.", { a: host.maxSubmissions, b: host.maxSubmissions === 1 ? "" : tr("s") });
+    limitReason = tr(host.maxSubmissions === 1 ? "This station's submission queue is full — the host caps it at {a} submission." : "This station's submission queue is full — the host caps it at {a} submissions.", { a: host.maxSubmissions });
   } else if (host.maxSubmissionsPerListenerPerDay != null && myToday >= host.maxSubmissionsPerListenerPerDay) {
     limitReached = true;
-    limitReason = tr("You've already sent {a} submission{b} to this station today — try again tomorrow.", { a: host.maxSubmissionsPerListenerPerDay, b: host.maxSubmissionsPerListenerPerDay === 1 ? "" : tr("s") });
+    limitReason = tr(host.maxSubmissionsPerListenerPerDay === 1 ? "You've already sent {a} submission to this station today — try again tomorrow." : "You've already sent {a} submissions to this station today — try again tomorrow.", { a: host.maxSubmissionsPerListenerPerDay });
   }
   return { accepting, queueCount, myToday, limitReached, limitReason };
 }
@@ -959,6 +959,7 @@ export function App() {
   // carries the extras a URL can't (profile section, DM thread).
   type NavExtras = { section: ProfileTab | null; dmThreadArtistId: number | null };
   const pushHistory = (path: string, route: Route, extras: NavExtras, replace = false) => {
+    if (typeof extras.section !== "string") extras = { ...extras, section: null };
     navCountRef.current += 1;
     const here = window.location.pathname + window.location.search;
     if (replace || path === here) {
@@ -1168,6 +1169,9 @@ export function App() {
   // and stats all live there — behind their buttons. A caller can ask for
   // a section up front (menu shortcuts); otherwise Songs opens.
   const openProfile = (artistId: number, section: ProfileTab | null = null) => {
+    // A stray click event passed as `section` once killed navigation:
+    // pushState cannot clone it and threw before the view changed.
+    if (typeof section !== "string") section = null;
     setAuthView(null);
     setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
     setProfileArtistId(artistId);
@@ -1195,6 +1199,7 @@ export function App() {
     pushHistory(trackPath(track.id), { kind: "track", trackId: track.id }, { section: "songs", dmThreadArtistId: null });
   };
   const openMyProfile = (section: ProfileTab | null = null) => {
+    if (typeof section !== "string") section = null;
     if (viewer?.artistId != null) openProfile(viewer.artistId, section);
     else {
       setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
@@ -1472,6 +1477,7 @@ export function App() {
                  {tr("LIVE NOW")} <span className="rounded-full bg-black/30 px-1.5 text-[11px]">{data.stats.liveNowCount}</span>
               </button>
             )}
+            {viewer && (
             <div className="relative">
               <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label={tr("Notifications")} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
                 <Bell size={16} />
@@ -1503,21 +1509,28 @@ export function App() {
                   )}
                   {founderPending > 0 && (
                     <button type="button" onClick={() => { setBellOpen(false); openMyProfile(); }} className="mt-3 w-full rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-left text-sm font-semibold">
-                      <Flag size={14} className="mr-1 inline text-[var(--accent)]" /> {founderPending}  {tr("track")}{founderPending === 1 ? "" : tr("s")}  {tr("waiting for review — open your profile")}</button>
+                      <Flag size={14} className="mr-1 inline text-[var(--accent)]" /> {founderPending}  {tr(founderPending === 1 ? "track" : "tracks")}  {tr("waiting for review — open your profile")}</button>
                   )}
                 </div>
               )}
             </div>
-            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr("Open messages — {a} unread message{b}", { a: dmUnread, b: dmUnread === 1 ? "" : tr("s") }) : tr("Open messages")} className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
+            )}
+            {viewer && (
+            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr(dmUnread === 1 ? "Open messages — {a} unread message" : "Open messages — {a} unread messages", { a: dmUnread }) : tr("Open messages")} className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
               <MessageCircle size={16} />
               {dmUnread > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white">{dmUnread}</span>
               )}
             </button>
+            )}
             <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={tr("Open menu")} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-1 pr-2.5">
-              <img src={viewerAvatar} alt="" className="h-7 w-7 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              {viewer ? (
+                <img src={viewerAvatar} alt="" className="h-7 w-7 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              ) : (
+                <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)]"><User size={15} /></span>
+              )}
               <Menu size={16} aria-hidden="true" />
-              <span className="hidden text-xs font-bold min-[420px]:inline">{tr("Menu")}</span>
+              <span className="text-xs font-bold">{tr("Menu")}</span>
             </button>
           </div>
         </div>
@@ -1531,7 +1544,7 @@ export function App() {
           <div className="flex gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
-            <TabButton compact active={!authView && tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label={tr("Profile")} />
+            <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
             <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
             <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} />
             <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
@@ -1833,7 +1846,11 @@ export function App() {
               </button>
             </div>
             <div className="mt-4 flex items-center gap-3">
-              <img src={viewerAvatar} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              {viewer ? (
+                <img src={viewerAvatar} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              ) : (
+                <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)]"><User size={22} /></span>
+              )}
               <div className="min-w-0">
                 <p className="truncate font-bold">{viewer ? viewer.displayName : tr("Browsing")}</p>
                 <p className="text-xs text-[var(--dim)]">{viewer ? tr("Artist account") : tr("Log in to run a station")}</p>
@@ -1943,7 +1960,7 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       {icon}
       <span className="max-w-full truncate">{label}</span>
       {badge != null && badge > 0 && (
-        <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
+        <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`${compact ? "absolute right-1 top-1" : "ml-0.5 shrink-0"} flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
           {badge}
         </span>
       )}
@@ -2119,7 +2136,7 @@ function ArtistSpotlightSection({
               <span className="mt-0.5 block truncate text-sm text-[#e8d9cf]">
                 {tr("Featured track:")} <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
               </span>
-              {spotlight.genre && <span className="mt-0.5 block truncate text-xs text-[var(--dim)]">{tr(spotlight.genre)}</span>}
+              {spotlight.genre && <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">{tr(spotlight.genre)}</span>}
             </span>
             {track && (
               <button
@@ -2333,7 +2350,7 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
         >
           <UserPlus size={15} />  {tr("Follow ·")} {artist.followerCount}
         </button>
-        {artist.followerCount > 0 && <span className="text-xs text-[var(--dim)]">{artist.followerCount}  {tr("follower")}{artist.followerCount === 1 ? "" : tr("s")}</span>}
+        {artist.followerCount > 0 && <span className="text-xs text-[var(--dim)]">{artist.followerCount}  {tr(artist.followerCount === 1 ? "follower" : "followers")}</span>}
       </span>
       {showNameForm && (
         <DisplayNamePrompt
@@ -2582,7 +2599,7 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
           </div>
         ) : (
           <>
-            <p className="mt-2 text-xs text-[var(--dim)]">{tr("Saving as")} <span className="font-bold text-[var(--text)]">{myName}</span> · {playlists.length}  {tr("playlist")}{playlists.length === 1 ? "" : tr("s")} · {allPlaylists.length}  {tr("on the platform")}</p>
+            <p className="mt-2 text-xs text-[var(--dim)]">{tr("Saving as")} <span className="font-bold text-[var(--text)]">{myName}</span> · {playlists.length}  {tr(playlists.length === 1 ? "playlist" : "playlists")} · {allPlaylists.length}  {tr("on the platform")}</p>
             {playlists.length === 0 ? (
               <p className="mt-4 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-3 py-4 text-center text-sm text-[var(--dim)]">{tr("No playlists yet — create your first one below and this track goes right in.")}</p>
             ) : (
@@ -2595,7 +2612,7 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
                       <ListMusic size={18} className="shrink-0 text-[var(--accent)]" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-bold">{pl.title}</p>
-                        <p className="truncate text-xs text-[var(--dim)]">{pl.trackCount}  {tr("track")}{pl.trackCount === 1 ? "" : tr("s")}{pl.description ? ` · ${pl.description}` : ""}</p>
+                        <p className="truncate text-xs text-[var(--dim)]">{pl.trackCount}  {tr(pl.trackCount === 1 ? "track" : "tracks")}{pl.description ? ` · ${pl.description}` : ""}</p>
                       </div>
                       {already || justAdded ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1.5 text-xs font-bold text-[var(--on-accent)]"><Check size={13} />  {tr("In it")}</span>
@@ -2674,7 +2691,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
 
       <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
         <label htmlFor="library-listener-name" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold"><Library size={15} className="text-[var(--accent)]" />  {tr("Your name — this library is yours")}</label>
-        <input id="library-listener-name" {...FIELDS.createPlaylist.ownerName} value={listenerName} onChange={(e) => onListenerNameChange(e.target.value)} placeholder={tr("Your name — your saved tracks, playlists and queue live under it")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        <input id="library-listener-name" {...FIELDS.createPlaylist.ownerName} value={listenerName} onChange={(e) => onListenerNameChange(e.target.value)} placeholder={tr("Your name")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
         {hasName && <span className="text-xs text-[var(--dim)]">{mySaves.length}  {tr("saved ·")} {myPlaylists.length}  {tr("playlists ·")} {myQueue.length}  {tr("queued")}</span>}
       </div>
 
@@ -2782,7 +2799,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] bg-[var(--surface2)]"><ListMusic size={20} className="text-[var(--accent)]" /></span>
                       <div className="min-w-0 flex-1">
                         <h4 className="truncate font-bold">{pl.title}</h4>
-                        <p className="text-xs text-[var(--dim)]">{pl.trackCount}  {tr("track")}{pl.trackCount === 1 ? "" : tr("s")}  {tr("· by")} {pl.ownerName} · {new Date(pl.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
+                        <p className="text-xs text-[var(--dim)]">{pl.trackCount}  {tr(pl.trackCount === 1 ? "track" : "tracks")}  {tr("· by")} {pl.ownerName} · {new Date(pl.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
                         {pl.description && <p className="mt-0.5 text-sm text-[#cfcfd4]">{pl.description}</p>}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -2928,7 +2945,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
       ))}
       <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
         <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--dim)]">
-          <Trophy size={13} className="text-[var(--accent)]" />  {tr("TROPHY CASE —")} {artist.badges.length}  {tr("EARNED")} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins}  {tr("battle win")}{artist.battleWins === 1 ? "" : tr("s")}</span>}
+          <Trophy size={13} className="text-[var(--accent)]" />  {tr("TROPHY CASE —")} {artist.badges.length}  {tr("EARNED")} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins}  {tr(artist.battleWins === 1 ? "battle win" : "battle wins")}</span>}
         </p>
         <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {artist.badges.map((b) => (
@@ -3038,7 +3055,7 @@ function ArtistsTab({
     <section aria-label={tr("Artists")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("THE ARTISTS")}</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{results.length}  {tr("IN THE ROOM")}</span>
+        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{needle ? <>{results.length}  {tr(results.length === 1 ? "MATCH" : "MATCHES")}</> : <>{sorted.length}  {tr("IN THE ROOM")}</>}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
 
@@ -3096,8 +3113,8 @@ function ArtistsTab({
                 {a.isHost && a.stationName && (
                   <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
                 )}
-                <span className="mt-0.5 block truncate text-xs text-[var(--dim)]">
-                  {a.trackCount}  {tr("track")}{a.trackCount === 1 ? "" : tr("s")} · {a.followerCount}  {tr("follower")}{a.followerCount === 1 ? "" : tr("s")} · {a.totalPlays.toLocaleString(currentLocale())}  {tr("play")}{a.totalPlays === 1 ? "" : tr("s")}{a.genre ? ` · ${tr(a.genre)}` : ""}
+                <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">
+                  {a.trackCount}  {tr(a.trackCount === 1 ? "track" : "tracks")} · {a.followerCount}  {tr(a.followerCount === 1 ? "follower" : "followers")} · {a.totalPlays.toLocaleString(currentLocale())}  {tr(a.totalPlays === 1 ? "play" : "plays")}{a.genre ? ` · ${tr(a.genre)}` : ""}
                 </span>
               </span>
               <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
@@ -3179,7 +3196,10 @@ function CommunityTab({
 
       <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
         <label htmlFor="community-listener-name" className="shrink-0 text-sm font-semibold">{tr("Your name")}</label>
-        <input id="community-listener-name" value={listenerName} onChange={(e) => onListenerNameChange(e.target.value)} placeholder={tr("Your name — used for comments, reactions and follows")} maxLength={60} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        <span className="min-w-0 w-full flex-1">
+          <input id="community-listener-name" value={listenerName} onChange={(e) => onListenerNameChange(e.target.value)} placeholder={tr("Your name")} maxLength={60} className="w-full min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          <span className="mt-1 block break-words text-xs text-[var(--dim)]">{tr("Your name — used for comments, reactions and follows")}</span>
+        </span>
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -3711,7 +3731,7 @@ function ProfileView({
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
             <article key={artist.id} className="overflow-hidden">
-              {artist.bannerUrl && <img src={artist.bannerUrl} alt="" className="h-28 w-full object-cover sm:h-36" />}
+              {artist.bannerUrl && <img src={artist.bannerUrl} alt="" className="h-28 w-full bg-[var(--surface2)] object-contain sm:h-36" />}
               <div className="p-4">
               <div className="flex items-start gap-3">
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-10 h-20 w-20 ring-4 ring-[var(--bg)]" : ""}`} />
@@ -3940,10 +3960,10 @@ function ProfileView({
               <span> ({money(artist.tipsGrossCents)}  {tr("tipped · platform 10%")} {money(artist.platformCutFromTipsCents)})</span>
             )}
             {artist.isHost && artist.boostCount > 0 && (
-              <span> · {money(artist.boostEarningsCents)}  {tr("kept from")} {artist.boostCount}  {tr("boost")}{artist.boostCount === 1 ? "" : tr("s")}  {tr("on their station (")}{money(artist.boostsGrossCents)}  {tr("boosted · platform 10%")} {money(artist.platformCutFromBoostsCents)})</span>
+              <span> · {money(artist.boostEarningsCents)}  {tr("kept from")} {artist.boostCount}  {tr(artist.boostCount === 1 ? "boost" : "boosts")}  {tr("on their station (")}{money(artist.boostsGrossCents)}  {tr("boosted · platform 10%")} {money(artist.platformCutFromBoostsCents)})</span>
             )}
             {artist.shopProductCount > 0 && (
-              <span> · {artist.shopProductCount}  {tr("shop item")}{artist.shopProductCount === 1 ? "" : tr("s")}{artist.shopSalesCount > 0 ? tr(" · {a} kept from shop sales ({b} sold · platform 10% {c})", { a: money(artist.shopEarningsCents), b: money(artist.shopGrossCents), c: money(artist.platformCutFromShopCents) }) : ""}</span>
+              <span> · {artist.shopProductCount}  {tr(artist.shopProductCount === 1 ? "shop item" : "shop items")}{artist.shopSalesCount > 0 ? tr(" · {a} kept from shop sales ({b} sold · platform 10% {c})", { a: money(artist.shopEarningsCents), b: money(artist.shopGrossCents), c: money(artist.platformCutFromShopCents) }) : ""}</span>
             )}
           </p>
         </div>
@@ -5848,7 +5868,7 @@ function LiveTab({
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
         {liveArtists.length > 0 && <LiveBadge />}
-        <span className="text-sm text-[var(--dim)]">{liveArtists.length}  {tr("station")}{liveArtists.length === 1 ? "" : tr("s")}  {tr("on air")}</span>
+        <span className="text-sm text-[var(--dim)]">{liveArtists.length}  {tr(liveArtists.length === 1 ? "station" : "stations")}  {tr("on air")}</span>
         {sessions.length > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white">
             <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("LISTENING NOW")}</span>
@@ -5906,12 +5926,12 @@ function LiveTab({
                     <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
                       {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span>  {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : tr("Live on this platform · ")}
                       {session.autoDj && <>{tr("Auto DJ is running this station ·")}</>}
-                      {upNext}  {tr("track")}{upNext === 1 ? "" : tr("s")}  {tr("in the queue ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow}  {tr("listening now")}</span> · {session.tunedInCount} tune-in{session.tunedInCount === 1 ? "" : tr("s")}  {tr("total")} {pendingRequests > 0 && <> · {pendingRequests}  {tr("song request")}{pendingRequests === 1 ? "" : tr("s")}  {tr("waiting")}</>}
+                      {upNext}  {tr(upNext === 1 ? "track" : "tracks")}  {tr("in the queue ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow}  {tr("listening now")}</span> · {session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")}  {tr("total")} {pendingRequests > 0 && <> · {pendingRequests}  {tr(pendingRequests === 1 ? "song request" : "song requests")}  {tr("waiting")}</>}
                     </p>
                   )}
                   {!session && (
                     <p className="mt-0.5 text-xs text-[var(--dim)]">
-                      {tr("Streaming on their own channel — watch from the links.")} {pendingRequests > 0 && <> · {pendingRequests}  {tr("song request")}{pendingRequests === 1 ? "" : tr("s")}  {tr("waiting")}</>}
+                      {tr("Streaming on their own channel — watch from the links.")} {pendingRequests > 0 && <> · {pendingRequests}  {tr(pendingRequests === 1 ? "song request" : "song requests")}  {tr("waiting")}</>}
                     </p>
                   )}
                 </div>
@@ -6032,7 +6052,7 @@ function LiveTab({
                   {offlineAccepting && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                 </p>
                 <p className="break-words text-xs text-[var(--dim)]">
-                  {a.name} · {a.trackCount}  {tr("tracks ·")} {a.followerCount}  {tr("followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr("submission")}{pendingOffline === 1 ? "" : tr("s")}  {tr("waiting")}</>}
+                  {a.name} · {a.trackCount}  {tr("tracks ·")} {a.followerCount}  {tr("followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
                   {status?.limitReached && <> {tr("· submissions full")}</>}
                 </p>
               </div>
@@ -7358,7 +7378,7 @@ function GoLivePanel({
               >
                 <p className="text-sm text-[#f0d4d8]">
                   {nowPlaying ? <>{tr("Now playing for the room:")} <span className="font-bold text-white">{nowPlaying.trackTitle ?? tr("a track")}</span>  {tr("— listeners tuned in hear it with you.")}</> : tr("Nothing's playing yet — start a track from your queue and the whole room hears it.")}
-                  {" "}{session.tunedInCount} tune-in{session.tunedInCount === 1 ? "" : tr("s")}  {tr("so far ·")} {session.chat.length}  {tr("chat message")}{session.chat.length === 1 ? "" : tr("s")}.
+                  {" "}{session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")}  {tr("so far ·")} {session.chat.length}  {tr(session.chat.length === 1 ? "chat message" : "chat messages")}.
                 </p>
                 {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -8473,7 +8493,7 @@ function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight,
                 className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
               >
                 {spotlightEligible.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name} — {a.trackCount}  {tr("song")}{a.trackCount === 1 ? "" : tr("s")}  {tr("uploaded")}</option>
+                  <option key={a.id} value={a.id}>{a.name} — {a.trackCount}  {tr(a.trackCount === 1 ? "song" : "songs")}  {tr("uploaded")}</option>
                 ))}
               </select>
             </div>
