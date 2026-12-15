@@ -37,6 +37,7 @@ ListPlus,
 LogIn,
 LogOut,
 Medal,
+Menu,
 MessageCircle,
 Mic2,
 MousePointerClick,
@@ -47,6 +48,7 @@ Play,
 Plus,
 Radio,
 RadioTower,
+Search,
 Send,
 Share2,
 ShieldAlert,
@@ -76,6 +78,7 @@ Zap,
 import { api, type ApiResponse } from "./api";
 import { t as tr, LANGUAGES, getLang, setLang, initLang, subscribeLang, langVersion, currentLocale, type Lang } from "./i18n";
 import { getAutoTranslate, setAutoTranslate, subscribeAutoTranslate, autoTranslateVersion, useMessageTranslation, type MessageKind } from "./translate";
+import { artistPath, foldText, forgotPasswordPath, parseRoute, resolveArtistRef, tabPath, trackPath, type AppTab, type Route } from "./routing";
 import burningSkyline from "./assets/burning-skyline.webp";
 import aiSignSkyline from "./assets/ai-sign-skyline.webp";
 import wmLogoMini from "./assets/wm-logo-mini.jpg";
@@ -212,6 +215,152 @@ function fmtTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+// Share a deep link: the phone's share sheet when there is one, the
+// clipboard otherwise. "cancelled" means the person closed the share
+// sheet themselves — never fall through to copying behind their back.
+async function shareOrCopyLink(
+  path: string,
+  title: string,
+  text: string,
+): Promise<"shared" | "copied" | "cancelled" | "failed"> {
+  const url = new URL(path, window.location.origin).href;
+  if (typeof navigator !== "undefined" && "share" in navigator) {
+    try {
+      await navigator.share({ title, text, url });
+      return "shared";
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
+      // Share sheet unavailable after all — fall through to copying.
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    return "copied";
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (ok) return "copied";
+    } catch {
+      // fall through to the prompt below
+    }
+  }
+  window.prompt(tr("Copy this link:"), url);
+  return "failed";
+}
+
+// Labeled share button (profile header). Confirms with "Link copied"
+// when the clipboard route was used.
+function ShareLinkButton({ path, title, text, label }: { path: string; title: string; text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const result = await shareOrCopyLink(path, title, text);
+    if (result === "copied") {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void share()}
+      className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+    >
+      {copied ? <Check size={16} className="text-[var(--accent)]" /> : <Share2 size={16} className="text-[var(--accent)]" />}
+      {copied ? tr("Link copied") : label}
+    </button>
+  );
+}
+
+// Short lead + "How it works" expander: tabs open simple, the full
+// explanation (ownership and trust wording included) stays one tap away
+// instead of a wall of text up front.
+function HowItWorks({
+  lead,
+  className = "mt-2",
+  leadClassName = "max-w-2xl text-sm text-[#cfcfd4]",
+  children,
+}: {
+  lead: ReactNode;
+  className?: string;
+  leadClassName?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={className}>
+      <p className={leadClassName}>{lead}</p>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="mt-1 inline-flex min-h-10 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)]"
+      >
+        {open ? tr("Show less") : tr("How it works")}
+        <ChevronDown size={15} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="mt-1">{children}</div>}
+    </div>
+  );
+}
+
+// One inline display-name prompt, shown the first time a guest (no
+// listener name set yet) taps save / playlist / queue / follow / comment.
+// Saving remembers the name (the existing listenerName storage, via the
+// caller's onSave) and the caller then completes the original action.
+function DisplayNamePrompt({
+  onSave,
+  onCancel,
+  busy,
+}: {
+  onSave: (name: string) => void;
+  onCancel?: () => void;
+  busy?: boolean;
+}) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const inputId = useRef(`display-name-${Math.random().toString(36).slice(2, 8)}`).current;
+  const save = () => {
+    if (!value.trim()) { setError(tr("Put your name in first.")); return; }
+    setError("");
+    onSave(value.trim());
+  };
+  // A div, not a form: the prompt can sit inside another form (comments).
+  return (
+    <div className="mt-2 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-3">
+      <label htmlFor={inputId} className="text-sm font-bold">{tr("One quick thing — what name should we put on it?")}</label>
+      <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Your saves, playlists, queue, follows and comments live under this name.")}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <input
+          id={inputId}
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={tr("Your name")}
+          maxLength={60}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }}
+          className="min-h-11 min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+        />
+        <button type="button" onClick={save} disabled={busy} className="inline-flex min-h-11 items-center rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+          {tr("Save name")}
+        </button>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="inline-flex min-h-11 items-center rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
+            {tr("Cancel")}
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+    </div>
+  );
+}
+
 // One stable anonymous key per browser, so a listener tuned in to a live
 // station counts once in the "listening now" presence count.
 function getListenerKey(): string {
@@ -235,9 +384,13 @@ function getListenerKey(): string {
 // (Sign-up lives on the front page — see HomeSignupSection.)
 // Log-in only — sign-up lives on the front page (HomeSignupSection).
 // Returning artists and hosts come back here; new ones join from Home.
-function LoginModal({ onClose, onGoSignup, onLoggedIn }: {
+function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn }: {
   onClose: () => void;
   onGoSignup: () => void;
+  onForgotPassword: () => void;
+  // One line shown at the top when login was opened right after a
+  // password reset, so they know to use the new password.
+  notice?: string;
   // Called with the account's artist profile id (null for a legacy account
   // that never made one) so the app can land them on their profile.
   onLoggedIn: (artistId: number | null) => void;
@@ -256,7 +409,7 @@ function LoginModal({ onClose, onGoSignup, onLoggedIn }: {
     setError("");
     setBusy(true);
     try {
-      const res = await fetch("./auth/login", {
+      const res = await fetch("/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: email.trim(), password }),
@@ -285,6 +438,7 @@ function LoginModal({ onClose, onGoSignup, onLoggedIn }: {
             <X size={20} />
           </button>
         </div>
+        {notice && <p role="status" className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-semibold">{notice}</p>}
         <form onSubmit={submit} className="mt-4 space-y-3">
           <div>
             <label htmlFor="login-email" className="text-sm font-medium">{tr("Email")}</label>
@@ -303,6 +457,9 @@ function LoginModal({ onClose, onGoSignup, onLoggedIn }: {
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
             <LogIn size={17} /> {busy ? tr("Hold on…") : tr("Log in")}
           </button>
+          <p className="text-center">
+            <button type="button" onClick={onForgotPassword} className="text-sm font-semibold text-[var(--accent)]">{tr("Forgot password?")}</button>
+          </p>
         </form>
         <p className="mt-3 text-center text-sm text-[var(--dim)]">
           {tr("New here?")} <button type="button" onClick={onGoSignup} className="font-bold text-[var(--accent)]">{tr("Sign up on the Home page")}</button>
@@ -312,14 +469,167 @@ function LoginModal({ onClose, onGoSignup, onLoggedIn }: {
   );
 }
 
+// Forgot password: ask for a reset link by email. The answer is the same
+// whether the email has an account or not, and it never claims an email
+// was sent — delivery is by email once a mail service is configured, and
+// by the founder by hand until then (see server/src/mail.ts).
+function ForgotPasswordPage({ onBackToLogin }: { onBackToLogin: () => void }) {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email address.")); return; }
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch("/auth/forgot-password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+      if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
+      setSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? tr(e.message) : tr("That didn't go through — try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label={tr("Forgot password?")} className="mx-auto w-full max-w-md py-8">
+      <h2 className="font-display text-lg">{tr("FORGOT PASSWORD?")}</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Enter the email on your account. If that email has an account, a reset link is on its way.")}</p>
+      {sent ? (
+        <div role="status" className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] px-3 py-3">
+          <p className="text-sm font-semibold">{tr("If that email has an account, a reset link is on its way.")}</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">{tr("The link works once and expires in 1 hour. Check your spam folder too.")}</p>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="forgot-email" className="text-sm font-medium">{tr("Email")}</label>
+            <input id="forgot-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@email.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <KeyRound size={17} /> {busy ? tr("Hold on…") : tr("Send reset link")}
+          </button>
+        </form>
+      )}
+      <p className="mt-4 text-center text-sm text-[var(--dim)]">
+        <button type="button" onClick={onBackToLogin} className="font-bold text-[var(--accent)]">{tr("Back to log in")}</button>
+      </p>
+    </section>
+  );
+}
+
+// Set a new password from the reset link (/reset-password?token=… —
+// works pasted cold). A link that is missing, expired, or already used
+// gets one plain answer and the way to ask for a fresh one. Success
+// signs out every old session server-side and lands on log in.
+function ResetPasswordPage({ token, onRequestNew, onDone }: {
+  token: string | null;
+  onRequestNew: () => void;
+  onDone: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [linkDead, setLinkDead] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!token) return;
+    if (password.length < 8) { setError(tr("Password needs at least 8 characters.")); return; }
+    if (password !== confirm) { setError(tr("Those passwords don't match — try again.")); return; }
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch("/auth/reset-password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+      if (!res.ok) {
+        const message = typeof body.error === "string" ? body.error : "That didn't go through — try again.";
+        if (message.startsWith("That reset link")) setLinkDead(true);
+        throw new Error(message);
+      }
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? tr(e.message) : tr("That didn't go through — try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const passwordField = (
+    id: string,
+    label: string,
+    value: string,
+    setValue: (v: string) => void,
+  ) => (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      <div className="relative mt-1">
+        <input id={id} type={showPassword ? "text" : "password"} autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-[var(--dim)] hover:text-[var(--text)]">
+          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <section aria-label={tr("Set a new password")} className="mx-auto w-full max-w-md py-8">
+      <h2 className="font-display text-lg">{tr("SET A NEW PASSWORD")}</h2>
+      {!token ? (
+        <>
+          <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{tr("This reset link is missing its code, so it can't be used.")}</p>
+          <p className="mt-4 text-center text-sm">
+            <button type="button" onClick={onRequestNew} className="font-bold text-[var(--accent)]">{tr("Request a new reset link")}</button>
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-[var(--dim)]">{tr("Pick a new password for your account. This signs you out everywhere else.")}</p>
+          <form onSubmit={submit} className="mt-4 space-y-3">
+            {passwordField("reset-password", tr("New password"), password, setPassword)}
+            {passwordField("reset-password-confirm", tr("Confirm new password"), confirm, setConfirm)}
+            {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+            {linkDead ? (
+              <p className="text-center text-sm">
+                <button type="button" onClick={onRequestNew} className="font-bold text-[var(--accent)]">{tr("Request a new reset link")}</button>
+              </p>
+            ) : (
+              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+                <KeyRound size={17} /> {busy ? tr("Hold on…") : tr("Reset password")}
+              </button>
+            )}
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
+
 // Front-page sign-up for Hosts & Artists — the only place to sign up.
 // Email, password and artist name, plus the choice to join as an Artist
 // (free) or as a Host ($2.99/mo). Signing up creates (or claims) their
 // artist profile server-side and Hosts get the host plan straight away —
 // then they land right on their profile, no extra tap.
-function HomeSignupSection({ onOpenProfile, onGoLogin }: {
+function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
   onOpenProfile: (artistId: number | null, welcome: string) => void;
   onGoLogin: () => void;
+  onForgotPassword: () => void;
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -338,7 +648,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin }: {
     setError("");
     setBusy(true);
     try {
-      const res = await fetch("./auth/signup", {
+      const res = await fetch("/auth/signup", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: email.trim(), password, displayName: displayName.trim() }),
@@ -422,6 +732,8 @@ function HomeSignupSection({ onOpenProfile, onGoLogin }: {
           <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are always free — the Host plan is $2.99/month for your own station.")}</p>
           <p className="text-center text-[13px] text-[var(--dim)]">
             {tr("Already have an account?")} <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">{tr("Log in")}</button>
+            {" · "}
+            <button type="button" onClick={onForgotPassword} className="font-bold text-[var(--accent)]">{tr("Forgot password?")}</button>
           </p>
         </form>
       </div>
@@ -429,24 +741,138 @@ function HomeSignupSection({ onOpenProfile, onGoLogin }: {
   );
 }
 
+// Signed-in Home (item: no sign-up form for people already in): a slim
+// welcome strip with the four doors they actually use. Signed-out Home
+// keeps the sign-up form exactly as it was.
+function HomeWelcomeStrip({ name, unread, onProfile, onUpload, onMessages, onGoLive }: {
+  name: string;
+  unread: number;
+  onProfile: () => void;
+  onUpload: () => void;
+  onMessages: () => void;
+  onGoLive: () => void;
+}) {
+  const shortcut = "inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] font-semibold";
+  return (
+    <section aria-label={tr("Welcome back, {a}", { a: name })} className="pt-3">
+      <div className="flex flex-wrap items-center gap-2 px-1 py-2">
+        <p className="font-display min-w-0 truncate text-base">{tr("Welcome back, {a}", { a: name })}</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={onProfile} className={shortcut}>
+            <User size={15} className="text-[var(--accent)]" /> {tr("My profile")}
+          </button>
+          <button type="button" onClick={onUpload} className={shortcut}>
+            <Upload size={15} className="text-[var(--accent)]" /> {tr("Upload a song")}
+          </button>
+          <button type="button" onClick={onMessages} className={`${shortcut} relative`}>
+            <MessageCircle size={15} className="text-[var(--accent)]" /> {tr("Messages")}
+            {unread > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white" aria-label={tr("{a} unread messages", { a: unread })}>{unread}</span>
+            )}
+          </button>
+          <button type="button" onClick={onGoLive} className={shortcut}>
+            <RadioTower size={15} className="text-[var(--accent)]" /> {tr("Go live")}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// One slim line under the hero so a visitor hears music in one tap:
+// the featured spotlight track when one is live, otherwise the most
+// played public track (newest wins a tie). One line — the front page
+// stays simple, artists stay on the Artists tab.
+function HearRoomStrip({ track, isCurrent, playing, onPlay }: {
+  track: Track;
+  isCurrent: boolean;
+  playing: boolean;
+  onPlay: (t: Track) => void;
+}) {
+  const isPlayingThis = isCurrent && playing;
+  return (
+    <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+      <div className="mt-3 flex items-center gap-3 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-1.5 pr-4">
+        <button
+          type="button"
+          onClick={() => onPlay(track)}
+          aria-label={isPlayingThis ? tr("Pause {a}", { a: track.title }) : tr("Play {a} by {b}", { a: track.title, b: track.artistName })}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+        >
+          {isPlayingThis ? <Pause size={17} /> : <Play size={17} className="ml-0.5" />}
+        </button>
+        <p className="min-w-0 truncate text-sm">
+          <span className="font-display text-[13px] uppercase tracking-wide text-[var(--accent)]">{tr("Hear the room")}</span>
+          <span className="text-[var(--dim)]"> · </span>
+          <span className="font-semibold">{track.title}</span>
+          <span className="text-[var(--dim)]"> — {track.artistName}</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"listen" | "artists" | "library" | "profile" | "battles" | "community" | "live" | "messages">("listen");
+  // Deep links: the URL the page was opened with decides the first view
+  // (/artist/<slug>, /track/<id>, /?tab=… — see routing.ts). Artist and
+  // track links resolve once the platform data lands.
+  const [initialRoute] = useState<Route>(() =>
+    typeof window === "undefined"
+      ? { kind: "tab", tab: "listen", sessionId: null }
+      : parseRoute(window.location.pathname, window.location.search),
+  );
+  const [tab, setTab] = useState<AppTab>(
+    initialRoute.kind === "tab" ? initialRoute.tab
+    : initialRoute.kind === "artist" || initialRoute.kind === "track" ? "profile"
+    : "listen",
+  );
+  // Forgot/reset password pages live over the tabs: a cold
+  // /reset-password?token=… link (or the Forgot password? link) shows
+  // the form instead of a tab; any tab/profile move clears it.
+  const [authView, setAuthView] = useState<{ kind: "forgot" } | { kind: "reset"; token: string | null } | null>(
+    initialRoute.kind === "forgot-password" ? { kind: "forgot" }
+    : initialRoute.kind === "reset-password" ? { kind: "reset", token: initialRoute.token }
+    : null,
+  );
+  const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
   // Every tab starts at the top — never carry the old tab's scroll depth
   // into the next one. Layout effect so it lands before paint. The page
   // does not scroll on the window: sdk-base.css pins the generated-space
   // root fixed to the viewport with overflow:auto, so that element is the
-  // scroller and window.scrollTo() is a no-op here.
+  // scroller and window.scrollTo() is a no-op here. (A highlighted track
+  // from a /track/<id> link scrolls itself into view after this.)
   useLayoutEffect(() => {
     const scroller = document.querySelector<HTMLElement>("[data-generated-space-root]");
     if (scroller) scroller.scrollTop = 0;
     else window.scrollTo(0, 0);
-  }, [tab]);
-  const [profileArtistId, setProfileArtistId] = useState<number | null>(null);
-  const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({ tab: null, n: 0 });
-  const [profileReturnTab, setProfileReturnTab] = useState<"listen" | "artists" | "library" | "battles" | "community" | "live" | "messages">("listen");
-  const [tunedSessionId, setTunedSessionId] = useState<number | null>(null);
+  }, [tab, profileArtistId, authView]);
+  const [profileTabRequest, setProfileTabRequest] = useState<{ tab: ProfileTab | null; n: number }>({
+    tab: initialRoute.kind === "track" ? "songs" : null,
+    n: 0,
+  });
+  const [profileReturnTab, setProfileReturnTab] = useState<Exclude<AppTab, "profile">>(
+    initialRoute.kind === "tab" && initialRoute.tab !== "profile" ? initialRoute.tab : "artists",
+  );
+  const [tunedSessionId, setTunedSessionId] = useState<number | null>(
+    initialRoute.kind === "tab" ? initialRoute.sessionId : null,
+  );
+  // The track a /track/<id> link (or a search result) pointed at —
+  // highlighted on the artist's Songs list, never auto-played.
+  const [highlightTrackId, setHighlightTrackId] = useState<number | null>(
+    initialRoute.kind === "track" ? initialRoute.trackId : null,
+  );
+  // History bookkeeping: idx is this entry's position in the stack we
+  // pushed (0 = the entry the page loaded on, so Back would leave the
+  // site); navCount stops a slow deep-link resolution from yanking
+  // someone who already tapped somewhere else.
+  const historyIdxRef = useRef(0);
+  const navCountRef = useRef(0);
+  const pendingDeepLinkRef = useRef<Route | null>(
+    initialRoute.kind === "artist" || initialRoute.kind === "track" ? initialRoute : null,
+  );
+  const dataRef = useRef<Platform | undefined>(undefined);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
   });
@@ -498,7 +924,7 @@ export function App() {
   const countedRef = useRef<number | null>(null);
 
   const [tipTarget, setTipTarget] = useState<{ artist: Artist; track: Track | null } | null>(null);
-  const [boostTarget, setBoostTarget] = useState<Track | null>(null);
+  const [boostTarget, setBoostTarget] = useState<{ track: Track; hostArtistId?: number } | null>(null);
   const [reportTarget, setReportTarget] = useState<Track | null>(null);
   const [buyTarget, setBuyTarget] = useState<ShopProduct | null>(null);
   const [playlistTarget, setPlaylistTarget] = useState<Track | null>(null);
@@ -524,49 +950,291 @@ export function App() {
     refetchInterval: 20000,
   });
   const dmUnread = viewer?.artistId != null ? (directMessages.data?.totalUnread ?? 0) : 0;
+
+  // --- Navigation + browser history -------------------------------------
+  // Every move (tab, profile, track link, live room) pushes a history
+  // entry whose URL is the shareable deep link for that view, so the
+  // address bar always copies right and Android/browser Back walks back
+  // through the room instead of leaving the site. The entry's state
+  // carries the extras a URL can't (profile section, DM thread).
+  type NavExtras = { section: ProfileTab | null; dmThreadArtistId: number | null };
+  const pushHistory = (path: string, route: Route, extras: NavExtras, replace = false) => {
+    navCountRef.current += 1;
+    const here = window.location.pathname + window.location.search;
+    if (replace || path === here) {
+      window.history.replaceState(
+        { majik: { route, ...extras, idx: historyIdxRef.current } },
+        "",
+        path,
+      );
+    } else {
+      historyIdxRef.current += 1;
+      window.history.pushState(
+        { majik: { route, ...extras, idx: historyIdxRef.current } },
+        "",
+        path,
+      );
+    }
+  };
+
+  // Show a route without touching history (Back/Forward, first load).
+  const applyRoute = (route: Route, extras?: Partial<NavExtras>) => {
+    const section = extras?.section ?? null;
+    if (route.kind === "forgot-password") {
+      setAuthView({ kind: "forgot" });
+      return;
+    }
+    if (route.kind === "reset-password") {
+      setAuthView({ kind: "reset", token: route.token });
+      return;
+    }
+    setAuthView(null);
+    if (route.kind === "tab") {
+      // Tuning survives tab switches (the Live tab returns you to your
+      // room); only a live route itself sets or clears the session.
+      if (route.tab === "live") setTunedSessionId(route.sessionId);
+      if (route.tab === "profile") {
+        setProfileArtistId(null);
+        setHighlightTrackId(null);
+        setProfileTabRequest((r) => ({ tab: section, n: r.n + 1 }));
+      } else {
+        setProfileReturnTab(route.tab);
+      }
+      if (route.tab === "messages") setDmThreadArtistId(extras?.dmThreadArtistId ?? null);
+      setTab(route.tab);
+      return;
+    }
+    const loaded = dataRef.current;
+    if (route.kind === "artist") {
+      const artist = loaded ? resolveArtistRef(route.ref, loaded.artists) : null;
+      if (artist && loaded) {
+        setProfileArtistId(artist.id);
+        setHighlightTrackId(null);
+        setProfileTabRequest((r) => ({ tab: section, n: r.n + 1 }));
+        setTab("profile");
+        // Canonicalize /artist/<id> (or a stale slug) to the slug link
+        // in place — same history entry, copyable address bar.
+        const canonical = artistPath(artist, loaded.artists);
+        if (window.location.pathname !== canonical) {
+          window.history.replaceState(
+            {
+              majik: {
+                route: { kind: "artist", ref: String(artist.id) } as Route,
+                section,
+                dmThreadArtistId: null,
+                idx: historyIdxRef.current,
+              },
+            },
+            "",
+            canonical,
+          );
+        }
+        return;
+      }
+    } else {
+      const track = loaded?.tracks.find((t) => t.id === route.trackId) ?? null;
+      if (track) {
+        setProfileArtistId(track.artistId);
+        setHighlightTrackId(track.id);
+        setProfileTabRequest((r) => ({ tab: "songs", n: r.n + 1 }));
+        setTab("profile");
+        return;
+      }
+    }
+    if (!loaded) {
+      // Data hasn't landed yet — resolve when it does.
+      pendingDeepLinkRef.current = route;
+      setTab("profile");
+      return;
+    }
+    // A link that matches nobody/nothing: land on the artists, say so,
+    // and fix the address bar so Back doesn't loop on the dead link.
+    setProfileArtistId(null);
+    setHighlightTrackId(null);
+    setTab("artists");
+    setProfileReturnTab("artists");
+    setWelcome(tr("That link didn't match anything in the room — here are the artists."));
+    window.history.replaceState(
+      {
+        majik: {
+          route: { kind: "tab", tab: "artists", sessionId: null } as Route,
+          section: null,
+          dmThreadArtistId: null,
+          idx: historyIdxRef.current,
+        },
+      },
+      "",
+      tabPath("artists"),
+    );
+  };
+  const applyRouteRef = useRef(applyRoute);
+  applyRouteRef.current = applyRoute;
+
+  // First load: stamp the entry we arrived on (idx 0) so Back from here
+  // is known to leave the site, then listen for Back/Forward.
+  useEffect(() => {
+    const route = initialRoute;
+    const path =
+      route.kind === "tab"
+        ? tabPath(route.tab, route.sessionId)
+        : window.location.pathname + window.location.search;
+    window.history.replaceState(
+      {
+        majik: {
+          route,
+          section: route.kind === "track" ? ("songs" as ProfileTab) : null,
+          dmThreadArtistId: null,
+          idx: 0,
+        },
+      },
+      "",
+      path,
+    );
+    const onPopState = (event: PopStateEvent) => {
+      const saved = (event.state as { majik?: { route: Route; idx?: number } & Partial<NavExtras> } | null)?.majik;
+      historyIdxRef.current = saved?.idx ?? 0;
+      navCountRef.current += 1;
+      applyRouteRef.current(
+        saved?.route ?? parseRoute(window.location.pathname, window.location.search),
+        saved,
+      );
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  // A cold /artist/… or /track/… link resolves as soon as the platform
+  // data arrives — unless the person already tapped somewhere else.
+  useEffect(() => {
+    if (!data) return;
+    const pending = pendingDeepLinkRef.current;
+    if (!pending) return;
+    pendingDeepLinkRef.current = null;
+    if (navCountRef.current > 0) return;
+    applyRoute(pending, { section: pending.kind === "track" ? "songs" : null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  const goTab = (
+    next: AppTab,
+    opts?: { replace?: boolean; section?: ProfileTab | null; dmThreadArtistId?: number | null },
+  ) => {
+    const route: Route = {
+      kind: "tab",
+      tab: next,
+      sessionId: next === "live" ? tunedSessionId : null,
+    };
+    pushHistory(
+      tabPath(next, route.sessionId),
+      route,
+      { section: opts?.section ?? null, dmThreadArtistId: opts?.dmThreadArtistId ?? null },
+      opts?.replace ?? false,
+    );
+    applyRoute(route, { section: opts?.section ?? null, dmThreadArtistId: opts?.dmThreadArtistId ?? null });
+  };
+
+  const tuneIn = (sessionId: number) => {
+    const route: Route = { kind: "tab", tab: "live", sessionId };
+    pushHistory(tabPath("live", sessionId), route, { section: null, dmThreadArtistId: null });
+    setAuthView(null);
+    setTunedSessionId(sessionId);
+    setTab("live");
+  };
+  const leaveLive = () => {
+    const route: Route = { kind: "tab", tab: "live", sessionId: null };
+    pushHistory(tabPath("live"), route, { section: null, dmThreadArtistId: null });
+    setAuthView(null);
+    setTunedSessionId(null);
+    setTab("live");
+  };
+
   const openMessages = (artistId: number | null = null) => {
     if (!viewer) {
       openLogin("messages");
       return;
     }
-    setDmThreadArtistId(artistId);
     setMenuOpen(false);
     setBellOpen(false);
-    setTab("messages");
+    goTab("messages", { dmThreadArtistId: artistId });
   };
 
   // Profiles are the home for artist/host tools: opening a profile shows
   // that artist's page, and the artist's own uploads, shop, host controls
   // and stats all live there — behind their buttons. A caller can ask for
-  // a section up front (menu shortcuts); otherwise nothing opens.
+  // a section up front (menu shortcuts); otherwise Songs opens.
   const openProfile = (artistId: number, section: ProfileTab | null = null) => {
+    setAuthView(null);
     setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
     setProfileArtistId(artistId);
+    setHighlightTrackId(null);
     setProfileTabRequest((r) => ({ tab: section, n: r.n + 1 }));
     setTab("profile");
+    const artist = data?.artists.find((a) => a.id === artistId);
+    pushHistory(
+      artist && data ? artistPath(artist, data.artists) : `/artist/${artistId}`,
+      { kind: "artist", ref: String(artistId) },
+      { section, dmThreadArtistId: null },
+    );
+  };
+  // A track link / search hit: the artist's profile, Songs open, the
+  // track highlighted and scrolled to — playing stays one tap away.
+  const openTrack = (trackId: number) => {
+    const track = data?.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    setAuthView(null);
+    setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
+    setProfileArtistId(track.artistId);
+    setHighlightTrackId(track.id);
+    setProfileTabRequest((r) => ({ tab: "songs", n: r.n + 1 }));
+    setTab("profile");
+    pushHistory(trackPath(track.id), { kind: "track", trackId: track.id }, { section: "songs", dmThreadArtistId: null });
   };
   const openMyProfile = (section: ProfileTab | null = null) => {
     if (viewer?.artistId != null) openProfile(viewer.artistId, section);
     else {
       setProfileReturnTab(tab === "profile" ? profileReturnTab : tab);
-      setProfileArtistId(null);
-      setProfileTabRequest((r) => ({ tab: section, n: r.n + 1 }));
-      setTab("profile");
+      goTab("profile", { section });
     }
   };
-  const closeProfile = () => setTab(profileReturnTab);
+  // In-app Back walks the same history the browser Back button does;
+  // on a cold deep link there is nowhere in-site to go back to, so it
+  // lands on the tab this profile was opened from (Artists cold).
+  const closeProfile = () => {
+    if (historyIdxRef.current > 0) window.history.back();
+    else goTab(profileReturnTab);
+  };
   const [loginOpen, setLoginOpen] = useState(false);
   // Where a successful login lands: on their own profile (the default —
   // menu and Home sign-up section), right where they already are (the
   // Message button and other in-context prompts, so they can carry on
   // with what they were doing), or in Messages (the menu's Messages item).
   const [loginLanding, setLoginLanding] = useState<"profile" | "stay" | "messages">("profile");
-  const openLogin = (landing: "profile" | "stay" | "messages") => {
+  const [loginNotice, setLoginNotice] = useState("");
+  const openLogin = (landing: "profile" | "stay" | "messages", notice = "") => {
     setLoginLanding(landing);
+    setLoginNotice(notice);
     setLoginOpen(true);
   };
+  const openForgotPassword = () => {
+    setLoginOpen(false);
+    setMenuOpen(false);
+    pushHistory(forgotPasswordPath(), { kind: "forgot-password" }, { section: null, dmThreadArtistId: null });
+    setAuthView({ kind: "forgot" });
+  };
+  // Reset done: the token leaves the address bar, and log in opens with
+  // a plain confirmation so they use the new password.
+  const handlePasswordReset = () => {
+    goTab("listen", { replace: true });
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    openLogin("profile", tr("Your password has been reset. Log in with your new password."));
+  };
   const handleLoggedIn = (artistId: number | null) => {
-    if (loginLanding === "messages") setTab("messages");
+    if (loginLanding === "messages") goTab("messages", { dmThreadArtistId });
     else if (loginLanding === "profile") {
       // Own profile when the account has one; a legacy account without
       // one lands on the Profile tab, where profile creation lives.
@@ -585,12 +1253,12 @@ export function App() {
   const goToSignup = () => {
     setLoginOpen(false);
     setMenuOpen(false);
-    setTab("listen");
+    goTab("listen");
     // Let Home render first, then drop down to the sign-up section.
     window.setTimeout(() => { document.getElementById("home-signup")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150);
   };
   const logOut = async () => {
-    try { await fetch("./auth/logout", { method: "POST" }); } catch { /* already out */ }
+    try { await fetch("/auth/logout", { method: "POST" }); } catch { /* already out */ }
     // Private messages leave with the account — nothing of the inbox
     // stays cached for whoever uses this browser next.
     queryClient.removeQueries({ queryKey: ["directMessages"] });
@@ -603,12 +1271,13 @@ export function App() {
   // server-side. Clear the cookie and cached private data, land on the
   // front page, and say plainly that it's done.
   const handleProfileDeleted = async () => {
-    try { await fetch("./auth/logout", { method: "POST" }); } catch { /* account already gone */ }
+    try { await fetch("/auth/logout", { method: "POST" }); } catch { /* account already gone */ }
     queryClient.removeQueries({ queryKey: ["directMessages"] });
     queryClient.removeQueries({ queryKey: ["directMessageThread"] });
     setDmThreadArtistId(null);
     setProfileArtistId(null);
-    setTab("listen");
+    setHighlightTrackId(null);
+    goTab("listen", { replace: true });
     setWelcome(tr("Your profile and everything you uploaded have been deleted. Thank you for being part of The Majik Room — the door stays open."));
     void queryClient.invalidateQueries({ queryKey: ["platform"] });
   };
@@ -649,6 +1318,23 @@ export function App() {
   // The player walks public tracks for Next/Previous. Songs live on
   // profiles — profile-only songs play from their artist's profile.
   const visibleTracks = useMemo(() => tracks.filter((t) => !t.profileOnly), [tracks]);
+
+  // "Hear the room" strip pick: the live spotlight track when there is
+  // one, else the most played public track with audio (newest on a tie,
+  // so a fresh room with no plays yet still leads with its latest song).
+  const hearTrack = useMemo(() => {
+    const playable = visibleTracks.filter((t) => t.audioUrl);
+    const spotlightTrack = data?.spotlight
+      ? playable.find((t) => t.id === data.spotlight!.trackId) ?? null
+      : null;
+    if (spotlightTrack) return spotlightTrack;
+    return [...playable].sort(
+      (a, b) => b.plays - a.plays || b.createdAt.localeCompare(a.createdAt) || b.id - a.id,
+    )[0] ?? null;
+  }, [visibleTracks, data?.spotlight]);
+  const viewerName = viewer
+    ? (data?.artists.find((a) => a.id === viewer.artistId)?.name ?? viewer.displayName)
+    : "";
 
   const currentTrack = tracks.find((t) => t.id === currentId) ?? null;
 
@@ -772,25 +1458,25 @@ export function App() {
       <div className="sticky top-0 z-30 border-b border-[var(--border)] bg-[#140a20f5] shadow-[0_10px_36px_rgba(185,103,255,0.16)] backdrop-blur">
         {/* Row 1: logo, wordmark, live now, notifications, menu */}
         <div className="mx-auto flex max-w-5xl items-center gap-1.5 px-3 pt-2 sm:px-6">
-          <button type="button" onClick={() => setTab("listen")} aria-label={tr("The Majik Room — home")} className="flex min-w-0 shrink-0 items-center gap-1.5">
+          <button type="button" onClick={() => goTab("listen")} aria-label={tr("The Majik Room — home")} className="flex min-w-0 items-center gap-1.5">
             <img src={wmLogoMini} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
             <span className="font-display truncate text-sm leading-none">{tr("THE MAJIK ROOM")}</span>
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {data && data.stats.liveNowCount > 0 && (
-              <button type="button" onClick={() => setTab("live")} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-2.5 py-1.5 text-[11px] font-bold text-white">
+              <button type="button" onClick={() => goTab("live")} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-2.5 py-1.5 text-[11px] font-bold text-white">
                 <span className="relative flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
                 </span>
-                 {tr("LIVE NOW")} <span className="rounded-full bg-black/30 px-1.5 text-[10px]">{data.stats.liveNowCount}</span>
+                 {tr("LIVE NOW")} <span className="rounded-full bg-black/30 px-1.5 text-[11px]">{data.stats.liveNowCount}</span>
               </button>
             )}
             <div className="relative">
               <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label={tr("Notifications")} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
                 <Bell size={16} />
                 {founderPending > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white">{founderPending}</span>
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white">{founderPending}</span>
                 )}
               </button>
               {bellOpen && (
@@ -805,7 +1491,7 @@ export function App() {
                             <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
                             <span className="min-w-0 flex-1 truncate text-sm font-semibold">{a.stationName || a.name}  {tr("· live now")}</span>
                             {session && (
-                              <button type="button" onClick={() => { setTunedSessionId(session.id); setBellOpen(false); setTab("live"); }} className="shrink-0 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
+                              <button type="button" onClick={() => { setBellOpen(false); tuneIn(session.id); }} className="shrink-0 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
                                 {tr("Tune in")}</button>
                             )}
                           </li>
@@ -822,11 +1508,16 @@ export function App() {
                 </div>
               )}
             </div>
-            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={dmUnread > 0 ? tr("Open menu — {a} unread message{b}", { a: dmUnread, b: dmUnread === 1 ? "" : tr("s") }) : tr("Open menu")} className="relative h-9 w-9 shrink-0 rounded-full ring-2 ring-[var(--accent)]">
-              <img src={viewerAvatar} alt="" className="h-full w-full rounded-full object-cover" />
+            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr("Open messages — {a} unread message{b}", { a: dmUnread, b: dmUnread === 1 ? "" : tr("s") }) : tr("Open messages")} className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
+              <MessageCircle size={16} />
               {dmUnread > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white">{dmUnread}</span>
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white">{dmUnread}</span>
               )}
+            </button>
+            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={tr("Open menu")} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-1 pr-2.5">
+              <img src={viewerAvatar} alt="" className="h-7 w-7 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              <Menu size={16} aria-hidden="true" />
+              <span className="hidden text-xs font-bold min-[420px]:inline">{tr("Menu")}</span>
             </button>
           </div>
         </div>
@@ -838,24 +1529,36 @@ export function App() {
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
           <div className="flex gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
-            <TabButton compact active={tab === "listen"} onClick={() => setTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
-            <TabButton compact active={tab === "artists"} onClick={() => setTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
-            <TabButton compact active={tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label={tr("Profile")} />
-            <TabButton compact active={tab === "live"} onClick={() => setTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
-            <TabButton compact active={tab === "community"} onClick={() => setTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} />
-            <TabButton compact active={tab === "battles"} onClick={() => setTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
+            <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
+            <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
+            <TabButton compact active={!authView && tab === "profile"} onClick={openMyProfile} icon={<User size={14} />} label={tr("Profile")} />
+            <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
+            <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} />
+            <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
           </div>
         </nav>
       </div>
 
 
-      {tab === "listen" && (
+      {!authView && tab === "listen" && viewer && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <HomeSignupSection onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} />
+          <HomeWelcomeStrip
+            name={viewerName}
+            unread={dmUnread}
+            onProfile={() => openMyProfile()}
+            onUpload={goUploadSong}
+            onMessages={() => openMessages()}
+            onGoLive={() => goTab("live")}
+          />
+        </div>
+      )}
+      {!authView && tab === "listen" && !viewer && (data || platform.error) && (
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+          <HomeSignupSection onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
         </div>
       )}
 
-      {tab === "listen" && (
+      {!authView && tab === "listen" && (
         <section aria-label={tr("Welcome to The Majik Room")} className="relative overflow-hidden border-b-2 border-[var(--gold)]/50">
           <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
@@ -866,15 +1569,25 @@ export function App() {
               {tr("YOUR MUSIC.")} <br />
               <span className="fire-gradient-text">{tr("YOUR PLATFORM.")}</span>
             </h1>
-            <span className="mt-4 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">{tr("★ The City Is Burning ★")}</span>
+            <span className="mt-4 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-[var(--gold)]">{tr("★ The City Is Burning ★")}</span>
             <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
               <Radio size={14} />  {tr("Become a Host — $2.99/mo")}</button>
           </div>
         </section>
       )}
 
+      {!authView && tab === "listen" && hearTrack && (
+        <HearRoomStrip track={hearTrack} isCurrent={currentId === hearTrack.id} playing={playing} onPlay={playTrack} />
+      )}
+
       <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-44" : "pb-16"}`}>
-        {welcome && (
+        {authView?.kind === "forgot" && (
+          <ForgotPasswordPage onBackToLogin={() => { goTab("listen"); openLogin("profile"); }} />
+        )}
+        {authView?.kind === "reset" && (
+          <ResetPasswordPage token={authView.token} onRequestNew={openForgotPassword} onDone={handlePasswordReset} />
+        )}
+        {!authView && welcome && (
           <div role="status" className="mt-3 flex items-start justify-between gap-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] px-3 py-2.5">
             <p className="text-[13px] font-semibold text-[var(--text)]">{welcome}</p>
             <button type="button" aria-label={tr("Dismiss")} onClick={() => setWelcome("")} className="shrink-0 p-0.5 text-[var(--dim)]">
@@ -882,8 +1595,8 @@ export function App() {
             </button>
           </div>
         )}
-        {platform.isPending && <p className="py-10 text-sm text-[var(--dim)]">{tr("Loading the platform…")}</p>}
-        {platform.error && (
+        {!authView && platform.isPending && <p className="py-10 text-sm text-[var(--dim)]">{tr("Loading the platform…")}</p>}
+        {!authView && platform.error && (
           <div className="py-10">
             <p className="text-sm text-[var(--dim)]">{tr("The platform couldn't load.")}</p>
             <button type="button" className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]" onClick={() => void platform.refetch()}>
@@ -891,11 +1604,11 @@ export function App() {
           </div>
         )}
 
-        {tab === "listen" && <AiMusicSign />}
+        {!authView && tab === "listen" && <AiMusicSign />}
 
-        {tab === "listen" && <PlatformRules />}
+        {!authView && tab === "listen" && <PlatformRules />}
 
-        {tab === "listen" && data?.spotlight && (
+        {!authView && tab === "listen" && data?.spotlight && (
           <ArtistSpotlightSection
             spotlight={data.spotlight}
             track={tracks.find((t) => t.id === data.spotlight!.trackId) ?? null}
@@ -906,16 +1619,18 @@ export function App() {
           />
         )}
 
-        {data && tab === "artists" && (
-          <ArtistsTab artists={data.artists} onSeeArtist={(artistId) => openProfile(artistId)} />
+        {!authView && data && tab === "artists" && (
+          <ArtistsTab artists={data.artists} tracks={tracks} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} currentId={currentId} playing={playing} />
         )}
 
-        {data && tab === "profile" && (
+        {!authView && data && tab === "profile" && (
           <ProfileView
             data={data}
             focusArtistId={profileArtistId}
+            highlightTrackId={highlightTrackId}
             viewer={viewer}
             onNeedLogin={() => openLogin("stay")}
+            onGoSignup={goToSignup}
             listenerName={listenerName}
             voterKey={voterKey}
             onListenerNameChange={saveListenerName}
@@ -923,7 +1638,7 @@ export function App() {
             currentId={currentId}
             playing={playing}
             onTip={(artist, track) => setTipTarget({ artist, track })}
-            onBoost={(track) => setBoostTarget(track)}
+            onBoost={(track) => setBoostTarget({ track })}
             onReport={(track) => setReportTarget(track)}
             onBuy={(p) => setBuyTarget(p)}
             onPlayTrack={(trackId) => {
@@ -934,7 +1649,7 @@ export function App() {
             onOpenPlaylists={(track) => setPlaylistTarget(track)}
             onOpenArtist={(artistId) => openProfile(artistId)}
             onMessage={(artistId) => openMessages(artistId)}
-            onGoLive={() => setTab("live")}
+            onGoLive={() => goTab("live")}
             onGoUpload={() => { if (viewer?.artistId != null) openMyProfile("studio"); else if (viewer) openMyProfile(); else goToSignup(); }}
             onBack={closeProfile}
             onProfileDeleted={() => void handleProfileDeleted()}
@@ -943,7 +1658,7 @@ export function App() {
           />
         )}
 
-        {data && tab === "battles" && (
+        {!authView && data && tab === "battles" && (
           <BattlesTab
             viewerArtistId={viewer?.artistId ?? null}
             battles={data.battles}
@@ -955,11 +1670,11 @@ export function App() {
             onPlay={playTrack}
             currentId={currentId}
             playing={playing}
-            onGoListen={() => setTab("listen")}
+            onGoListen={() => goTab("listen")}
           />
         )}
 
-        {data && tab === "community" && (
+        {!authView && data && tab === "community" && (
           <CommunityTab
             artists={data.artists}
             tracks={tracks}
@@ -984,7 +1699,7 @@ export function App() {
 
 
 
-        {data && tab === "live" && (
+        {!authView && data && tab === "live" && (
           <LiveTab
             viewerArtistId={viewer?.artistId ?? null}
             artists={data.artists}
@@ -995,14 +1710,16 @@ export function App() {
             listenerName={listenerName}
             onListenerNameChange={saveListenerName}
             tunedSessionId={tunedSessionId}
-            onTuneIn={setTunedSessionId}
-            onLeave={() => setTunedSessionId(null)}
+            onTuneIn={tuneIn}
+            onLeave={leaveLive}
             onUpload={goUploadSong}
+            onTip={(artist, track) => setTipTarget({ artist, track })}
+            onBoost={(track, hostArtistId) => setBoostTarget({ track, hostArtistId })}
           />
         )}
 
 
-        {data && tab === "messages" && (
+        {!authView && data && tab === "messages" && (
           <MessagesView
             viewer={viewer}
             artists={data.artists}
@@ -1015,7 +1732,7 @@ export function App() {
           />
         )}
 
-        {data && tab === "library" && (
+        {!authView && data && tab === "library" && (
           <LibraryTab
             playlists={data.playlists}
             librarySaves={data.librarySaves}
@@ -1029,25 +1746,31 @@ export function App() {
             currentId={currentId}
             playing={playing}
             onOpenPlaylists={(track) => setPlaylistTarget(track)}
-            onGoListen={() => setTab("listen")}
+            onGoListen={() => goTab("listen")}
           />
         )}
 
 
-        {tab === "listen" && (
+        {!authView && tab === "listen" && (
         <footer className="border-t border-[var(--border)] pt-3 pb-2">
           <p className="flex items-start gap-2 text-xs text-[var(--dim)]">
             <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
             <span><span className="font-bold text-[var(--text)]">{tr("No copyrighted music allowed.")}</span>  {tr("Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.")}</span>
           </p>
-          <p className="mt-3 text-[13px] leading-relaxed text-[#efe8fb]">
+          <HowItWorks
+            className="mt-3"
+            leadClassName="text-[13px] leading-relaxed text-[#efe8fb]"
+            lead={tr("Free uploads, and artists keep 90% of tips, boosts and shop sales — your music stays yours.")}
+          >
+          <p className="text-[13px] leading-relaxed text-[#efe8fb]">
             {tr("On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the charts on each artist's profile — chart positions and charting tracks, top 20 in every category, all-time. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 50 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.")}</p>
+          </HowItWorks>
         </footer>
         )}
       </main>
 
       {loginOpen && (
-        <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onLoggedIn={handleLoggedIn} />
+        <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onForgotPassword={openForgotPassword} notice={loginNotice} onLoggedIn={handleLoggedIn} />
       )}
 
       {tipTarget && (
@@ -1065,7 +1788,8 @@ export function App() {
 
       {boostTarget && data && (
         <BoostPanel
-          track={boostTarget}
+          track={boostTarget.track}
+          initialHostId={boostTarget.hostArtistId}
           hosts={data.artists.filter((a) => a.isHost)}
           boostTiers={data.boostTiers}
           hostPercent={data.boostSplit.hostPercent}
@@ -1094,7 +1818,7 @@ export function App() {
           listenerName={listenerName}
           onListenerNameChange={saveListenerName}
           onClose={() => setPlaylistTarget(null)}
-          onGoLibrary={() => { setPlaylistTarget(null); setTab("library"); }}
+          onGoLibrary={() => { setPlaylistTarget(null); goTab("library"); }}
         />
       )}
 
@@ -1115,40 +1839,7 @@ export function App() {
                 <p className="text-xs text-[var(--dim)]">{viewer ? tr("Artist account") : tr("Log in to run a station")}</p>
               </div>
             </div>
-            <nav className="mt-6 flex flex-col gap-1" aria-label={tr("Account menu")}>
-              <button type="button" onClick={() => { setMenuOpen(false); setTab("library"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                <Library size={17} />  {tr("My Library")} {myQueue.length > 0 && (
-                  <span className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]" aria-label={tr("{a} tracks in your queue", { a: myQueue.length })}>{myQueue.length}</span>
-                )}
-              </button>
-              <button type="button" onClick={() => openMessages()} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                <MessageCircle size={17} />  {tr("Messages")} {dmUnread > 0 && (
-                  <span className="ml-auto shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white" aria-label={tr("{a} unread messages", { a: dmUnread })}>{dmUnread}</span>
-                )}
-              </button>
-              {viewer ? (
-                <>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <User size={17} />  {tr("Profile")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); if (viewer.artistId != null) openMyProfile("studio"); else openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <Upload size={17} />  {tr("Upload a song")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("stats"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <BarChart3 size={17} />  {tr("My Stats")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <ShoppingBag size={17} />  {tr("My Shop")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("host"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <RadioTower size={17} />  {tr("Host controls")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); void logOut(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <LogOut size={17} />  {tr("Sign out")}</button>
-                </>
-              ) : (
-                <>
-                  <button type="button" onClick={() => { setMenuOpen(false); openLogin("profile"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
-                    <LogIn size={17} />  {tr("Log in")}</button>
-                </>
-              )}
-            </nav>
-            <div className="mt-auto border-t border-[var(--border)] pt-4">
+            <div className="mt-4 border-b border-[var(--border)] pb-3">
               <p className="flex items-center gap-2 px-3 text-xs font-bold uppercase tracking-wide text-[var(--dim)]">
                 <Globe size={15} /> {tr("Language")}
               </p>
@@ -1182,6 +1873,39 @@ export function App() {
                 </span>
               </button>
             </div>
+            <nav className="mt-3 flex flex-col gap-1" aria-label={tr("Account menu")}>
+              <button type="button" onClick={() => { setMenuOpen(false); goTab("library"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                <Library size={17} />  {tr("My Library")} {myQueue.length > 0 && (
+                  <span className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]" aria-label={tr("{a} tracks in your queue", { a: myQueue.length })}>{myQueue.length}</span>
+                )}
+              </button>
+              <button type="button" onClick={() => openMessages()} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                <MessageCircle size={17} />  {tr("Messages")} {dmUnread > 0 && (
+                  <span className="ml-auto shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white" aria-label={tr("{a} unread messages", { a: dmUnread })}>{dmUnread}</span>
+                )}
+              </button>
+              {viewer ? (
+                <>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <User size={17} />  {tr("Profile")}</button>
+                  <button type="button" onClick={() => { setMenuOpen(false); if (viewer.artistId != null) openMyProfile("studio"); else openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <Upload size={17} />  {tr("Upload a song")}</button>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("stats"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <BarChart3 size={17} />  {tr("My Stats")}</button>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <ShoppingBag size={17} />  {tr("My Shop")}</button>
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("host"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <RadioTower size={17} />  {tr("Host controls")}</button>
+                  <button type="button" onClick={() => { setMenuOpen(false); void logOut(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <LogOut size={17} />  {tr("Sign out")}</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={() => { setMenuOpen(false); openLogin("profile"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <LogIn size={17} />  {tr("Log in")}</button>
+                </>
+              )}
+            </nav>
           </aside>
         </div>
       )}
@@ -1214,12 +1938,12 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0 px-0 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[380px]:text-[10px] min-[480px]:text-[11px] sm:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0 px-0 py-1 text-[11px] leading-tight tracking-[-0.02em] min-[480px]:text-[12px] sm:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
     >
       {icon}
       <span className="max-w-full truncate">{label}</span>
       {badge != null && badge > 0 && (
-        <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-bold ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
+        <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
           {badge}
         </span>
       )}
@@ -1229,7 +1953,7 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
 
 function LiveBadge() {
   return (
-    <span className="onair-badge inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
+    <span className="onair-badge inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
       <span className="relative flex h-2 w-2">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
@@ -1390,7 +2114,7 @@ function ArtistSpotlightSection({
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-1.5">
                 <span className="min-w-0 truncate text-lg font-bold">{spotlight.artistName}</span>
-                {spotlight.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
+                {spotlight.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
               </span>
               <span className="mt-0.5 block truncate text-sm text-[#e8d9cf]">
                 {tr("Featured track:")} <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
@@ -1458,7 +2182,7 @@ function ReactionBar({ track, listenerName }: { track: Track; listenerName: stri
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
   });
   return (
-    <span className="inline-flex items-center gap-0.5" role="group" aria-label={tr("Reactions for {a}", { a: track.title })}>
+    <span className="inline-flex flex-wrap items-center gap-1.5" role="group" aria-label={tr("Reactions for {a}", { a: track.title })}>
       {REACTIONS.map(({ type, label, icon: Icon }) => {
         const count = track.reactions[type];
         return (
@@ -1468,9 +2192,9 @@ function ReactionBar({ track, listenerName }: { track: Track; listenerName: stri
             aria-label={tr("React {a} to {b}", { a: tr(label), b: track.title })}
             onClick={() => react.mutate(type)}
             disabled={react.isPending}
-            className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-1.5 text-[11px] font-semibold text-[var(--text)] disabled:opacity-50"
+            className="inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 text-xs font-semibold text-[var(--text)] disabled:opacity-50"
           >
-            <Icon size={13} className="text-[var(--accent)]" />{count > 0 ? count : ""}
+            <Icon size={16} className="text-[var(--accent)]" />{count > 0 ? count : ""}
           </button>
         );
       })}
@@ -1484,14 +2208,17 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [showNamePrompt, setShowNamePrompt] = useState(false);
   useEffect(() => { if (listenerName && !name) setName(listenerName); }, [listenerName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = useMutation({
-    mutationFn: () => api.addComment({ trackId: track.id, authorName: name.trim(), body: body.trim() }),
-    onSuccess: () => {
-      onListenerNameChange(name.trim());
+    mutationFn: (authorName: string) => api.addComment({ trackId: track.id, authorName, body: body.trim() }),
+    onSuccess: (_data, authorName) => {
+      onListenerNameChange(authorName);
+      setName(authorName);
       setBody("");
       setError("");
+      setShowNamePrompt(false);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That comment didn't post.")),
@@ -1504,10 +2231,12 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) { setError(tr("Put your name on the comment first.")); return; }
     if (!body.trim()) { setError(tr("Write the comment first.")); return; }
+    // First comment with no name set: one inline prompt, then the
+    // comment posts under the saved name — no re-tap needed.
+    if (!name.trim()) { setError(""); setShowNamePrompt(true); return; }
     setError("");
-    add.mutate();
+    add.mutate(name.trim());
   };
 
   return (
@@ -1544,6 +2273,13 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
             <input id={`comment-body-${track.id}`} {...FIELDS.addComment.body} value={body} onChange={(e) => setBody(e.target.value)} placeholder={tr("Say something about this track…")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
         </div>
+        {showNamePrompt && (
+          <DisplayNamePrompt
+            busy={add.isPending}
+            onCancel={() => setShowNamePrompt(false)}
+            onSave={(saved) => { onListenerNameChange(saved); setName(saved); add.mutate(saved); }}
+          />
+        )}
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
         <button type="submit" disabled={add.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
           <Send size={14} /> {add.isPending ? tr("Posting…") : tr("Post comment")}
@@ -1556,9 +2292,7 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
 function FollowButton({ artist, listenerName, onListenerNameChange, compact }: { artist: Artist; listenerName: string; onListenerNameChange: (n: string) => void; compact?: boolean }) {
   const queryClient = useQueryClient();
   const [showNameForm, setShowNameForm] = useState(false);
-  const [nameInput, setNameInput] = useState(listenerName);
   const [error, setError] = useState("");
-  useEffect(() => { if (listenerName) setNameInput(listenerName); }, [listenerName]);
   const myName = listenerName.trim();
   const isFollowing = myName.length > 0 && artist.followers.some((f) => f.trim().toLowerCase() === myName.toLowerCase());
 
@@ -1602,19 +2336,11 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
         {artist.followerCount > 0 && <span className="text-xs text-[var(--dim)]">{artist.followerCount}  {tr("follower")}{artist.followerCount === 1 ? "" : tr("s")}</span>}
       </span>
       {showNameForm && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!nameInput.trim()) { setError(tr("Put your name in to follow — that's how the artist sees who follows them.")); return; }
-            setError("");
-            follow.mutate(nameInput.trim());
-          }}
-          className="flex flex-wrap items-center gap-2"
-        >
-          <label htmlFor={`follow-name-${artist.id}`} className="sr-only">{tr("Your name to follow")} {artist.name}</label>
-          <input id={`follow-name-${artist.id}`} {...FIELDS.followArtist.followerName} value={nameInput} onChange={(e) => setNameInput(e.target.value)} placeholder={tr("Your name")} className="w-44 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-          <button type="submit" disabled={follow.isPending} className="rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">{follow.isPending ? tr("Following…") : tr("Follow")}</button>
-        </form>
+        <DisplayNamePrompt
+          busy={follow.isPending}
+          onCancel={() => setShowNameForm(false)}
+          onSave={(saved) => { setError(""); onListenerNameChange(saved); follow.mutate(saved); }}
+        />
       )}
       {error && <span role="alert" className="text-xs text-[var(--accent)]">{error}</span>}
     </span>
@@ -1640,6 +2366,7 @@ function TrackRow({
   onArtist,
   championGenre,
   canModerate,
+  highlighted,
 }: {
   track: Track;
   championGenre?: string;
@@ -1661,47 +2388,74 @@ function TrackRow({
   // True when the signed-in viewer owns this track or is the founder —
   // they can moderate (delete) any comment on it.
   canModerate?: boolean;
+  // True when a /track/<id> link (or search hit) pointed at this row.
+  highlighted?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [libHint, setLibHint] = useState("");
   const [queueAdded, setQueueAdded] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const shareTrack = async () => {
+    const result = await shareOrCopyLink(
+      trackPath(track.id),
+      track.title,
+      tr("{a} by {b} on The Majik Room", { a: track.title, b: track.artistName }),
+    );
+    if (result === "copied") {
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2500);
+    }
+  };
+  const [pendingNameAction, setPendingNameAction] = useState<"save" | "playlist" | "queue" | null>(null);
   const saveMut = useMutation({
-    mutationFn: () => api.saveToLibrary({ listenerName: listenerName.trim(), trackId: track.id, voterKey }),
+    mutationFn: (name: string) => api.saveToLibrary({ listenerName: name, trackId: track.id, voterKey }),
     onSuccess: () => { setLibHint(""); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setLibHint(e instanceof Error ? tr(e.message) : tr("Couldn't save that track.")),
   });
   const unsaveMut = useMutation({
-    mutationFn: () => api.removeFromLibrary({ listenerName: listenerName.trim(), trackId: track.id, voterKey }),
+    mutationFn: (name: string) => api.removeFromLibrary({ listenerName: name, trackId: track.id, voterKey }),
     onSuccess: () => { setLibHint(""); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setLibHint(e instanceof Error ? tr(e.message) : tr("Couldn't remove that save.")),
   });
   const queueMut = useMutation({
-    mutationFn: () => api.addToQueue({ listenerName: listenerName.trim(), trackId: track.id, voterKey }),
+    mutationFn: (name: string) => api.addToQueue({ listenerName: name, trackId: track.id, voterKey }),
     onSuccess: () => { setLibHint(""); setQueueAdded(true); window.setTimeout(() => setQueueAdded(false), 1800); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setLibHint(e instanceof Error ? tr(e.message) : tr("Couldn't add that to your queue.")),
   });
-  const requireName = (): boolean => {
-    if (!listenerName.trim()) { setLibHint(tr("Set your name in the Library tab first — that's whose library, playlists and queue these go to.")); return false; }
-    return true;
+  // Save / playlist / queue live under the listener's display name. A
+  // guest with no name set gets one inline prompt, then the tapped
+  // action completes under the saved name.
+  const runWithName = (action: "save" | "playlist" | "queue", name: string) => {
+    if (action === "save") { if (isSaved) unsaveMut.mutate(name); else saveMut.mutate(name); }
+    else if (action === "playlist") onOpenPlaylists();
+    else queueMut.mutate(name);
+  };
+  const requireName = (action: "save" | "playlist" | "queue") => {
+    const name = listenerName.trim();
+    if (!name) { setPendingNameAction(action); return; }
+    runWithName(action, name);
   };
   return (
-    <li className={`py-2 ${isCurrent ? "bg-[var(--surface)] -mx-2 px-2 rounded-[var(--radius)]" : ""}`}>
+    <li
+      id={`majik-track-${track.id}`}
+      className={`py-2 ${isCurrent || highlighted ? "bg-[var(--surface)] -mx-2 px-2 rounded-[var(--radius)]" : ""} ${highlighted ? "ring-2 ring-[var(--accent)]" : ""}`}
+    >
       <div className="flex items-center gap-2">
         <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
         <div className="min-w-0 flex-1">
           <p className="break-words text-sm font-semibold leading-tight">
             {track.title}
             {track.explicit === true && (
-              <span className="ml-2 rounded border border-[var(--dim)] px-1 align-middle text-[10px] font-bold text-[var(--dim)]">E</span>
+              <span className="ml-2 rounded border border-[var(--dim)] px-1 align-middle text-[11px] font-bold text-[var(--dim)]">E</span>
             )}
             {track.boostTotalCents > 0 && (
-              <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 align-middle text-[10px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(track.boostTotalCents)}</span>
+              <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(track.boostTotalCents)}</span>
             )}
             {track.profileOnly && (
-              <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 align-middle text-[10px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
+              <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
             )}
             {championGenre && (
-              <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[10px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}  {tr("CHAMPION")}</span>
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}  {tr("CHAMPION")}</span>
             )}
           </p>
           <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
@@ -1714,37 +2468,47 @@ function TrackRow({
           type="button"
           aria-label={playing ? tr("Pause {a}", { a: track.title }) : tr("Play {a}", { a: track.title })}
           onClick={onPlay}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
         >
-          {playing ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
+          {playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
         </button>
       </div>
-      {/* One tight row of small icon buttons — every action, no labels, counts kept where they mean something. */}
-      <div className="mt-1.5 flex items-center gap-0.5">
+      {/* Phone-friendly actions: 40px tap targets, Tip and Boost as
+          labeled pills, wraps to a second line instead of squeezing. */}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           aria-label={isSaved ? tr("Remove {a} from your library", { a: track.title }) : tr("Save {a} to your library", { a: track.title })}
           aria-pressed={isSaved}
-          onClick={() => { if (!requireName()) return; if (isSaved) unsaveMut.mutate(); else saveMut.mutate(); }}
+          onClick={() => requireName("save")}
           disabled={saveMut.isPending || unsaveMut.isPending}
-          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${isSaved ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${isSaved ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
         >
-          {isSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} className="text-[var(--accent)]" />}
+          {isSaved ? <BookmarkCheck size={17} /> : <Bookmark size={17} className="text-[var(--accent)]" />}
         </button>
-        <button type="button" aria-label={tr("Add {a} to a playlist", { a: track.title })} onClick={() => { if (!requireName()) return; onOpenPlaylists(); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-          <ListPlus size={13} className="text-[var(--accent)]" />
+        <button type="button" aria-label={tr("Add {a} to a playlist", { a: track.title })} onClick={() => requireName("playlist")} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+          <ListPlus size={17} className="text-[var(--accent)]" />
         </button>
-        <button type="button" aria-label={tr("Add {a} to your queue", { a: track.title })} onClick={() => { if (!requireName()) return; queueMut.mutate(); }} disabled={queueMut.isPending} className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border disabled:opacity-50 ${queueAdded ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}>
-          <ListOrdered size={13} className={queueAdded ? "" : "text-[var(--accent)]"} />
+        <button type="button" aria-label={tr("Add {a} to your queue", { a: track.title })} onClick={() => requireName("queue")} disabled={queueMut.isPending} className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border disabled:opacity-50 ${queueAdded ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}>
+          <ListOrdered size={17} className={queueAdded ? "" : "text-[var(--accent)]"} />
         </button>
-        <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-          <BadgeDollarSign size={13} className="text-[var(--accent)]" />
+        <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+          <BadgeDollarSign size={16} /> {tr("Tip")}
         </button>
-        <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-          <Zap size={13} className="text-[var(--accent)]" />
+        <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+          <Zap size={16} /> {tr("Boost")}
         </button>
-        <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-          <Flag size={12} className="text-[var(--accent)]" />
+        <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+          <Flag size={16} className="text-[var(--accent)]" />
+        </button>
+        <button
+          type="button"
+          aria-label={tr("Share {a}", { a: track.title })}
+          onClick={() => void shareTrack()}
+          className={`inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-semibold ${linkCopied ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}
+        >
+          {linkCopied ? <Check size={16} /> : <Share2 size={16} className="text-[var(--accent)]" />}
+          {linkCopied && tr("Link copied")}
         </button>
         <ReactionBar track={track} listenerName={listenerName} />
         <button
@@ -1752,11 +2516,22 @@ function TrackRow({
           aria-expanded={expanded}
           aria-label={expanded ? tr("Hide comments for {a}", { a: track.title }) : tr("Show comments for {a}", { a: track.title })}
           onClick={onToggleComments}
-          className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] font-semibold ${expanded ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold ${expanded ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
         >
-          <MessageCircle size={13} />{track.commentCount}
+          <MessageCircle size={16} />{track.commentCount}
         </button>
       </div>
+      {pendingNameAction && (
+        <DisplayNamePrompt
+          onCancel={() => setPendingNameAction(null)}
+          onSave={(saved) => {
+            const action = pendingNameAction;
+            setPendingNameAction(null);
+            onListenerNameChange(saved);
+            runWithName(action, saved);
+          }}
+        />
+      )}
       {libHint && <p role="alert" className="mt-1 text-xs text-[var(--accent)]">{libHint}</p>}
       {expanded && (
         <div className="mt-1.5">
@@ -1923,8 +2698,8 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
             <div className="flex flex-wrap items-center gap-2">
               <Medal size={19} className="text-[var(--accent)]" />
               <h3 className="font-display text-base">{tr("YOUR BADGES —")} {listenerName.trim().toUpperCase()}</h3>
-              {myProfile && myRank > 0 && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">#{myRank}  {tr("LISTENER ·")} {myProfile.score}  {tr("PTS")}</span>}
-              {myProfile && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{myProfile.badges.length}  {tr("EARNED")}</span>}
+              {myProfile && myRank > 0 && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">#{myRank}  {tr("LISTENER ·")} {myProfile.score}  {tr("PTS")}</span>}
+              {myProfile && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{myProfile.badges.length}  {tr("EARNED")}</span>}
             </div>
             <p className="mt-1 text-sm text-[var(--dim)]">{tr("This is your listener profile. Every badge here was earned from real activity under your name — tipping, boosting, buying, commenting, reacting, following, saving, playlists, requests and battle votes. Battle champions get the crown, hosts get the trophies — listeners get the badges, and the top listener takes the Top Listener trophy.")}</p>
             {myProfile ? (
@@ -1955,7 +2730,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
                     <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{q.trackTitle ?? tr("Track removed")}</p><p className="truncate text-xs text-[var(--dim)]">{q.trackArtistName ?? ""}</p></div>
                     <button type="button" aria-label={tr("Move {a} up in queue", { a: q.trackTitle ?? "track" })} onClick={() => moveQueue.mutate({ id: q.id, direction: "up" })} disabled={idx === 0 || moveQueue.isPending} className="p-1.5 text-[var(--dim)] disabled:opacity-30"><ArrowUp size={15} /></button>
                     <button type="button" aria-label={tr("Move {a} down in queue", { a: q.trackTitle ?? "track" })} onClick={() => moveQueue.mutate({ id: q.id, direction: "down" })} disabled={idx === myQueue.length - 1 || moveQueue.isPending} className="p-1.5 text-[var(--dim)] disabled:opacity-30"><ArrowDown size={15} /></button>
-                    <button type="button" aria-label={tr("Play {a} now from queue", { a: q.trackTitle ?? "track" })} onClick={() => playQueueItem(q)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">{playing && currentId === q.trackId ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}</button>
+                    <button type="button" aria-label={tr("Play {a} now from queue", { a: q.trackTitle ?? "track" })} onClick={() => playQueueItem(q)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">{playing && currentId === q.trackId ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}</button>
                     <button type="button" aria-label={tr("Remove {a} from queue", { a: q.trackTitle ?? "track" })} onClick={() => removeQueue.mutate(q.id)} className="p-1.5 text-[var(--dim)]"><Trash2 size={15} /></button>
                   </li>
                 ))}
@@ -2096,20 +2871,20 @@ function BadgeIcon({ icon, size = 12 }: { icon: string; size?: number }) {
 function BadgePill({ badge }: { badge: Badge }) {
   if (badge.kind === "crown") {
     return (
-      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">
+      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
         <BadgeIcon icon={badge.icon} size={11} /> {tr(badge.label).toUpperCase()}
       </span>
     );
   }
   if (badge.kind === "trophy") {
     return (
-      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 text-[10px] font-bold text-[#ffb38a]">
+      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 text-[11px] font-bold text-[#ffb38a]">
         <BadgeIcon icon={badge.icon} size={11} /> {tr(badge.label)}
       </span>
     );
   }
   return (
-    <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text)]">
+    <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">
       <span className="text-[var(--accent)]"><BadgeIcon icon={badge.icon} size={11} /></span> {tr(badge.label)}
     </span>
   );
@@ -2122,7 +2897,7 @@ function BadgeRow({ badges, limit = 4 }: { badges: Badge[]; limit?: number }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
       {shown.map((b) => <BadgePill key={b.key} badge={b} />)}
-      {extra > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--dim)]">+{extra}  {tr("more")}</span>}
+      {extra > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">+{extra}  {tr("more")}</span>}
     </span>
   );
 }
@@ -2212,41 +2987,111 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
 // are public, and the Message button on a profile still asks guests to log in.
 function ArtistsTab({
   artists,
+  tracks,
   onSeeArtist,
+  onOpenTrack,
+  onPlay,
+  currentId,
+  playing,
 }: {
   artists: Artist[];
+  tracks: Track[];
   onSeeArtist: (artistId: number) => void;
+  onOpenTrack: (trackId: number) => void;
+  onPlay: (t: Track) => void;
+  currentId: number | null;
+  playing: boolean;
 }) {
+  // Each card's one-tap play: the artist's most played public song
+  // (newest on a tie). Profile-only songs stay on the profile, so an
+  // artist with no public song gets no play button.
+  const topTrackFor = (artistId: number): Track | null =>
+    tracks
+      .filter((t) => t.artistId === artistId && !t.profileOnly && t.audioUrl)
+      .sort((a, b) => b.plays - a.plays || b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
+  const [query, setQuery] = useState("");
   const sorted = [...artists].sort((a, b) =>
     Number(b.isHost) - Number(a.isHost) ||
     b.followerCount - a.followerCount ||
     b.trackCount - a.trackCount ||
     a.name.localeCompare(b.name),
   );
+  // Search matches artist (and station) names and song titles alike,
+  // accent- and case-insensitively. Name matches list first; an artist
+  // found only through a song shows that song under their name.
+  const needle = foldText(query.trim());
+  const results = needle
+    ? sorted
+        .map((a) => ({
+          artist: a,
+          nameMatch:
+            foldText(a.name).includes(needle) ||
+            foldText(a.stationName ?? "").includes(needle),
+          matchedTracks: tracks.filter(
+            (t) => t.artistId === a.id && foldText(t.title).includes(needle),
+          ),
+        }))
+        .filter((r) => r.nameMatch || r.matchedTracks.length > 0)
+        .sort((x, y) => Number(y.nameMatch) - Number(x.nameMatch))
+    : sorted.map((a) => ({ artist: a, nameMatch: true, matchedTracks: [] as Track[] }));
   return (
     <section aria-label={tr("Artists")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("THE ARTISTS")}</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{sorted.length}  {tr("IN THE ROOM")}</span>
+        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{results.length}  {tr("IN THE ROOM")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
 
+      <div className="relative mt-3 max-w-md">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={tr("Search artists or songs")}
+          aria-label={tr("Search artists or songs")}
+          className="w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-2.5 pl-9 pr-10 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)] [&::-webkit-search-cancel-button]:hidden"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label={tr("Clear search")}
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[var(--dim)] hover:text-[var(--text)]"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
       {sorted.length === 0 && <p className="mt-4 text-sm text-[var(--dim)]">{tr("No artists yet — be the first to join the room.")}</p>}
+      {sorted.length > 0 && results.length === 0 && (
+        <div className="mt-4">
+          <p className="text-sm text-[var(--dim)]">{tr("No artists or songs match \"{a}\" — try another name or title.", { a: query.trim() })}</p>
+          <button type="button" onClick={() => setQuery("")} className="mt-2 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">
+            {tr("Clear search")}
+          </button>
+        </div>
+      )}
       <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 sm:gap-x-8">
-        {sorted.map((a) => (
+        {results.map(({ artist: a, matchedTracks }) => {
+          const topTrack = topTrackFor(a.id);
+          const isPlayingTop = topTrack != null && currentId === topTrack.id && playing;
+          return (
           <li key={a.id} className="min-w-0 border-b border-[var(--border)]/60">
+            <div className="flex w-full items-center gap-2 px-1 py-3">
             <button
               type="button"
               onClick={() => onSeeArtist(a.id)}
               aria-label={tr("Open {a}'s profile", { a: a.name })}
-              className="flex w-full items-center gap-3 px-1 py-3 text-left"
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
             >
               <img src={a.avatarUrl ?? defaultAvatar} alt="" className={`h-14 w-14 shrink-0 rounded-full object-cover ${a.isHost ? "ring-2 ring-[var(--accent)]" : ""}`} />
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="min-w-0 truncate text-base font-bold">{a.name}</span>
-                  {a.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
-                  {a.crowns.length > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--on-accent)]"><Crown size={9} />  {tr("CHAMPION")}</span>}
+                  {a.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
+                  {a.crowns.length > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={9} />  {tr("CHAMPION")}</span>}
                 </span>
                 {a.isHost && a.stationName && (
                   <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
@@ -2255,10 +3100,39 @@ function ArtistsTab({
                   {a.trackCount}  {tr("track")}{a.trackCount === 1 ? "" : tr("s")} · {a.followerCount}  {tr("follower")}{a.followerCount === 1 ? "" : tr("s")} · {a.totalPlays.toLocaleString(currentLocale())}  {tr("play")}{a.totalPlays === 1 ? "" : tr("s")}{a.genre ? ` · ${tr(a.genre)}` : ""}
                 </span>
               </span>
-              <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold">{tr("View profile")}</span>
+              <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
             </button>
+            {topTrack && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onPlay(topTrack); }}
+                aria-label={isPlayingTop ? tr("Pause {a}", { a: topTrack.title }) : tr("Play {a} by {b}", { a: topTrack.title, b: a.name })}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+              >
+                {isPlayingTop ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
+              </button>
+            )}
+            </div>
+            {needle && matchedTracks.length > 0 && (
+              <ul className="pb-3 pl-[4.25rem] pr-1">
+                {matchedTracks.slice(0, 3).map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTrack(t.id)}
+                      aria-label={tr("Open {a} on {b}'s profile", { a: t.title, b: a.name })}
+                      className="flex w-full items-center gap-1.5 py-1 text-left text-sm font-semibold text-[var(--accent)]"
+                    >
+                      <Music2 size={14} className="shrink-0" />
+                      <span className="min-w-0 truncate">{t.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );
@@ -2299,7 +3173,9 @@ function CommunityTab({
         <h2 className="font-display text-xl">{tr("COMMUNITY")}</h2>
         <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{tr("COMMENTS · REACTIONS · FOLLOWS")}</span>
       </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("This is where listeners talk. Comment on any track, hit it with a reaction — Fire, Love, Hype or Respect — and follow the artists you want to hear more from. Artists see the love in their counts.")}</p>
+      <HowItWorks lead={tr("Comment, react, and follow the artists you ride for.")}>
+      <p className="max-w-2xl text-sm text-[#cfcfd4]">{tr("This is where listeners talk. Comment on any track, hit it with a reaction — Fire, Love, Hype or Respect — and follow the artists you want to hear more from. Artists see the love in their counts.")}</p>
+      </HowItWorks>
 
       <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
         <label htmlFor="community-listener-name" className="shrink-0 text-sm font-semibold">{tr("Your name")}</label>
@@ -2322,7 +3198,7 @@ function CommunityTab({
                 <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
                 <div className="min-w-0 flex-1">
                   <button type="button" onClick={() => onSeeArtist(a.id)} className="truncate font-semibold text-[var(--accent)]">{a.name}</button>
-                  {a.crowns.length > 0 && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--on-accent)]"><Crown size={9} />  {tr("CHAMPION")}</span>}
+                  {a.crowns.length > 0 && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={9} />  {tr("CHAMPION")}</span>}
                   <p className="text-xs text-[var(--dim)]">{a.followerCount}  {tr("followers")}{a.followers.length > 0 ? ` · ${a.followers.slice(0, 3).join(", ")}${a.followers.length > 3 ? "…" : ""}` : ""}</p>
                   {a.badges.length > 0 && <div className="mt-1"><BadgeRow badges={a.badges} limit={3} /></div>}
                 </div>
@@ -2641,8 +3517,10 @@ function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs, isOwner }
 function ProfileView({
   data,
   focusArtistId,
+  highlightTrackId,
   viewer,
   onNeedLogin,
+  onGoSignup,
   listenerName,
   voterKey,
   onListenerNameChange,
@@ -2667,8 +3545,10 @@ function ProfileView({
 }: {
   data: Platform;
   focusArtistId: number | null;
+  highlightTrackId: number | null;
   viewer: Viewer | null;
   onNeedLogin: () => void;
+  onGoSignup: () => void;
   listenerName: string;
   voterKey: string;
   onListenerNameChange: (n: string) => void;
@@ -2697,8 +3577,9 @@ function ProfileView({
   const liveSessions = data.liveSessions;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [expandedTrackId, setExpandedTrackId] = useState<number | null>(null);
-  // Nothing open by default — every section waits behind its button.
-  const [activeTab, setActiveTab] = useState<ProfileTab | null>(initialTab ?? null);
+  // Songs open by default — the music shows the moment a profile does.
+  // A caller can still ask for another section up front (menu shortcuts).
+  const [activeTab, setActiveTab] = useState<ProfileTab | null>(initialTab ?? "songs");
   const [claimError, setClaimError] = useState("");
   const claim = useMutation({
     mutationFn: (artistId: number) => api.claimArtistProfile({ artistId }),
@@ -2717,17 +3598,38 @@ function ProfileView({
   if (!artist && viewer?.artistId != null) artist = artists.find((a) => a.id === viewer.artistId) ?? null;
 
   // A different profile — or a menu shortcut asking for a section —
-  // starts with nothing open unless a tab was requested.
-  useEffect(() => { setActiveTab(initialTab ?? null); }, [effectiveId, initialTab, initialTabNonce]);
+  // starts on Songs unless a tab was requested.
+  useEffect(() => { setActiveTab(initialTab ?? "songs"); }, [effectiveId, initialTab, initialTabNonce]);
+
+  // A /track/<id> link lands here with that track highlighted; bring it
+  // into view once Songs is showing. Playback stays a tap away — a
+  // pasted link never starts sound on its own.
+  useEffect(() => {
+    if (highlightTrackId == null || activeTab !== "songs") return;
+    const t = window.setTimeout(() => {
+      document
+        .getElementById(`majik-track-${highlightTrackId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [highlightTrackId, activeTab, effectiveId]);
 
   if (!artist) {
     if (!viewer) {
+      // A guest tapping Profile gets the invitation, not a login wall:
+      // joining creates their profile on the spot.
       return (
-        <section aria-label={tr("Profile")} className="pt-4">
-          <h2 className="font-display text-xl">{tr("PROFILE")}</h2>
-          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Profiles belong to artist accounts — log in first. Listening stays free for everybody.")}</p>
-          <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
-            <LogIn size={17} />  {tr("Log in")}</button>
+        <section aria-label={tr("Your profile")} className="pt-4">
+          <h2 className="font-display text-xl">{tr("YOUR PROFILE")}</h2>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Joining is free, and your profile is created the moment you sign up — your songs, your shop and your station all live on it. Uploads are always free, and your music stays yours: leave anytime and everything goes with you.")}</p>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Just here to listen? Listening stays free for everybody — no account needed.")}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onGoSignup} className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+              <UserPlus size={17} />  {tr("Create my free profile")}</button>
+            <button type="button" onClick={onNeedLogin} className="inline-flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2.5 font-semibold">
+              <LogIn size={17} />  {tr("Log in")}</button>
+          </div>
+          <p className="mt-3 text-[13px] text-[var(--dim)]">{tr("Already have an account?")} {tr("Log in and your profile is right here.")}</p>
         </section>
       );
     }
@@ -2751,7 +3653,7 @@ function ProfileView({
   // Buttons for the sections on this profile — owner-only buttons only
   // exist for the owner; visitors get Songs, Shop, About, Photos,
   // Trophies and Charts, plus Submit a track when this host takes
-  // submissions. Nothing on the profile shows without its button.
+  // submissions. Songs is the section that shows first.
   const profileTabs: { id: ProfileTab; label: string; icon: ReactNode; badge?: number; badgeLabel?: string }[] = [
     { id: "songs", label: tr("Songs"), icon: <ListMusic size={16} /> },
     { id: "shop", label: tr("Shop"), icon: <ShoppingBag size={16} /> },
@@ -2778,6 +3680,23 @@ function ProfileView({
     profileTabs.push({ id: "review", label: tr("Review"), icon: <Flag size={16} />, badge: pendingReports, badgeLabel: tr("{a} reports waiting", { a: pendingReports }) });
   }
 
+  // "Finish your profile" checklist — owner only, gone once all three
+  // are done. Photo and bio open the edit form; the song row goes to
+  // the Studio upload form.
+  const openEditProfile = () => {
+    setEditingId(artist.id);
+    window.setTimeout(() => {
+      document.getElementById("edit-profile-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  };
+  const checklist = [
+    { key: "photo", label: tr("Add a profile photo"), done: !!artist.avatarUrl, onTap: openEditProfile },
+    { key: "bio", label: tr("Add a bio"), done: artist.bio.trim().length > 0, onTap: openEditProfile },
+    { key: "song", label: tr("Upload your first song"), done: ownTracks.length > 0, onTap: () => setActiveTab("studio") },
+  ];
+  const checklistDone = checklist.filter((c) => c.done).length;
+  const showChecklist = isOwnProfile && checklistDone < checklist.length;
+
   return (
     <section aria-label={tr("{a} — profile", { a: artist.name })} className="pt-4">
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
@@ -2799,15 +3718,21 @@ function ProfileView({
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display text-lg leading-tight">
                     {artist.name}
-                    {artist.crowns.length > 0 && <span className="ml-2 inline-flex align-middle items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}  {tr("CHAMPION")}</span>}
-                    {artist.isFounder && <span className="ml-2 align-middle rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("FOUNDER")}</span>}
-                    {artist.isHost && <span className="ml-2 align-middle rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
+                    {artist.crowns.length > 0 && <span className="ml-2 inline-flex align-middle items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}  {tr("CHAMPION")}</span>}
+                    {artist.isFounder && <span className="ml-2 align-middle rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("FOUNDER")}</span>}
+                    {artist.isHost && <span className="ml-2 align-middle rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
                   </h3>
                   {artist.tagline && <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">{artist.tagline}</p>}
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-start gap-2">
                 <FollowButton artist={artist} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
+                <ShareLinkButton
+                  path={artistPath(artist, artists)}
+                  title={artist.name}
+                  text={tr("{a} on The Majik Room", { a: artist.name })}
+                  label={tr("Share profile")}
+                />
                 <button type="button" onClick={() => onTip(artist, null)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
                   <BadgeDollarSign size={16} />  {tr("Tip")} {artist.name.split(" ")[0]}
                 </button>
@@ -2843,18 +3768,40 @@ function ProfileView({
                 )}
               </div>
               {claimError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{claimError}</p>}
-              {editingId === artist.id && <ArtistEditForm artist={artist} onDone={() => setEditingId(null)} />}
+              {editingId === artist.id && (
+                <div id="edit-profile-form" className="scroll-mt-40">
+                  <ArtistEditForm artist={artist} onDone={() => setEditingId(null)} />
+                </div>
+              )}
               </div>
             </article>
           );
         })}
       </div>
 
-      {isOwnProfile && ownTracks.length === 0 && activeTab !== "studio" && (
-        <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4 text-center">
-          <p className="text-sm font-semibold">{tr("No songs yet — upload your first song and it lives right here on your profile.")}</p>
-          <button type="button" onClick={() => setActiveTab("studio")} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
-            <Upload size={16} />  {tr("Upload your first song")}</button>
+      {showChecklist && (
+        <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-base">{tr("Finish your profile")}</h3>
+            <span className="text-xs font-bold text-[var(--dim)]">{tr("{a} of {b} done", { a: checklistDone, b: checklist.length })}</span>
+          </div>
+          <ul className="mt-2 divide-y divide-[var(--border)]/60">
+            {checklist.map((item) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={item.onTap}
+                  aria-label={item.done ? tr("{a} — done", { a: item.label }) : item.label}
+                  className="flex w-full items-center gap-3 py-2.5 text-left"
+                >
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${item.done ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                    {item.done ? <Check size={14} /> : <Plus size={14} />}
+                  </span>
+                  <span className={`min-w-0 flex-1 text-sm font-semibold ${item.done ? "text-[var(--dim)]" : ""}`}>{item.label}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -2863,10 +3810,6 @@ function ProfileView({
           <TabButton key={t.id} active={activeTab === t.id} onClick={() => setActiveTab(t.id)} icon={t.icon} label={t.label} badge={t.badge} badgeLabel={t.badgeLabel} />
         ))}
       </div>
-
-      {activeTab == null && (
-        <p className="mt-4 text-sm text-[var(--dim)]">{tr("Everything on this profile sits behind a button — pick one above.")}</p>
-      )}
 
       {activeTab === "about" && (
         <div className="mt-4">
@@ -2956,6 +3899,7 @@ function ProfileView({
                   onReport={() => onReport(track)}
                   onOpenPlaylists={() => onOpenPlaylists(track)}
                   onArtist={() => onOpenArtist(track.artistId)}
+                  highlighted={track.id === highlightTrackId}
                   championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
                   canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
                 />
@@ -2978,7 +3922,7 @@ function ProfileView({
       )}
 
       {activeTab === "studio" && isOwnProfile && (
-        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} />
+        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} onPlay={onPlay} currentId={currentId} playing={playing} onViewSongs={() => setActiveTab("songs")} />
       )}
 
       {activeTab === "tips" && isOwnProfile && (
@@ -2989,6 +3933,7 @@ function ProfileView({
         <div className="mt-8">
           <h3 className="font-display text-lg">{tr("YOUR STATS")}</h3>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("Only you see these — nobody else's browser even gets the numbers.")}</p>
+          <MoneySummary artist={artist} data={data} onOpenTab={setActiveTab} />
           <p className="mt-3 text-sm text-[#cfcfd4]">
             <span className="font-bold text-white">{tr("Your stats:")}</span>
             {artist.trackCount}  {tr("tracks ·")} {artist.totalPlays.toLocaleString(currentLocale())}  {tr("plays ·")} {artist.followerCount}  {tr("followers ·")} {money(artist.tipsCents)}  {tr("kept from tips")} {artist.tipsGrossCents > 0 && (
@@ -3318,7 +4263,15 @@ function ShowResultsSection({ artist }: { artist: Artist }) {
 // These live on an artist's own profile (login + ownership gated):
 // uploads + track management, submit to host, shop, tips, host controls.
 
-function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: Track[]; battles: Battle[] }) {
+function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, onViewSongs }: {
+  artist: Artist;
+  tracks: Track[];
+  battles: Battle[];
+  onPlay: (t: Track) => void;
+  currentId: number | null;
+  playing: boolean;
+  onViewSongs: () => void;
+}) {
   const queryClient = useQueryClient();
   const [formKey, setFormKey] = useState(0);
   const [title, setTitle] = useState("");
@@ -3330,7 +4283,7 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [published, setPublished] = useState<{ id: number; title: string } | null>(null);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [confirmBattleOffId, setConfirmBattleOffId] = useState<number | null>(null);
@@ -3353,8 +4306,10 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
       const cover = coverFile ? await fileToBase64(coverFile) : undefined;
       return api.uploadTrack({ artistId: artist.id, title: title.trim(), genre, description: description.trim(), explicit, battleOptIn, audio, cover });
     },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    onSuccess: async (result) => {
+      const publishedTitle = title.trim();
+      await queryClient.invalidateQueries({ queryKey: ["platform"] });
+      setPublished({ id: result.id, title: publishedTitle });
       setTitle("");
       setDescription("");
       setExplicit(false);
@@ -3363,7 +4318,6 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
       setAudioFile(null);
       setCoverFile(null);
       setFormKey((k) => k + 1);
-      setNotice(tr("Track published — it's live in the Listen feed now."));
     },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That upload didn't go through.")),
   });
@@ -3377,8 +4331,9 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
     },
   });
 
-  // Public vs profile-only: public tracks show in the Listen feed, profile-
-  // only tracks live on this profile alone. Flip it here, any time.
+  // Public vs profile-only: public tracks show across the room (Artists,
+  // Community, Battles, search), profile-only tracks live on this
+  // profile alone. Flip it here, any time.
   const setVisibility = useMutation({
     mutationFn: (args: { trackId: number; profileOnly: boolean }) => api.setTrackVisibility(args),
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't change that track's visibility.")),
@@ -3411,7 +4366,7 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
       return;
     }
     setError("");
-    setNotice("");
+    setPublished(null);
     upload.mutate();
   };
 
@@ -3482,7 +4437,45 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
         </button>
         <p className="mt-2 text-xs text-[var(--dim)]">{tr("Only upload music you own or have the rights to put up — no copyrighted music allowed. That's the rule that keeps this platform clean.")}</p>
       </form>
-      {notice && <p className="mt-2 text-sm font-semibold text-[var(--accent)]">{notice}</p>}
+      {published && (
+        <div role="status" className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[var(--accent)]">{tr("Track published — it's live on your profile now.")}</p>
+              <p className="mt-0.5 truncate text-sm font-semibold">{published.title}</p>
+            </div>
+            <button type="button" aria-label={tr("Dismiss")} onClick={() => setPublished(null)} className="shrink-0 p-0.5 text-[var(--dim)]">
+              <X size={16} />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {(() => {
+              const publishedTrack = tracks.find((t) => t.id === published.id) ?? null;
+              const isPlayingThis = publishedTrack != null && currentId === publishedTrack.id && playing;
+              return (
+                <button
+                  type="button"
+                  disabled={!publishedTrack}
+                  onClick={() => { if (publishedTrack) onPlay(publishedTrack); }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"
+                >
+                  {isPlayingThis ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+                  {isPlayingThis ? tr("Pause") : tr("Play")}
+                </button>
+              );
+            })()}
+            <button type="button" onClick={onViewSongs} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold">
+              <ListMusic size={15} className="text-[var(--accent)]" /> {tr("View on my profile")}
+            </button>
+            <ShareLinkButton
+              path={trackPath(published.id)}
+              title={published.title}
+              text={tr("{a} by {b} on The Majik Room", { a: published.title, b: artist.name })}
+              label={tr("Share")}
+            />
+          </div>
+        </div>
+      )}
 
       <h3 className="font-display mt-8 text-lg">{tr("MANAGE TRACKS")}</h3>
       {tracks.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing uploaded yet.")}</p>}
@@ -3500,9 +4493,9 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
               </button>
               <button
                 type="button"
-                aria-label={track.profileOnly ? tr("Show {a} in the Listen feed", { a: track.title }) : tr("Keep {a} on your profile only", { a: track.title })}
+                aria-label={track.profileOnly ? tr("Show {a} across The Majik Room", { a: track.title }) : tr("Keep {a} on your profile only", { a: track.title })}
                 aria-pressed={track.profileOnly}
-                title={track.profileOnly ? tr("Profile only — tap to show in the Listen feed") : tr("Public — tap to keep on your profile only")}
+                title={track.profileOnly ? tr("Profile only — tap to make it public") : tr("Public — tap to keep on your profile only")}
                 onClick={() => setVisibility.mutate({ trackId: track.id, profileOnly: !track.profileOnly })}
                 disabled={setVisibility.isPending}
                 className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
@@ -3788,6 +4781,51 @@ function SubmitToHostPanel({
   );
 }
 
+// Money summary at the top of the owner's Stats tab. Every figure is
+// summed from the ledger rows already in the payload — tips where this
+// artist is the tipped artist (artistShareCents), boosts on this host's
+// station (hostShareCents), shop orders for this artist's products
+// (artistShareCents). Those shares are the stored 90% kept amounts
+// (legacy rows are split-normalized server-side), matching exactly how
+// the Tips tab, Host tab and Shop sales list compute what was kept.
+// Owner-only: rendered solely inside the isOwnProfile Stats tab, and the
+// ledger rows themselves only ever reach the owner's browser.
+function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platform; onOpenTab: (tab: ProfileTab) => void }) {
+  const keptFromTips = data.tips.filter((t) => t.artistId === artist.id).reduce((sum, t) => sum + t.artistShareCents, 0);
+  const keptFromBoosts = data.boosts.filter((b) => b.hostArtistId === artist.id).reduce((sum, b) => sum + b.hostShareCents, 0);
+  const keptFromShop = data.shopOrders.filter((o) => o.artistId === artist.id).reduce((sum, o) => sum + o.artistShareCents, 0);
+  const totalKept = keptFromTips + keptFromBoosts + keptFromShop;
+  const rows: { label: string; cents: number; tab: ProfileTab }[] = [
+    { label: tr("Kept from tips"), cents: keptFromTips, tab: "tips" },
+    { label: tr("Kept from boosts"), cents: keptFromBoosts, tab: "host" },
+    { label: tr("Kept from shop sales"), cents: keptFromShop, tab: "shop" },
+  ];
+  return (
+    <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR MONEY")}</p>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="font-display text-3xl text-[var(--accent)]">{money(totalKept)}</span>
+        <span className="text-sm font-semibold">{tr("Total kept")}</span>
+      </p>
+      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Tips, boosts and shop sales — you keep 90% of each, the platform takes 10%.")}</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        {rows.map((row) => (
+          <button
+            key={row.tab}
+            type="button"
+            onClick={() => onOpenTab(row.tab)}
+            aria-label={tr("{a}: {b}", { a: row.label, b: money(row.cents) })}
+            className="min-h-11 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:border-[var(--accent)]"
+          >
+            <span className="block text-xs font-semibold text-[var(--dim)]">{row.label}</span>
+            <span className="font-display mt-0.5 block text-lg">{money(row.cents)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips: Tip[]; tipSplit: Platform["tipSplit"] }) {
   const mine = tips.filter((t) => t.artistId === artist.id);
   const gross = mine.reduce((s, t) => s + t.amountCents, 0);
@@ -4030,7 +5068,7 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{tr("YOUR STATION")}</h3>
-        <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
+        <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
         <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
           <RadioTower size={13} />  {tr("Open the Live tab")}</button>
       </div>
@@ -4591,9 +5629,9 @@ function HostBoostPricingManager({
         <Zap size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-base">{tr("YOUR STATION, YOUR PRICES — SET YOUR BOOST TIERS")}</h3>
         {selectedHost?.usesCustomBoostPricing ? (
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("CUSTOM PRICES LIVE")}</span>
+          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("CUSTOM PRICES LIVE")}</span>
         ) : (
-          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{tr("ON DEFAULTS")}</span>
+          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("ON DEFAULTS")}</span>
         )}
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
@@ -4744,6 +5782,8 @@ function LiveTab({
   onTuneIn,
   onLeave,
   onUpload,
+  onTip,
+  onBoost,
 }: {
   viewerArtistId: number | null;
   artists: Artist[];
@@ -4757,6 +5797,8 @@ function LiveTab({
   onTuneIn: (id: number) => void;
   onLeave: () => void;
   onUpload: () => void;
+  onTip: (artist: Artist, track: Track | null) => void;
+  onBoost: (track: Track, hostArtistId: number) => void;
 }) {
   const viewerTrackCount = viewerArtistId == null ? 0 : tracks.filter((t) => t.artistId === viewerArtistId).length;
   const liveArtists = artists.filter((a) => a.isLive);
@@ -4765,26 +5807,60 @@ function LiveTab({
   const tunedSession = sessions.find((s) => s.id === tunedSessionId) ?? null;
   const tunedHost = tunedSession ? (artists.find((a) => a.id === tunedSession.hostArtistId) ?? null) : null;
   const tunedStatus = tunedHost ? submissionStatusFor(tunedHost, sessions, offlineSubmissions, listenerName) : null;
+  // The signed-in host's own station, pinned at the top of the tab.
+  const myStation = viewerArtistId == null ? null : (artists.find((a) => a.id === viewerArtistId && a.isHost) ?? null);
+  const mySession = myStation ? (sessions.find((s) => s.hostArtistId === myStation.id) ?? null) : null;
+  const scrollToHostConsole = () => {
+    document.getElementById("live-host-console")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const [submitForId, setSubmitForId] = useState<number | null>(null);
   const [submitOfflineForId, setSubmitOfflineForId] = useState<number | null>(null);
   const [requestForId, setRequestForId] = useState<number | null>(null);
 
   return (
     <section aria-label={tr("Live stations")} className="pt-4">
+      {myStation && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] px-4 py-3">
+          <img src={myStation.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR STATION")}</p>
+            <p className="flex flex-wrap items-center gap-2 font-semibold">
+              {myStation.stationName || myStation.name}
+              {myStation.isLive && <LiveBadge />}
+            </p>
+            <p className="break-words text-xs text-[var(--dim)]">
+              {myStation.isLive
+                ? mySession
+                  ? tr("You're live right here — manage your station from the host console.")
+                  : tr("You're live on your stream — manage your station from the host console.")
+                : tr("Off air — go live when you're ready.")}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={scrollToHostConsole}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#e8112d] px-4 py-2.5 text-sm font-bold text-white"
+          >
+            <RadioTower size={16} /> {myStation.isLive ? tr("Manage station") : tr("Go live")}
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
         {liveArtists.length > 0 && <LiveBadge />}
         <span className="text-sm text-[var(--dim)]">{liveArtists.length}  {tr("station")}{liveArtists.length === 1 ? "" : tr("s")}  {tr("on air")}</span>
         {sessions.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[10px] font-bold text-white">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white">
             <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("LISTENING NOW")}</span>
         )}
       </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
+      <HowItWorks lead={tr("Hosts run live stations here or on their own stream — tune in, chat, submit a track, or request a song.")}>
+      <p className="max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span>  {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span>  {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
+      </HowItWorks>
 
       {tunedSession && (
-        <LiveRoom session={tunedSession} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />
+        <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onTip={onTip} onBoost={onBoost} />
       )}
       {tunedSessionId != null && !tunedSession && (
         <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
@@ -4818,8 +5894,8 @@ function LiveTab({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     {artist.stationName || artist.name} <LiveBadge />
-                    {session && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
-                    {session?.autoDj && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Bot size={10} />  {tr("AUTO DJ")}</span>}
+                    {session && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                    {session?.autoDj && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Bot size={10} />  {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
                     {artist.name}
@@ -4903,8 +5979,8 @@ function LiveTab({
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 font-semibold">
                       {artist.stationName || artist.name}
-                      <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
-                      {status.limitReached && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
+                      <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
+                      {status.limitReached && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
                     </p>
                     <p className="break-words text-xs text-[var(--dim)]">
                       {artist.name}  {tr("· offline — submissions queue up for their next live show")} {pendingCount > 0 && <> · {pendingCount}  {tr("waiting")}</>}
@@ -4935,7 +6011,9 @@ function LiveTab({
         </ul>
       )}
 
-      <GoLivePanel ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
+      <div id="live-host-console" className="scroll-mt-24">
+        <GoLivePanel ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
+      </div>
 
       {/* Stations & stream links */}
       <h3 className="font-display mt-8 text-lg">{tr("STATIONS & STREAM LINKS")}</h3>
@@ -4951,7 +6029,7 @@ function LiveTab({
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {a.stationName || a.name} {a.isLive && <LiveBadge />}
-                  {offlineAccepting && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                  {offlineAccepting && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                 </p>
                 <p className="break-words text-xs text-[var(--dim)]">
                   {a.name} · {a.trackCount}  {tr("tracks ·")} {a.followerCount}  {tr("followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr("submission")}{pendingOffline === 1 ? "" : tr("s")}  {tr("waiting")}</>}
@@ -5120,9 +6198,9 @@ function SongRequestBoard({
           {r.message && <> · “{r.message}”</>}
         </span>
       </span>
-      <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("REQUEST")}</span>
-      {r.status === "played" && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("PLAYED")}</span>}
-      {r.status === "dismissed" && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide">{tr("Passed")}</span>}
+      <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("REQUEST")}</span>
+      {r.status === "played" && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("PLAYED")}</span>}
+      {r.status === "dismissed" && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide">{tr("Passed")}</span>}
       {hostMode && r.status === "pending" && (
         <span className="inline-flex shrink-0 flex-wrap gap-1.5">
           <button type="button" aria-label={tr("Play request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); playMut.mutate(r.id); }} disabled={playMut.isPending} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50">
@@ -5669,7 +6747,7 @@ function MessagesView({
                   </span>
                 </span>
                 {c.unreadCount > 0 && (
-                  <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[10px] font-bold text-white" aria-label={tr("{a} unread", { a: c.unreadCount })}>
+                  <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white" aria-label={tr("{a} unread", { a: c.unreadCount })}>
                     {c.unreadCount}
                   </span>
                 )}
@@ -5722,7 +6800,7 @@ function MessagesView({
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-[var(--accent)] text-[var(--on-accent)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)]"}`}>
                 <TranslatedBody kind="dm" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug" tagClassName={mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"} />
-                <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"}`}>
+                <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"}`}>
                   {fmtDmTime(m.createdAt)}
                 </p>
               </div>
@@ -5753,6 +6831,7 @@ function MessagesView({
 
 function LiveRoom({
   session,
+  artists,
   songRequests,
   tracks,
   listenerName,
@@ -5762,8 +6841,11 @@ function LiveRoom({
   viewerArtistId,
   viewerTrackCount,
   onUpload,
+  onTip,
+  onBoost,
 }: {
   session: LiveSession;
+  artists: Artist[];
   songRequests: SongRequest[];
   tracks: Track[];
   listenerName: string;
@@ -5773,6 +6855,8 @@ function LiveRoom({
   viewerArtistId: number | null;
   viewerTrackCount: number;
   onUpload: () => void;
+  onTip: (artist: Artist, track: Track | null) => void;
+  onBoost: (track: Track, hostArtistId: number) => void;
 }) {
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -5786,6 +6870,8 @@ function LiveRoom({
   // Auto DJ: this room detects the track ending and nudges the station on.
   const { trackOver, markOver } = useAutoDjAdvance(session, audioRef);
   const roomRequests = songRequests.filter((r) => r.hostArtistId === session.hostArtistId);
+  const hostArtist = artists.find((a) => a.id === session.hostArtistId) ?? null;
+  const currentTrack = current ? (tracks.find((t) => t.id === current.trackId) ?? null) : null;
   const listeningNow = heartbeatedCount ?? session.listeningNow;
 
   // Count this tune-in once.
@@ -5896,10 +6982,10 @@ function LiveRoom({
         <LiveBadge />
         <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}</h3>
         {session.autoDj && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
             <Bot size={11} />  {tr("AUTO DJ ON — PLAYING ITSELF")}</span>
         )}
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[10px] font-bold text-white">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white">
           <Headphones size={11} /> {listeningNow}  {tr("LISTENING NOW")}</span>
         <span className="text-xs text-[#f0d4d8]">{session.tunedInCount}  {tr("tune-ins total")}</span>
         <button type="button" onClick={onLeave} className="ml-auto rounded-full border border-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
@@ -5909,7 +6995,7 @@ function LiveRoom({
       <LiveSection
         id="room-now-playing"
         className="mt-3 rounded-[var(--radius)] bg-[var(--surface)] p-3"
-        titleClassName="text-[10px] font-bold uppercase tracking-wider text-[#ff4d5e]"
+        titleClassName="text-[11px] font-bold uppercase tracking-wider text-[#ff4d5e]"
         title={current ? tr("Now playing — live") : tr("On air")}
         icon={
           current && audible ? (
@@ -5950,9 +7036,34 @@ function LiveRoom({
             </p>
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            aria-label={hostArtist ? tr("Tip {a}", { a: hostArtist.name }) : tr("Tip the host")}
+            onClick={() => { if (hostArtist) onTip(hostArtist, currentTrack); }}
+            disabled={!hostArtist}
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50 sm:flex-none"
+          >
+            <BadgeDollarSign size={17} /> {tr("Tip the host")}
+          </button>
+          <button
+            type="button"
+            aria-label={currentTrack ? tr("Boost {a} onto a host station", { a: currentTrack.title }) : tr("Boost this song")}
+            onClick={() => { if (currentTrack) onBoost(currentTrack, session.hostArtistId); }}
+            disabled={!currentTrack}
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50 sm:flex-none"
+          >
+            <Zap size={17} /> {tr("Boost this song")}
+          </button>
+        </div>
       </LiveSection>
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+      {/* Chat sits directly under Now Playing; queue, submissions and
+          requests follow below it. */}
+      <div className="mt-3">
+        <LiveChatPanel session={session} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
+      </div>
+      <div className="mt-3">
         <LiveSection
           id="room-queue"
           className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
@@ -5966,10 +7077,10 @@ function LiveRoom({
               <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
                 <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                 <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
-                {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[10px] font-bold text-white">{tr("PLAYING NOW")}</span>}
-                {!q.isCurrent && q.played && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide">{tr("Played")}</span>}
-                {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
-                {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}</span>}
+                {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white">{tr("PLAYING NOW")}</span>}
+                {!q.isCurrent && q.played && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide">{tr("Played")}</span>}
+                {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
+                {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}</span>}
               </li>
             ))}
           </ul>
@@ -6010,7 +7121,6 @@ function LiveRoom({
             <SongRequestBoard requests={roomRequests} emptyText={tr("No requests yet — be the first to ask the host for a song.")} />
           </LiveSection>
         </LiveSection>
-        <LiveChatPanel session={session} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
       </div>
     </div>
   );
@@ -6269,7 +7379,7 @@ function GoLivePanel({
                 icon={<Bot size={17} className="shrink-0 text-[var(--accent)]" />}
                 title={tr("AUTO DJ")}
                 titleClassName="font-bold text-white"
-                badge={session.autoDj ? <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("ON — STATION PLAYS ITSELF")}</span> : undefined}
+                badge={session.autoDj ? <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("ON — STATION PLAYS ITSELF")}</span> : undefined}
               >
                 {session.autoDj ? (
                   <>
@@ -6308,7 +7418,7 @@ function GoLivePanel({
                 title={tr("Your live queue")}
                 titleClassName="text-sm font-bold text-white"
                 badge={
-                  <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">
+                  <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
                     {session.queue.filter((q) => !q.played).length}  {tr("TO PLAY")}</span>
                 }
               >
@@ -6328,10 +7438,10 @@ function GoLivePanel({
                     <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded-[var(--radius)] px-2.5 py-2 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : "bg-[var(--surface)] text-[#d8d8dc]"}`}>
                       <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                       <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
-                      {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">{tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}  {tr("— MUST PLAY")}</span>}
-                      {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
-                      {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[10px] font-bold text-white">{tr("PLAYING NOW")}</span>}
-                      {!q.isCurrent && q.played && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-[var(--dim)]">{tr("Played")}</span>}
+                      {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}  {tr("— MUST PLAY")}</span>}
+                      {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
+                      {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white">{tr("PLAYING NOW")}</span>}
+                      {!q.isCurrent && q.played && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{tr("Played")}</span>}
                       {!q.isCurrent && (
                         <button type="button" aria-label={tr("Play {a} now", { a: q.trackTitle ?? "track" })} onClick={() => { setError(""); playItemMut.mutate(q.id); }} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
                           <Play size={14} className="ml-0.5" />
@@ -6358,7 +7468,7 @@ function GoLivePanel({
             title={<>{tr("Song requests —")} {host ? (host.stationName || host.name) : tr("your station")}</>}
             badge={
               host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
-                <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">
+                <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
                   {songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length}  {tr("WAITING")}</span>
               ) : undefined
             }
@@ -6399,12 +7509,12 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, onToggleActi
       <div className="flex flex-1 flex-col p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {product.kind === "track" ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Download size={11} />  {tr("MUSIC DOWNLOAD")}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Download size={11} />  {tr("MUSIC DOWNLOAD")}</span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Package size={11} />  {tr("MERCH")}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Package size={11} />  {tr("MERCH")}</span>
           )}
-          {!product.active && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
-          {product.salesCount > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{product.salesCount}  {tr("SOLD")}</span>}
+          {!product.active && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
+          {product.salesCount > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{product.salesCount}  {tr("SOLD")}</span>}
         </div>
         <p className="mt-2 font-semibold leading-tight">{product.title}</p>
         <p className="text-xs text-[var(--dim)]">{tr("by")} {product.artistName}{product.kind === "track" && product.trackTitle && product.trackTitle !== product.title ? tr(" · track: {a}", { a: product.trackTitle }) : ""}</p>
@@ -6772,6 +7882,7 @@ function TipPanel({ artist, track, voterKey, onClose }: { artist: Artist; track:
 
 function BoostPanel({
   track,
+  initialHostId,
   hosts,
   boostTiers,
   hostPercent,
@@ -6780,6 +7891,9 @@ function BoostPanel({
   onClose,
 }: {
   track: Track;
+  // Preselected station (e.g. boosting the song playing in a live room);
+  // the picker still lets the booster choose another host.
+  initialHostId?: number;
   hosts: Artist[];
   boostTiers: Platform["boostTiers"];
   hostPercent: number;
@@ -6788,8 +7902,9 @@ function BoostPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [hostId, setHostId] = useState<number>(hosts[0]?.id ?? 0);
-  const [amount, setAmount] = useState<number>(hosts[0]?.boostTiers[0]?.amountCents ?? boostTiers[0]?.amountCents ?? 500);
+  const initialHost = hosts.find((h) => h.id === initialHostId) ?? hosts[0];
+  const [hostId, setHostId] = useState<number>(initialHost?.id ?? 0);
+  const [amount, setAmount] = useState<number>(initialHost?.boostTiers[0]?.amountCents ?? boostTiers[0]?.amountCents ?? 500);
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -6896,7 +8011,7 @@ function BoostPanel({
             <div className="mt-4">
               <p className="text-sm font-medium" id="boost-tier-label">
                 {tr("Pick your tier —")} {host?.usesCustomBoostPricing ? tr("{a}'s prices · {b}", { a: host.name, b: priceRangeLabel }) : priceRangeLabel}
-                {host?.usesCustomBoostPricing && <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("HOST'S OWN PRICES")}</span>}
+                {host?.usesCustomBoostPricing && <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("HOST'S OWN PRICES")}</span>}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-labelledby="boost-tier-label">
                 {activeTiers.map((tier) => (
@@ -7232,7 +8347,7 @@ function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight,
                     <span className="font-semibold">{report.trackTitle ?? tr("Track removed")}</span>
                     {report.artistName && <span className="text-[var(--dim)]"> · {report.artistName}</span>}
                   </p>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${report.status === "removed" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${report.status === "removed" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
                     {report.status === "removed" ? tr("TRACK REMOVED") : tr("DISMISSED")}
                   </span>
                 </div>
@@ -7286,7 +8401,7 @@ function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight,
                 <li key={g.id} className="px-4 py-3">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="text-sm"><span className="font-semibold">{g.artistName}</span></p>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${g.status === "active" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${g.status === "active" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
                       {g.status === "active" ? tr("FREE MONTH") : g.status === "revoked" ? tr("REVOKED") : tr("ENDED")}
                     </span>
                   </div>
@@ -7325,7 +8440,7 @@ function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight,
                 <span className="font-semibold">{founderSpotlight.artistName}</span>
                 <span className="text-[var(--dim)]"> · {founderSpotlight.trackTitle}</span>
               </p>
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
                 {new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? tr("LIVE NOW") : tr("SCHEDULED")}
               </span>
             </div>
@@ -7438,13 +8553,13 @@ function BattleSideCard({
     <div className={`rounded-[var(--radius)] border-2 p-3 ${isChamp ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
       <div className="flex items-center gap-2">
         {isChamp ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
         )}
         {isChamp && streak >= 2 && <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)]"><Flame size={12} /> {streak}{tr("-win streak")}</span>}
         {isChamp && streak === 1 && <span className="text-[11px] font-semibold text-[var(--dim)]">{tr("Won the last battle")}</span>}
-        {myVote && <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[10px] font-bold text-white"><Check size={11} />  {tr("YOUR VOTE")}</span>}
+        {myVote && <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-bold text-white"><Check size={11} />  {tr("YOUR VOTE")}</span>}
       </div>
       <div className="relative mt-3">
         <img src={side.coverUrl ?? defaultCover} alt={tr("Cover art for {a}", { a: side.trackTitle })} className="aspect-square w-full rounded-[var(--radius)] object-cover" />
@@ -7580,11 +8695,11 @@ function BattleMatchup({
     <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg">{battle.genre.toUpperCase()}</h3>
-        <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{tr("ROUND")} {battle.round}</span>
+        <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("ROUND")} {battle.round}</span>
         {battle.status === "active" ? (
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())}  {tr("VOTES IN")}</span>
+          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())}  {tr("VOTES IN")}</span>
         ) : (
-          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
+          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
         )}
       </div>
 
@@ -7720,8 +8835,10 @@ function BattlesTab({
       </div>
       <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
         <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote. No name needed.")}</p>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
+      <HowItWorks lead={tr("Every category has a champion defending the crown against a challenger — tap a song to vote.")}>
+      <p className="max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — just tap the song, no name needed — and the first song to")} {voteGoal.toLocaleString(currentLocale())}  {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span>  {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
+      </HowItWorks>
 
       <div className="mt-4 grid grid-cols-3 gap-2.5">
         <StatCard label={tr("Battles live")} value={String(stats.activeBattleCount)} sub={tr("Matchups taking votes right now")} />
@@ -7738,7 +8855,7 @@ function BattlesTab({
                 <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(b.genre)}</span>
                 <span className="font-semibold">{b.champion?.trackTitle}</span>
                 <span className="text-xs text-[var(--dim)]">{tr("by")} {b.champion?.trackArtistName}</span>
-                {b.championStreak >= 2 && <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Flame size={10} /> {b.championStreak}  {tr("WINS")}</span>}
+                {b.championStreak >= 2 && <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Flame size={10} /> {b.championStreak}  {tr("WINS")}</span>}
               </li>
             ))}
           </ul>

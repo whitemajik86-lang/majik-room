@@ -75,7 +75,7 @@ export const tracks = sqliteTable("tracks", {
   // to 1 (see migration 0023) so no championship ends silently.
   battleOptIn: integer("battle_opt_in").notNull().default(0),
   // 1 = profile-only: the song lives on the artist's own profile and does
-  // not show in the Listen feed or any public list — but anyone who opens
+  // not show in public lists across the room — but anyone who opens
   // that profile can see and play it. The owner can flip it public again.
   // A profile-only track can still hold a battle crown — battles are the
   // one public place it still appears, so a championship is never ended
@@ -496,6 +496,27 @@ export const sessions = sqliteTable("sessions", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// Password reset tokens: the emailed link carries a random token; only
+// its sha256 is stored here (same as sessions), so a database leak never
+// hands out a usable reset link. One hour to live, single-use — usedAt
+// is stamped when the password is reset, and asking for a new link
+// stamps usedAt on every earlier unused token for that account, so only
+// the newest link ever works.
+export const passwordResetTokens = sqliteTable(
+  "password_reset_tokens",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("password_reset_tokens_token_hash_unique").on(table.tokenHash)],
+);
 
 // Auto-translate cache (White's order, 2026-12-15): one row per message
 // per target language, so chat/DM polling never re-asks a translation

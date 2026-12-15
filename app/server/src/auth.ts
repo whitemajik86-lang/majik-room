@@ -10,13 +10,14 @@
 // holds only a random token in an HttpOnly cookie, and only the token's
 // sha256 is stored, so a database leak never hands out live sessions.
 //
-// There is no email-sending service on this server, so there are no
-// verification emails and no emailed password resets yet — an account is
-// identified by its email + password alone. If password reset is wanted
-// later it needs an email provider wired up first.
+// Password reset works by emailed link (see mail.ts): the link carries
+// a random token, only its sha256 is stored, it lives one hour and is
+// single-use. Until a mail service is configured (SMTP_* env vars), the
+// reset link is written to the server log for the founder to pass on by
+// hand — the flow is complete either way, only delivery changes.
 
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import * as schema from "./schema";
 import type { AuthUser, SpaceDb } from "./sdk";
 
@@ -166,6 +167,75 @@ export async function logInUser(db: Db, args: { email: string; password: string 
     throw new Error("That email and password don't match an account — check them and try again.");
   }
   return toAuthUser(user);
+}
+
+export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000; // reset links live 1 hour
+
+// Ask for a password reset link. Returns the raw token (for the emailed
+// link only — never sent to the client that asked) when the email has an
+// account, and null when it doesn't. The caller answers the same either
+// way, so this endpoint can't be used to probe which emails have
+// accounts (same philosophy as logInUser). Asking again invalidates
+// every earlier unused link for the account — only the newest works.
+export async function requestPasswordReset(
+  db: Db,
+  emailRaw: string,
+): Promise<{ token: string; email: string } | null> {
+  const email = normalizeEmail(emailRaw);
+  const rows = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
+  const user = rows[0];
+  if (!user) {
+    // Spend the same hashing work a real request does, so response time
+    // doesn't give away whether the account exists.
+    hashToken(newSessionToken());
+    return null;
+  }
+  await db
+    .update(schema.passwordResetTokens)
+    .set({ usedAt: new Date() })
+    .where(
+      and(eq(schema.passwordResetTokens.userId, user.id), isNull(schema.passwordResetTokens.usedAt)),
+    );
+  const token = newSessionToken();
+  await db.insert(schema.passwordResetTokens).values({
+    userId: user.id,
+    tokenHash: hashToken(token),
+    expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+  });
+  return { token, email: user.email };
+}
+
+// Set a new password from a reset link. One plain error for a link that
+// is unknown, expired, or already used — the answer never says which.
+// On success the token is consumed and every existing session for the
+// account is invalidated, so a reset also signs out anyone holding an
+// old session.
+export async function resetPassword(
+  db: Db,
+  args: { token: string; password: string },
+): Promise<void> {
+  if (args.password.length < 8) throw new Error("Password needs at least 8 characters.");
+  const rows = await db
+    .select()
+    .from(schema.passwordResetTokens)
+    .where(eq(schema.passwordResetTokens.tokenHash, hashToken(args.token)))
+    .limit(1);
+  const row = rows[0];
+  const invalid = new Error(
+    "That reset link is no longer valid — it may have expired or already been used.",
+  );
+  if (!row || row.usedAt != null || row.expiresAt.getTime() <= Date.now()) throw invalid;
+  const userRows = await db.select().from(schema.users).where(eq(schema.users.id, row.userId)).limit(1);
+  if (!userRows[0]) throw invalid;
+  await db
+    .update(schema.users)
+    .set({ passwordHash: await hashPassword(args.password) })
+    .where(eq(schema.users.id, row.userId));
+  await db
+    .update(schema.passwordResetTokens)
+    .set({ usedAt: new Date() })
+    .where(eq(schema.passwordResetTokens.id, row.id));
+  await db.delete(schema.sessions).where(eq(schema.sessions.userId, row.userId));
 }
 
 // Links an existing artist profile to a logged-in account — how White Majik

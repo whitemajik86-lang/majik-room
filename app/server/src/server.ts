@@ -27,6 +27,14 @@
 //                     server-side (see server/src/auth.ts), not signed JWTs
 //   STRIPE_*        — Stripe keys; not used yet (money features stay
 //                     ledger-only until Stripe is connected)
+//   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / SMTP_FROM /
+//   SMTP_SECURE     — outgoing mail for password reset links (see
+//                     server/src/mail.ts). Unset = no email is sent; the
+//                     reset link is written to the server log for the
+//                     founder to pass on by hand.
+//   APP_BASE_URL    — public origin reset links are built on (e.g.
+//                     https://themajikroom.com). Unset = the request's
+//                     own origin.
 
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, stat } from "node:fs/promises";
@@ -46,10 +54,14 @@ import {
   createSession,
   destroySession,
   logInUser,
+  normalizeEmail,
   parseSessionCookie,
+  requestPasswordReset,
+  resetPassword,
   resolveSessionUser,
   signUpUser,
 } from "./auth";
+import { appBaseUrl, sendPasswordResetEmail } from "./mail";
 import type { ActionDefinition, Ctx } from "./sdk";
 
 const DEPLOY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -233,6 +245,86 @@ async function main(): Promise<void> {
     await destroySession(db, parseSessionCookie(req.headers.cookie));
     res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
     res.json({ ok: true });
+  });
+
+  // Forgot password: ask for a reset link, then set a new password from
+  // it. The ask always answers the same — account or no account, email
+  // sent or waiting on founder manual delivery (no mail service yet, see
+  // mail.ts) — so it can't probe which emails have accounts and never
+  // claims an email was sent when it wasn't. The token itself only ever
+  // travels in the emailed/logged link, never in a response here.
+  //
+  // Rate limits are in-memory sliding windows (same pattern as the
+  // delete-profile guard in actions.ts): a restart resets the counters,
+  // never the protection that matters. Every ask counts, known email or
+  // not, so hitting the limit reveals nothing either.
+  const resetRateWindows = new Map<string, number[]>();
+  const resetRateLimited = (key: string, limit: number, windowMs: number): boolean => {
+    const now = Date.now();
+    const hits = (resetRateWindows.get(key) ?? []).filter((at) => now - at < windowMs);
+    if (hits.length >= limit) {
+      resetRateWindows.set(key, hits);
+      return true;
+    }
+    hits.push(now);
+    resetRateWindows.set(key, hits);
+    return false;
+  };
+  const RESET_RATE_WINDOW_MS = 60 * 60 * 1000;
+  const forgotPasswordBody = z.object({ email: z.string().min(3).max(120) });
+  const resetPasswordBody = z.object({
+    token: z.string().min(1).max(200),
+    password: z.string().min(1).max(200),
+  });
+
+  app.post("/auth/forgot-password", async (req: Request, res: Response) => {
+    const parsed = forgotPasswordBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: readableZodMessage(parsed.error) });
+      return;
+    }
+    const email = normalizeEmail(parsed.data.email);
+    if (
+      resetRateLimited(`forgot:email:${email}`, 5, RESET_RATE_WINDOW_MS) ||
+      resetRateLimited(`forgot:ip:${req.ip ?? "unknown"}`, 20, RESET_RATE_WINDOW_MS)
+    ) {
+      res.status(429).json({ error: "Too many reset requests — wait a bit and try again." });
+      return;
+    }
+    try {
+      const issued = await requestPasswordReset(db, email);
+      if (issued) {
+        const origin = `${req.protocol}://${req.get("host") ?? "localhost"}`;
+        const resetUrl = `${appBaseUrl(origin)}/reset-password?token=${issued.token}`;
+        await sendPasswordResetEmail({ to: issued.email, resetUrl });
+      }
+    } catch (err) {
+      // Even a server hiccup answers the same — the requester learns
+      // nothing about whether the account exists.
+      console.error("[majik-room] password reset request failed:", err instanceof Error ? err.message : err);
+    }
+    res.json({ ok: true, message: "If that email has an account, a reset link is on its way." });
+  });
+
+  app.post("/auth/reset-password", async (req: Request, res: Response) => {
+    const parsed = resetPasswordBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: readableZodMessage(parsed.error) });
+      return;
+    }
+    if (resetRateLimited(`reset:ip:${req.ip ?? "unknown"}`, 30, RESET_RATE_WINDOW_MS)) {
+      res.status(429).json({ error: "Too many reset requests — wait a bit and try again." });
+      return;
+    }
+    try {
+      await resetPassword(db, parsed.data);
+      // Every session for the account was just invalidated — clear this
+      // browser's cookie too and send them to log in fresh.
+      res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
+      res.json({ ok: true });
+    } catch (err) {
+      authError(res, err);
+    }
   });
 
   // Typed RPC: the client POSTs { action, args, actionCallId } and reads

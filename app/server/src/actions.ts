@@ -279,7 +279,7 @@ const trackOut = z.object({
   plays: z.number(),
   likes: z.number(),
   // True when the track is profile-only: it lives on the artist's own
-  // profile and does not show in the Listen feed or any public list.
+  // profile and does not show in public lists across the room.
   profileOnly: z.boolean(),
   // True when the artist turned battles on for this song: only then may
   // it step up as champion or challenger in Battle of the Songs. New
@@ -2927,7 +2927,7 @@ export const Actions = {
   }),
 
   uploadTrack: defineAction({
-    description: "Uploads a track's audio file (and optional cover art) for an artist and publishes it to the platform feed. Battles are opt-in: battleOptIn defaults to false, so a new song stays out of Battle of the Songs unless the artist checks it.",
+    description: "Uploads a track's audio file (and optional cover art) for an artist and publishes it on the artist's profile and across the room. Battles are opt-in: battleOptIn defaults to false, so a new song stays out of Battle of the Songs unless the artist checks it.",
     request: z.object({
       artistId: z.number().int().positive(),
       title: z.string().trim().min(1).max(120),
@@ -2995,7 +2995,7 @@ export const Actions = {
   }),
 
   setTrackVisibility: defineAction({
-    description: "Flips a track between public (shows in the Listen feed and public lists) and profile-only (lives only on the artist's own profile). Only the track's owner can change it. New uploads default to public.",
+    description: "Flips a track between public (shows across the room in public lists) and profile-only (lives only on the artist's own profile). Only the track's owner can change it. New uploads default to public.",
     request: z.object({
       trackId: z.number().int().positive(),
       profileOnly: z.boolean(),
@@ -5530,6 +5530,7 @@ export const Actions = {
         await db.delete(schema.artists).where(eq(schema.artists.id, artistId));
       }
       await db.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
+      await db.delete(schema.passwordResetTokens).where(eq(schema.passwordResetTokens.userId, user.id));
       await db.delete(schema.users).where(eq(schema.users.id, user.id));
 
       // Battles re-form from the songs that remain.

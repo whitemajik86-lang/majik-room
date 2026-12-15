@@ -174,6 +174,13 @@ White already has a Railway account (created 2026-12-10, workspace
 | `SESSION_SECRET` | No — not used yet | Reserved for future sign-in/auth work. The server does not read it today. Set a long random value when auth is added. |
 | `STRIPE_SECRET_KEY` | No — not used yet | Stripe secret key. Not read by the server today; money features stay ledger-only until Stripe is connected and the payment code is added. |
 | `STRIPE_PUBLISHABLE_KEY` | No — not used yet | Stripe publishable key. Same as above. |
+| `SMTP_HOST` | No — needed for emailed password resets | Mail server hostname from the email provider (e.g. `smtp.gmail.com`, `smtp.resend.com`, `email-smtp.us-east-1.amazonaws.com`). **Until this (and `SMTP_FROM` or `SMTP_USER`) is set, no email is sent:** a password-reset link is written to the Railway deploy log instead, for the founder to pass to the artist by hand. |
+| `SMTP_PORT` | No | Mail server port. Default `587` (STARTTLS). Use `465` for implicit TLS. |
+| `SMTP_USER` | With `SMTP_HOST` | SMTP username from the provider (often the full email address; for Gmail, the Gmail address). |
+| `SMTP_PASS` | With `SMTP_USER` | SMTP password / API key from the provider (for Gmail, an **App Password**, not the account password). Set it only in Railway Variables — never in code or chat. |
+| `SMTP_FROM` | With `SMTP_HOST` | From address on reset emails, e.g. `The Majik Room <no-reply@themajikroom.com>`. Defaults to `SMTP_USER`. Most providers require this to be an address/domain verified with them. |
+| `SMTP_SECURE` | No | `true` = implicit TLS from the first byte (port 465 style). Default: on for port 465, off otherwise (port 587 upgrades via STARTTLS; the server refuses to log in unencrypted). |
+| `APP_BASE_URL` | No — recommended | Public origin password-reset links are built on, e.g. `https://themajikroom.com`. Unset, links use whatever host the request came in on. |
 
 ## Run it locally (for testing)
 

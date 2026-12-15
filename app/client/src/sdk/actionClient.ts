@@ -83,7 +83,7 @@ export type ActionClient<A extends ActionsModule> = {
   ) => Promise<A[K] extends { response: infer R } ? (R extends { _output: infer O } ? O : never) : never>;
 };
 
-const DEFAULT_ENDPOINT = "./actions";
+const DEFAULT_ENDPOINT = "/actions";
 
 function resolveEndpoint(relative: string): string {
   const href = globalThis.location?.href;
