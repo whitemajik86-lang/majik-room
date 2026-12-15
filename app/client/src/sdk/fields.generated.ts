@@ -1300,5 +1300,13 @@ export const FIELDS: ActionFields<typeof Actions> = {
         "min": 1
       }
     }
+  },
+  "deleteMyProfile": {
+    "confirmName": {
+      "name": "confirmName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
   }
 } as const;

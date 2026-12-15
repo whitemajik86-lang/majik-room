@@ -1406,6 +1406,20 @@ const dict: Record<string, string> = {
  "” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep": "” — comande ao vivo daqui, defina seus próprios preços de boost e regras de envio, e veja os boosts chegarem. Um boost coloca uma faixa na sua estação em destaque no topo, com reprodução garantida — você fica com",
  "← Back": "← Voltar",
  "← Messages": "← Mensagens",
- "★ The City Is Burning ★": "★ A Cidade Está Pegando Fogo ★"
+ "★ The City Is Burning ★": "★ A Cidade Está Pegando Fogo ★",
+ "Leave anytime — everything goes with you": "Saia quando quiser — tudo vai com você",
+ "You are welcome to delete your profile at any time. When you do, every song, photo, and file you uploaded is automatically and permanently deleted from the platform. Nothing of yours stays behind.": "Você pode excluir o seu perfil a qualquer momento. Quando fizer isso, cada música, foto e arquivo que você enviou é excluído automática e permanentemente da plataforma. Nada seu fica para trás.",
+ "YOUR PROFILE, YOUR CALL": "O SEU PERFIL, A SUA DECISÃO",
+ "Leave anytime. Deleting your profile permanently deletes your account and everything you uploaded — every song, photo, and file is automatically deleted from the platform. Nothing of yours stays behind, and it cannot be undone.": "Saia quando quiser. Excluir o seu perfil apaga permanentemente a sua conta e tudo o que você enviou: cada música, foto e arquivo é excluído automaticamente da plataforma. Nada seu fica para trás, e não pode ser desfeito.",
+ "Delete my profile": "Excluir o meu perfil",
+ "Type your artist name to confirm": "Digite o seu nome de artista para confirmar",
+ "Deleting…": "Excluindo…",
+ "Permanently delete my profile": "Excluir o meu perfil permanentemente",
+ "Keep my profile": "Manter o meu perfil",
+ "Couldn't delete your profile — try again.": "Não foi possível excluir o seu perfil; tente novamente.",
+ "Your profile and everything you uploaded have been deleted. Thank you for being part of The Majik Room — the door stays open.": "O seu perfil e tudo o que você enviou foram excluídos. Obrigado por fazer parte do The Majik Room: a porta continua aberta.",
+ "The founder's profile can't be deleted — the house needs its founder.": "O perfil do fundador não pode ser excluído: a casa precisa do seu fundador.",
+ "Too many tries — wait a few minutes, then try again.": "Tentativas demais; aguarde alguns minutos e tente novamente.",
+ "That name doesn't match — type your artist name exactly to confirm.": "Esse nome não confere; digite o seu nome de artista exatamente para confirmar.",
 };
 export default dict;

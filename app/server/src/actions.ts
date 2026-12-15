@@ -29,6 +29,14 @@ const DM_THREAD_LIMIT = 200;
 const DM_RATE_LIMIT = 30;
 const DM_RATE_WINDOW_MS = 60_000;
 
+// Delete-my-profile confirmation attempts: a handful of wrong name
+// confirmations inside the window locks further tries for a while, so a
+// hijacked session can't brute-force the confirmation. In-memory is
+// enough — a restart only resets the counter, never the guard itself.
+const DELETE_PROFILE_MAX_ATTEMPTS = 5;
+const DELETE_PROFILE_WINDOW_MS = 10 * 60_000;
+const deleteProfileAttempts = new Map<number, number[]>();
+
 const BOOST_TIERS = [
   { name: "Spark", amountCents: 500, blurb: "Featured on the host's station board" },
   { name: "Rising", amountCents: 1000, blurb: "Featured + pinned above regular tracks" },
@@ -5042,6 +5050,298 @@ export const Actions = {
           (item) => results.get(keyOf(item.kind, item.id)) ?? blank(item.kind, item.id),
         ),
       };
+    },
+  }),
+
+  // Ownership rule, made real (White's order, 2026-12-15): an artist is
+  // welcome to delete their profile at any time, and when they do, every
+  // song, photo, and file they uploaded is automatically and permanently
+  // deleted from the platform — nothing of theirs stays behind. This
+  // deletes the account, the artist profile, all tracks and their audio
+  // and cover files, photos, avatar and banner, shop items and images,
+  // host station and live sessions, DMs, comments, follows, submissions,
+  // battle entries and history, and the ledger rows that reference them.
+  // Only the signed-in owner can do it, confirmed by typing their artist
+  // name; the founder's profile can never be deleted through here.
+  deleteMyProfile: defineAction({
+    description: "Permanently deletes the signed-in artist's account and profile and everything they uploaded — songs, photos, and files are automatically deleted from the platform. Confirmed by typing the artist name. The founder cannot delete their profile.",
+    request: z.object({ confirmName: z.string().trim().min(1).max(80) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const user = requireAuth(ctx);
+      const artistRows = user.artistId != null
+        ? await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1)
+        : [];
+      const artist = artistRows[0] ?? null;
+      if (artist?.isFounder === 1) {
+        throw new Error("The founder's profile can't be deleted — the house needs its founder.");
+      }
+      const expectedName = (artist?.name ?? user.displayName).trim().toLowerCase();
+      const now = Date.now();
+      const attempts = (deleteProfileAttempts.get(user.id) ?? []).filter(
+        (t) => now - t < DELETE_PROFILE_WINDOW_MS,
+      );
+      if (attempts.length >= DELETE_PROFILE_MAX_ATTEMPTS) {
+        throw new Error("Too many tries — wait a few minutes, then try again.");
+      }
+      if (args.confirmName.trim().toLowerCase() !== expectedName) {
+        attempts.push(now);
+        deleteProfileAttempts.set(user.id, attempts);
+        throw new Error("That name doesn't match — type your artist name exactly to confirm.");
+      }
+      deleteProfileAttempts.delete(user.id);
+
+      const artistId = artist?.id ?? null;
+      const ownerKey = `user:${user.id}`;
+      const myNames = new Set(
+        [artist?.name, user.displayName]
+          .filter((n): n is string => n != null)
+          .map((n) => n.trim().toLowerCase()),
+      );
+      const isMine = (name: string) => myNames.has(name.trim().toLowerCase());
+
+      // Collect everything first, so blob keys and dependent ids are
+      // known before any row disappears.
+      const trackRows = artistId != null
+        ? await db.select().from(schema.tracks).where(eq(schema.tracks.artistId, artistId))
+        : [];
+      const trackIds = trackRows.map((t) => t.id);
+      const photoRows = artistId != null
+        ? await db.select().from(schema.artistPhotos).where(eq(schema.artistPhotos.artistId, artistId))
+        : [];
+      const productRows = artistId != null
+        ? await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.artistId, artistId))
+        : [];
+      const productIds = productRows.map((p) => p.id);
+      const sessionRows = artistId != null
+        ? await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, artistId))
+        : [];
+      const sessionIds = sessionRows.map((s) => s.id);
+      const dmRows = artistId != null
+        ? await db
+            .select()
+            .from(schema.directMessages)
+            .where(
+              or(
+                eq(schema.directMessages.senderArtistId, artistId),
+                eq(schema.directMessages.recipientArtistId, artistId),
+              ),
+            )
+        : [];
+      const allComments = await db.select().from(schema.comments);
+      const commentIds = allComments
+        .filter((c) => trackIds.includes(c.trackId) || isMine(c.authorName))
+        .map((c) => c.id);
+      const allChat = await db.select().from(schema.liveChatMessages);
+      const chatIds = allChat
+        .filter((m) => sessionIds.includes(m.sessionId) || isMine(m.authorName))
+        .map((m) => m.id);
+      const playlistRows = (await db.select().from(schema.playlists)).filter((p) => isMine(p.ownerName));
+      const playlistIds = playlistRows.map((p) => p.id);
+
+      const blobKeys = new Set<string>();
+      for (const t of trackRows) {
+        blobKeys.add(t.audioBlobKey);
+        if (t.coverBlobKey) blobKeys.add(t.coverBlobKey);
+      }
+      for (const p of photoRows) blobKeys.add(p.blobKey);
+      for (const p of productRows) if (p.imageBlobKey) blobKeys.add(p.imageBlobKey);
+      if (artist?.avatarBlobKey) blobKeys.add(artist.avatarBlobKey);
+      if (artist?.bannerBlobKey) blobKeys.add(artist.bannerBlobKey);
+
+      // Battles: clear this artist's songs out of any matchup and wipe
+      // their battle history, then re-form battles from what remains.
+      if (trackIds.length > 0) {
+        const battleRows = await db.select().from(schema.battles);
+        for (const b of battleRows) {
+          const championGone = b.championTrackId != null && trackIds.includes(b.championTrackId);
+          const challengerGone = b.challengerTrackId != null && trackIds.includes(b.challengerTrackId);
+          if (!championGone && !challengerGone) continue;
+          await db
+            .update(schema.battles)
+            .set({
+              championTrackId: championGone ? null : b.championTrackId,
+              challengerTrackId: challengerGone ? null : b.challengerTrackId,
+              championVotes: 0,
+              challengerVotes: 0,
+              round: b.round + 1,
+              status: "waiting",
+            })
+            .where(eq(schema.battles.id, b.id));
+        }
+        await db
+          .delete(schema.battleResults)
+          .where(
+            or(
+              inArray(schema.battleResults.winnerTrackId, trackIds),
+              inArray(schema.battleResults.loserTrackId, trackIds),
+            ),
+          );
+        await db.delete(schema.battleVotes).where(inArray(schema.battleVotes.trackId, trackIds));
+      }
+      await db.delete(schema.battleVotes).where(eq(schema.battleVotes.voterKey, ownerKey));
+
+      // Songs and everything hanging off them.
+      if (commentIds.length > 0) {
+        await db
+          .delete(schema.messageTranslations)
+          .where(
+            and(
+              eq(schema.messageTranslations.kind, "comment"),
+              inArray(schema.messageTranslations.messageId, commentIds),
+            ),
+          );
+        await db.delete(schema.comments).where(inArray(schema.comments.id, commentIds));
+      }
+      if (trackIds.length > 0) {
+        await db.delete(schema.trackReactions).where(inArray(schema.trackReactions.trackId, trackIds));
+        await db.delete(schema.playlistTracks).where(inArray(schema.playlistTracks.trackId, trackIds));
+        await db.delete(schema.librarySaves).where(inArray(schema.librarySaves.trackId, trackIds));
+        await db.delete(schema.listenerQueue).where(inArray(schema.listenerQueue.trackId, trackIds));
+        await db.delete(schema.liveQueueItems).where(inArray(schema.liveQueueItems.trackId, trackIds));
+        await db.delete(schema.offlineSubmissions).where(inArray(schema.offlineSubmissions.trackId, trackIds));
+        await db.delete(schema.songRequests).where(inArray(schema.songRequests.trackId, trackIds));
+        await db.delete(schema.reports).where(inArray(schema.reports.trackId, trackIds));
+        await db.delete(schema.artistSpotlights).where(inArray(schema.artistSpotlights.trackId, trackIds));
+        await db.delete(schema.boosts).where(inArray(schema.boosts.trackId, trackIds));
+        await db.delete(schema.tips).where(inArray(schema.tips.trackId, trackIds));
+      }
+
+      // Shop, tips, boosts — the ledger rows that reference them go too.
+      if (productIds.length > 0) {
+        await db.delete(schema.shopOrders).where(inArray(schema.shopOrders.productId, productIds));
+      }
+      await db.delete(schema.shopOrders).where(eq(schema.shopOrders.ownerKey, ownerKey));
+      await db.delete(schema.tips).where(eq(schema.tips.ownerKey, ownerKey));
+      await db.delete(schema.boosts).where(eq(schema.boosts.ownerKey, ownerKey));
+      if (artistId != null) {
+        await db.delete(schema.tips).where(eq(schema.tips.artistId, artistId));
+        await db.delete(schema.boosts).where(eq(schema.boosts.hostArtistId, artistId));
+        await db.delete(schema.shopProducts).where(eq(schema.shopProducts.artistId, artistId));
+        await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, artistId));
+        await db.delete(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, artistId));
+        await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
+        await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));
+        await db.delete(schema.artistSpotlights).where(eq(schema.artistSpotlights.artistId, artistId));
+        await db.delete(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.hostArtistId, artistId));
+        await db.delete(schema.songRequests).where(eq(schema.songRequests.hostArtistId, artistId));
+        await db.delete(schema.artistPhotos).where(eq(schema.artistPhotos.artistId, artistId));
+      }
+      await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.grantedByUserId, user.id));
+
+      // Host station: sessions, queue, chat, listeners, requests.
+      if (chatIds.length > 0) {
+        await db
+          .delete(schema.messageTranslations)
+          .where(
+            and(
+              eq(schema.messageTranslations.kind, "live_chat"),
+              inArray(schema.messageTranslations.messageId, chatIds),
+            ),
+          );
+        await db.delete(schema.liveChatMessages).where(inArray(schema.liveChatMessages.id, chatIds));
+      }
+      if (sessionIds.length > 0) {
+        await db.delete(schema.liveQueueItems).where(inArray(schema.liveQueueItems.sessionId, sessionIds));
+        await db.delete(schema.liveListeners).where(inArray(schema.liveListeners.sessionId, sessionIds));
+        await db.delete(schema.songRequests).where(inArray(schema.songRequests.sessionId, sessionIds));
+        await db.delete(schema.liveSessions).where(inArray(schema.liveSessions.id, sessionIds));
+      }
+
+      // DMs and their cached translations.
+      if (dmRows.length > 0) {
+        await db
+          .delete(schema.messageTranslations)
+          .where(
+            and(
+              eq(schema.messageTranslations.kind, "dm"),
+              inArray(
+                schema.messageTranslations.messageId,
+                dmRows.map((m) => m.id),
+              ),
+            ),
+          );
+        await db
+          .delete(schema.directMessages)
+          .where(
+            inArray(
+              schema.directMessages.id,
+              dmRows.map((m) => m.id),
+            ),
+          );
+      }
+
+      // Listener-side rows under their name or account identity.
+      const followRows = (await db.select().from(schema.follows)).filter((f) => isMine(f.followerName));
+      if (followRows.length > 0) {
+        await db
+          .delete(schema.follows)
+          .where(
+            inArray(
+              schema.follows.id,
+              followRows.map((f) => f.id),
+            ),
+          );
+      }
+      if (playlistIds.length > 0) {
+        await db.delete(schema.playlistTracks).where(inArray(schema.playlistTracks.playlistId, playlistIds));
+        await db.delete(schema.playlists).where(inArray(schema.playlists.id, playlistIds));
+      }
+      await db.delete(schema.librarySaves).where(eq(schema.librarySaves.ownerKey, ownerKey));
+      await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.ownerKey, ownerKey));
+      const saveRows = (await db.select().from(schema.librarySaves)).filter((s) => isMine(s.listenerName));
+      if (saveRows.length > 0) {
+        await db
+          .delete(schema.librarySaves)
+          .where(
+            inArray(
+              schema.librarySaves.id,
+              saveRows.map((s) => s.id),
+            ),
+          );
+      }
+      const queueRows = (await db.select().from(schema.listenerQueue)).filter((q) => isMine(q.listenerName));
+      if (queueRows.length > 0) {
+        await db
+          .delete(schema.listenerQueue)
+          .where(
+            inArray(
+              schema.listenerQueue.id,
+              queueRows.map((q) => q.id),
+            ),
+          );
+      }
+
+      // The songs, the profile, then the account and its sessions.
+      if (trackIds.length > 0) {
+        await db.delete(schema.tracks).where(inArray(schema.tracks.id, trackIds));
+      }
+      if (artistId != null) {
+        await db.delete(schema.artists).where(eq(schema.artists.id, artistId));
+      }
+      await db.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
+      await db.delete(schema.users).where(eq(schema.users.id, user.id));
+
+      // Battles re-form from the songs that remain.
+      const remainingTracks = await db.select().from(schema.tracks);
+      const remainingResults = await db.select().from(schema.battleResults);
+      await syncBattles(db, remainingTracks, remainingResults);
+
+      // Files last: rows are gone, now the bytes go too.
+      for (const key of blobKeys) {
+        try {
+          await ctx.blobs.delete(key);
+        } catch {
+          // A leftover blob is unreachable once its rows are gone.
+        }
+      }
+
+      console.log(
+        `[majik-room] profile deleted: user ${user.id}, artist ${artistId ?? "none"}, ${trackIds.length} tracks, ${blobKeys.size} files`,
+      );
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 } satisfies ActionsModule;

@@ -18,6 +18,7 @@ Check,
 ChevronDown,
 Crown,
 Disc3,
+DoorOpen,
 ExternalLink,
 Eye,
 EyeOff,
@@ -595,6 +596,20 @@ export function App() {
     void queryClient.invalidateQueries({ queryKey: ["platform"] });
   };
 
+  // Profile deleted: the account and everything uploaded are gone
+  // server-side. Clear the cookie and cached private data, land on the
+  // front page, and say plainly that it's done.
+  const handleProfileDeleted = async () => {
+    try { await fetch("./auth/logout", { method: "POST" }); } catch { /* account already gone */ }
+    queryClient.removeQueries({ queryKey: ["directMessages"] });
+    queryClient.removeQueries({ queryKey: ["directMessageThread"] });
+    setDmThreadArtistId(null);
+    setProfileArtistId(null);
+    setTab("listen");
+    setWelcome(tr("Your profile and everything you uploaded have been deleted. Thank you for being part of The Majik Room — the door stays open."));
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+  };
+
   // While any station is on air, keep the whole page breathing — the
   // listening-now counts and the live boards refresh on their own.
   const liveNowCount = data?.stats.liveNowCount ?? 0;
@@ -919,6 +934,7 @@ export function App() {
             onGoLive={() => setTab("live")}
             onGoUpload={() => { if (viewer?.artistId != null) openMyProfile("studio"); else if (viewer) openMyProfile(); else goToSignup(); }}
             onBack={closeProfile}
+            onProfileDeleted={() => void handleProfileDeleted()}
             initialTab={profileTabRequest.tab}
             initialTabNonce={profileTabRequest.n}
           />
@@ -1296,6 +1312,11 @@ function PlatformRules() {
       icon: <KeyRound size={20} />,
       title: tr("Your music stays yours"),
       body: tr("Uploading gives The Majik Room no ownership and no permanent license — only permission to play it here while it's up. Delete your song and that permission ends."),
+    },
+    {
+      icon: <DoorOpen size={20} />,
+      title: tr("Leave anytime — everything goes with you"),
+      body: tr("You are welcome to delete your profile at any time. When you do, every song, photo, and file you uploaded is automatically and permanently deleted from the platform. Nothing of yours stays behind."),
     },
     {
       icon: <Flame size={20} />,
@@ -2637,6 +2658,7 @@ function ProfileView({
   onGoLive,
   onGoUpload,
   onBack,
+  onProfileDeleted,
   initialTab,
   initialTabNonce,
 }: {
@@ -2662,6 +2684,7 @@ function ProfileView({
   onGoLive: () => void;
   onGoUpload: () => void;
   onBack: () => void;
+  onProfileDeleted: () => void;
   initialTab?: ProfileTab | null;
   initialTabNonce?: number;
 }) {
@@ -2985,7 +3008,80 @@ function ProfileView({
           <ReviewTab reports={data.reports} artists={data.artists} tracks={data.tracks} freeHostMonths={data.freeHostMonths} founderSpotlight={data.founderSpotlight} onPlayTrack={onPlayTrack} />
         </div>
       )}
+
+      {isOwnProfile && !artist.isFounder && (
+        <DeleteProfileSection artist={artist} onDeleted={onProfileDeleted} />
+      )}
     </section>
+  );
+}
+
+// Ownership rule, made real: leave anytime, and everything uploaded is
+// automatically and permanently deleted with the profile. Two steps —
+// tap Delete, then type the artist name — so nobody loses their house
+// to a stray tap. The founder never sees this; the server refuses too.
+function DeleteProfileSection({ artist, onDeleted }: { artist: Artist; onDeleted: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [confirmName, setConfirmName] = useState("");
+  const [error, setError] = useState("");
+  const remove = useMutation({
+    mutationFn: () => api.deleteMyProfile({ confirmName: confirmName.trim() }),
+    onSuccess: () => onDeleted(),
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't delete your profile — try again.")),
+  });
+  const nameMatches = confirmName.trim().toLowerCase() === artist.name.trim().toLowerCase();
+  return (
+    <div className="mt-10 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="font-display flex items-center gap-2 text-lg">
+        <DoorOpen size={18} className="text-[var(--accent)]" /> {tr("YOUR PROFILE, YOUR CALL")}
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-[#e8d9cf]">
+        {tr("Leave anytime. Deleting your profile permanently deletes your account and everything you uploaded — every song, photo, and file is automatically deleted from the platform. Nothing of yours stays behind, and it cannot be undone.")}
+      </p>
+      {!confirming ? (
+        <button
+          type="button"
+          onClick={() => { setConfirming(true); setError(""); }}
+          className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] border border-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent)]"
+        >
+          <Trash2 size={16} /> {tr("Delete my profile")}
+        </button>
+      ) : (
+        <div className="mt-3">
+          <label htmlFor="delete-profile-confirm" className="text-sm font-semibold">
+            {tr("Type your artist name to confirm")}
+          </label>
+          <input
+            id="delete-profile-confirm"
+            {...FIELDS.deleteMyProfile.confirmName}
+            value={confirmName}
+            onChange={(e) => setConfirmName(e.target.value)}
+            placeholder={artist.name}
+            autoComplete="off"
+            className="mt-1.5 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+          />
+          {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!nameMatches || remove.isPending}
+              onClick={() => remove.mutate()}
+              className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"
+            >
+              <Trash2 size={16} /> {remove.isPending ? tr("Deleting…") : tr("Permanently delete my profile")}
+            </button>
+            <button
+              type="button"
+              disabled={remove.isPending}
+              onClick={() => { setConfirming(false); setConfirmName(""); setError(""); }}
+              className="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
+            >
+              {tr("Keep my profile")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
