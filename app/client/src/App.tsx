@@ -1189,73 +1189,95 @@ function LiveBadge() {
 // happens through the Artists tab, Live, Community, Battles and profile links.
 // The AI music welcome sign — a framed box on the front page, by White's
 // order: big, known, no hate, no discrimination, a respected area.
-// The neural-note emblem on the sign (White picked concept #2, 2026-12-14):
-// an eighth note formed by a network of glowing nodes and lines — a cluster
-// for the note head, nodes rising up the stem, a flag curve at the top, and
-// satellite nodes around it. Inline SVG so it stays crisp at every size and
-// matches the palette exactly. Decorative; the headline carries the meaning.
-function NeuralNoteEmblem() {
-  // [x, y, radius, gold?]
-  const nodes: [number, number, number, boolean][] = [
-    // note head cluster (tilted ellipse, bottom left) + gold core
-    [22, 90, 3.8, false], [30, 83, 3.8, false], [44, 83, 3.8, false],
-    [54, 90, 3.8, false], [48, 101, 3.8, false], [32, 102, 3.8, false],
-    [38, 93, 5.5, true],
-    // stem rising tall from the right of the head
-    [56, 80, 3.6, false], [57, 64, 3.6, false], [58, 48, 3.6, false],
-    [59, 32, 3.6, false], [60, 18, 4, true],
-    // flag curving right and down from the top of the stem
-    [72, 20, 3.6, false], [82, 27, 3.6, false], [87, 37, 3.6, false],
-    [85, 49, 3.6, false], [77, 56, 3.4, true],
-    // satellite nodes — the network around the note
-    [14, 58, 2.4, true], [20, 34, 2.4, false],
-    [98, 66, 2.4, false], [104, 40, 2.4, true],
+// The burning-skyline emblem on the sign (White's order, 2026-12-14, after
+// rejecting the neural note): a city skyline on fire like the site
+// background — dark towers with lit windows, layered flame tongues rising
+// behind the rooftops, embers drifting above. Inline SVG so it stays crisp
+// at every size and matches the palette exactly. Decorative; the headline
+// carries the meaning.
+function BurningSkylineEmblem() {
+  // [x, width, rooftopY] — varied heights, tallest near the center.
+  const buildings: [number, number, number][] = [
+    [4, 14, 54], [18, 12, 40], [30, 16, 60], [46, 13, 32],
+    [59, 15, 48], [74, 14, 26], [88, 13, 44], [101, 16, 35],
+    [117, 12, 56], [129, 15, 42], [144, 12, 58],
   ];
-  // The note's silhouette — drawn stronger so the note reads first.
-  const silhouette: [number, number][] = [
-    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0],
-    [3, 7], [7, 8], [8, 9], [9, 10], [10, 11],
-    [11, 12], [12, 13], [13, 14], [14, 15], [15, 16],
+  const base = 80;
+  // Flame tongues behind the rooftops — [centerX, height, halfWidth, lean],
+  // tallest at the center so the skyline reads as one burning city.
+  const flames: [number, number, number, number][] = [
+    [14, 36, 9, -2], [32, 48, 10, 2], [50, 60, 11, -3], [68, 74, 12, 3],
+    [86, 66, 11, -2], [104, 56, 10, 3], [122, 46, 10, -2], [140, 34, 9, 2],
   ];
-  // Network wiring — fainter, sells the neural feel.
-  const wiring: [number, number][] = [
-    [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
-    [2, 7], [16, 9], [15, 10], [12, 10], [1, 7], [2, 8],
-    [17, 0], [17, 18], [18, 10], [19, 15], [19, 3], [20, 14],
-  ];
-  const line = (a: number, b: number) => ({
-    x1: nodes[a]![0], y1: nodes[a]![1], x2: nodes[b]![0], y2: nodes[b]![1],
+  const flamePath = (cx: number, h: number, w: number, lean: number) =>
+    `M ${cx - w} ${base} C ${cx - w} ${base - h * 0.35}, ${cx - w * 0.25} ${base - h * 0.55}, ${cx + lean} ${base - h} C ${cx + w * 0.45} ${base - h * 0.6}, ${cx + w} ${base - h * 0.3}, ${cx + w} ${base} Z`;
+  // Lit windows — deterministic scatter so the render never flickers.
+  const windows: { x: number; y: number; gold: boolean }[] = [];
+  buildings.forEach(([bx, bw, top], bi) => {
+    for (let cx = bx + 3.5, ci = 0; cx < bx + bw - 2; cx += 4.5, ci++) {
+      for (let cy = top + 5, ri = 0; cy < base - 4; cy += 6, ri++) {
+        if ((ci * 7 + ri * 13 + bi * 5) % 3 !== 0) {
+          windows.push({ x: cx, y: cy, gold: (ci + ri + bi) % 4 !== 0 });
+        }
+      }
+    }
   });
+  // Embers drifting above the rooftops — [x, y, radius, gold?]
+  const embers: [number, number, number, boolean][] = [
+    [24, 22, 1.4, true], [42, 12, 1.1, false], [60, 18, 1.6, true],
+    [80, 8, 1.2, false], [96, 16, 1.5, true], [114, 10, 1.1, false],
+    [132, 20, 1.4, true], [148, 30, 1.1, false], [10, 36, 1.1, true],
+  ];
   return (
     <svg
-      viewBox="0 0 120 120"
+      viewBox="0 0 160 84"
       aria-hidden="true"
-      className="mx-auto mb-4 h-20 w-20 sm:h-24 sm:w-24"
-      style={{ filter: "drop-shadow(0 0 6px rgba(255, 90, 31, 0.55))" }}
+      className="mx-auto mb-4 h-auto w-40 sm:w-52"
+      style={{ filter: "drop-shadow(0 0 8px rgba(255, 92, 0, 0.45))" }}
     >
-      {wiring.map(([a, b], i) => (
-        <line
-          key={`w${i}`}
-          {...line(a, b)}
+      {/* outer flames */}
+      {flames.map(([cx, h, w, lean], i) => (
+        <path key={`fo${i}`} d={flamePath(cx, h, w, lean)} fill="var(--accent)" fillOpacity="0.9" />
+      ))}
+      {/* mid flames */}
+      {flames.map(([cx, h, w, lean], i) => (
+        <path key={`fm${i}`} d={flamePath(cx, h * 0.78, w * 0.72, lean * 0.7)} fill="#ff7a1a" fillOpacity="0.95" />
+      ))}
+      {/* gold flame cores */}
+      {flames.map(([cx, h, w, lean], i) => (
+        <path key={`fc${i}`} d={flamePath(cx, h * 0.52, w * 0.45, lean * 0.5)} fill="var(--gold)" />
+      ))}
+      {/* towers — dark silhouettes with an orange rim so they read on black */}
+      {buildings.map(([x, w, top], i) => (
+        <rect
+          key={`b${i}`}
+          x={x}
+          y={top}
+          width={w}
+          height={base - top}
+          fill="#140a05"
           stroke="var(--accent)"
-          strokeWidth="1.4"
-          strokeOpacity="0.35"
-          strokeLinecap="round"
+          strokeOpacity="0.55"
+          strokeWidth="1"
         />
       ))}
-      {silhouette.map(([a, b], i) => (
-        <line
-          key={`s${i}`}
-          {...line(a, b)}
-          stroke="var(--accent)"
-          strokeWidth="2.4"
-          strokeOpacity="0.85"
-          strokeLinecap="round"
-        />
+      {/* spire on the tallest tower, antennas on two others */}
+      <path d="M 74 26 L 81 14 L 88 26 Z" fill="#140a05" stroke="var(--accent)" strokeOpacity="0.55" strokeWidth="1" />
+      <line x1="52.5" y1="32" x2="52.5" y2="23" stroke="var(--accent)" strokeOpacity="0.7" strokeWidth="1.2" />
+      <line x1="109" y1="35" x2="109" y2="26" stroke="var(--accent)" strokeOpacity="0.7" strokeWidth="1.2" />
+      <circle cx="81" cy="13" r="1.6" fill="var(--gold)" />
+      <circle cx="52.5" cy="22" r="1.3" fill="var(--gold)" />
+      <circle cx="109" cy="25" r="1.3" fill="var(--gold)" />
+      {/* lit windows */}
+      {windows.map((win, i) => (
+        <circle key={`w${i}`} cx={win.x} cy={win.y} r="0.95" fill={win.gold ? "var(--gold)" : "var(--accent)"} fillOpacity="0.9" />
       ))}
-      {nodes.map(([x, y, r, gold], i) => (
-        <circle key={i} cx={x} cy={y} r={r} fill={gold ? "var(--gold)" : "var(--accent)"} />
+      {/* embers */}
+      {embers.map(([x, y, r, gold], i) => (
+        <circle key={`e${i}`} cx={x} cy={y} r={r} fill={gold ? "var(--gold)" : "var(--accent)"} fillOpacity="0.85" />
       ))}
+      {/* ground line */}
+      <line x1="2" y1={base} x2="158" y2={base} stroke="var(--accent)" strokeOpacity="0.8" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1264,7 +1286,7 @@ function AiMusicSign() {
   return (
     <section aria-label="AI music has a home with us" className="pt-8">
       <div className="mx-auto max-w-3xl rounded-[var(--radius)] border-2 border-[var(--accent)] bg-black/70 px-5 py-7 text-center shadow-[0_0_36px_rgba(255,92,0,0.35)] sm:px-8 sm:py-9">
-        <NeuralNoteEmblem />
+        <BurningSkylineEmblem />
         <h2 className="font-display fire-title text-4xl leading-[0.95] min-[420px]:text-5xl sm:text-6xl">
           <span className="block">AI MUSIC</span>
           <span className="fire-gradient-text block">HAS A HOME</span>
