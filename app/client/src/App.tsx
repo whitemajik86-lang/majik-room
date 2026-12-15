@@ -28,6 +28,7 @@ Globe,
 Headphones,
 Heart,
 ImagePlus,
+KeyRound,
 Library,
 ListMusic,
 ListOrdered,
@@ -1263,6 +1264,11 @@ function PlatformRules() {
       icon: <ShieldAlert size={20} />,
       title: tr("No copyrighted music"),
       body: tr("Only upload music you own or have the rights to. You confirm your rights on every upload — that's the rule that keeps this platform clean."),
+    },
+    {
+      icon: <KeyRound size={20} />,
+      title: tr("Your music stays yours"),
+      body: tr("Uploading gives The Majik Room no ownership and no permanent license — only permission to play it here while it's up. Delete your song and that permission ends."),
     },
     {
       icon: <Flame size={20} />,
@@ -3100,6 +3106,7 @@ function UploadTrackForm({ artist, tracks, battles }: { artist: Artist; tracks: 
             <input type="checkbox" aria-label={tr("I confirm I own this music or have the rights to upload it")} checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
             <span><span className="font-bold">{tr("I own this music or have the rights to upload it.")}</span> <span className="text-[var(--dim)]">{tr("No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.")}</span></span>
           </label>
+          <p className="text-xs text-[var(--dim)]">{tr("Your music stays yours — uploading gives us no ownership.")}</p>
         </div>
         {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
         <button type="submit" disabled={upload.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
