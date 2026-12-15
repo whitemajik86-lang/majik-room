@@ -192,7 +192,7 @@ const EMBERS = Array.from({ length: 22 }, (_, i) => ({
   opacity: 0.4 + ((i * 17) % 50) / 100,
 }));
 
-const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Other"];
+const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Other"];
 const TIP_PRESETS = [100, 300, 500, 1000, 2000];
 
 function money(cents: number): string {
