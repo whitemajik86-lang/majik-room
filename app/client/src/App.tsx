@@ -1191,11 +1191,12 @@ function LiveBadge() {
 // order: big, known, no hate, no discrimination, a respected area.
 function AiMusicSign() {
   return (
-    <section aria-label="AI music lives here" className="pt-8">
+    <section aria-label="AI music has a home with us" className="pt-8">
       <div className="mx-auto max-w-3xl rounded-[var(--radius)] border-2 border-[var(--accent)] bg-black/70 px-5 py-7 text-center shadow-[0_0_36px_rgba(255,92,0,0.35)] sm:px-8 sm:py-9">
         <h2 className="font-display fire-title text-4xl leading-[0.95] min-[420px]:text-5xl sm:text-6xl">
           <span className="block">AI MUSIC</span>
-          <span className="fire-gradient-text block">LIVES HERE</span>
+          <span className="fire-gradient-text block">HAS A HOME</span>
+          <span className="fire-gradient-text block">WITH US</span>
         </h2>
         <p className="mt-3 text-xs font-bold uppercase tracking-[0.25em] text-[var(--gold)] sm:text-sm">
           No hate. No discrimination.
