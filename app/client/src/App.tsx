@@ -1189,10 +1189,82 @@ function LiveBadge() {
 // happens through the Artists tab, Live, Community, Battles and profile links.
 // The AI music welcome sign — a framed box on the front page, by White's
 // order: big, known, no hate, no discrimination, a respected area.
+// The neural-note emblem on the sign (White picked concept #2, 2026-12-14):
+// an eighth note formed by a network of glowing nodes and lines — a cluster
+// for the note head, nodes rising up the stem, a flag curve at the top, and
+// satellite nodes around it. Inline SVG so it stays crisp at every size and
+// matches the palette exactly. Decorative; the headline carries the meaning.
+function NeuralNoteEmblem() {
+  // [x, y, radius, gold?]
+  const nodes: [number, number, number, boolean][] = [
+    // note head cluster (tilted ellipse, bottom left) + gold core
+    [22, 90, 3.8, false], [30, 83, 3.8, false], [44, 83, 3.8, false],
+    [54, 90, 3.8, false], [48, 101, 3.8, false], [32, 102, 3.8, false],
+    [38, 93, 5.5, true],
+    // stem rising tall from the right of the head
+    [56, 80, 3.6, false], [57, 64, 3.6, false], [58, 48, 3.6, false],
+    [59, 32, 3.6, false], [60, 18, 4, true],
+    // flag curving right and down from the top of the stem
+    [72, 20, 3.6, false], [82, 27, 3.6, false], [87, 37, 3.6, false],
+    [85, 49, 3.6, false], [77, 56, 3.4, true],
+    // satellite nodes — the network around the note
+    [14, 58, 2.4, true], [20, 34, 2.4, false],
+    [98, 66, 2.4, false], [104, 40, 2.4, true],
+  ];
+  // The note's silhouette — drawn stronger so the note reads first.
+  const silhouette: [number, number][] = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0],
+    [3, 7], [7, 8], [8, 9], [9, 10], [10, 11],
+    [11, 12], [12, 13], [13, 14], [14, 15], [15, 16],
+  ];
+  // Network wiring — fainter, sells the neural feel.
+  const wiring: [number, number][] = [
+    [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
+    [2, 7], [16, 9], [15, 10], [12, 10], [1, 7], [2, 8],
+    [17, 0], [17, 18], [18, 10], [19, 15], [19, 3], [20, 14],
+  ];
+  const line = (a: number, b: number) => ({
+    x1: nodes[a]![0], y1: nodes[a]![1], x2: nodes[b]![0], y2: nodes[b]![1],
+  });
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      aria-hidden="true"
+      className="mx-auto mb-4 h-20 w-20 sm:h-24 sm:w-24"
+      style={{ filter: "drop-shadow(0 0 6px rgba(255, 90, 31, 0.55))" }}
+    >
+      {wiring.map(([a, b], i) => (
+        <line
+          key={`w${i}`}
+          {...line(a, b)}
+          stroke="var(--accent)"
+          strokeWidth="1.4"
+          strokeOpacity="0.35"
+          strokeLinecap="round"
+        />
+      ))}
+      {silhouette.map(([a, b], i) => (
+        <line
+          key={`s${i}`}
+          {...line(a, b)}
+          stroke="var(--accent)"
+          strokeWidth="2.4"
+          strokeOpacity="0.85"
+          strokeLinecap="round"
+        />
+      ))}
+      {nodes.map(([x, y, r, gold], i) => (
+        <circle key={i} cx={x} cy={y} r={r} fill={gold ? "var(--gold)" : "var(--accent)"} />
+      ))}
+    </svg>
+  );
+}
+
 function AiMusicSign() {
   return (
     <section aria-label="AI music has a home with us" className="pt-8">
       <div className="mx-auto max-w-3xl rounded-[var(--radius)] border-2 border-[var(--accent)] bg-black/70 px-5 py-7 text-center shadow-[0_0_36px_rgba(255,92,0,0.35)] sm:px-8 sm:py-9">
+        <NeuralNoteEmblem />
         <h2 className="font-display fire-title text-4xl leading-[0.95] min-[420px]:text-5xl sm:text-6xl">
           <span className="block">AI MUSIC</span>
           <span className="fire-gradient-text block">HAS A HOME</span>
