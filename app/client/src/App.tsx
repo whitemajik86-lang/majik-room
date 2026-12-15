@@ -226,9 +226,12 @@ function getListenerKey(): string {
 // (Sign-up lives on the front page — see HomeSignupSection.)
 // Log-in only — sign-up lives on the front page (HomeSignupSection).
 // Returning artists and hosts come back here; new ones join from Home.
-function LoginModal({ onClose, onGoSignup }: {
+function LoginModal({ onClose, onGoSignup, onLoggedIn }: {
   onClose: () => void;
   onGoSignup: () => void;
+  // Called with the account's artist profile id (null for a legacy account
+  // that never made one) so the app can land them on their profile.
+  onLoggedIn: (artistId: number | null) => void;
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
@@ -249,9 +252,10 @@ function LoginModal({ onClose, onGoSignup }: {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: email.trim(), password }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown; user?: { artistId?: number | null } };
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
       await queryClient.invalidateQueries({ queryKey: ["platform"] });
+      onLoggedIn(body.user?.artistId ?? null);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't go through — try again.");
@@ -301,12 +305,11 @@ function LoginModal({ onClose, onGoSignup }: {
 
 // Front-page sign-up for Hosts & Artists — the only place to sign up.
 // Email, password and artist name, plus the choice to join as an Artist
-// (free) or as a Host ($2.99/mo). Wired to the existing signup action:
-// signing up claims a matching artist profile, and Hosts get the host
-// plan straight away.
-function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
-  artists: Artist[];
-  onOpenProfile: (artistId: number | null) => void;
+// (free) or as a Host ($2.99/mo). Signing up creates (or claims) their
+// artist profile server-side and Hosts get the host plan straight away —
+// then they land right on their profile, no extra tap.
+function HomeSignupSection({ onOpenProfile, onGoLogin }: {
+  onOpenProfile: (artistId: number | null, welcome: string) => void;
   onGoLogin: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -316,9 +319,7 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState<"artist" | "host">("artist");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ artistId: number | null; hostStarted: boolean } | null>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -326,7 +327,6 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
     if (password.length < 8) { setError("Password needs at least 8 characters."); return; }
     if (!displayName.trim()) { setError("Enter your artist name — that's the name on your profile."); return; }
     setError("");
-    setNotice("");
     setBusy(true);
     try {
       const res = await fetch("./auth/signup", {
@@ -336,37 +336,20 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown; user?: { artistId?: number | null } };
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
-      // Claim a matching artist profile, same as the Claim button on a
-      // profile — same name, no owner yet. If there is none (or it is
-      // already owned), the account still stands and the artist makes
-      // their own profile from the Profile tab.
-      let artistId: number | null = body.user?.artistId ?? null;
-      if (artistId == null) {
-        const match = artists.find((a) => a.name.trim().toLowerCase() === displayName.trim().toLowerCase());
-        if (match) {
-          try {
-            await api.claimArtistProfile({ artistId: match.id });
-            artistId = match.id;
-          } catch {
-            setNotice("That artist name already has an owner — make your own profile from the Profile tab.");
-          }
-        } else {
-          setNotice("Account created — make your artist profile from the Profile tab.");
-        }
-      }
-      let hostStarted = false;
+      // The account comes back owning its artist profile — claimed when an
+      // unowned profile already carried the name, created fresh otherwise.
+      const artistId: number | null = body.user?.artistId ?? null;
+      let welcome = "You're in — welcome to The Majik Room. This is your profile.";
       if (role === "host" && artistId != null) {
         try {
           await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
-          hostStarted = true;
+          welcome = "You're in — welcome to The Majik Room. Your Host plan is on — $2.99/mo, and your station is ready.";
         } catch {
-          setNotice("Account created — your host plan didn't start, finish it from your profile's Host tab.");
+          welcome = "You're in — welcome to The Majik Room. Your host plan didn't start — finish it from the Host section on your profile.";
         }
-      } else if (role === "host") {
-        setNotice("Account created — make your artist profile from the Profile tab, then start your host plan there.");
       }
       await queryClient.invalidateQueries({ queryKey: ["platform"] });
-      setDone({ artistId, hostStarted });
+      onOpenProfile(artistId, welcome);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't go through — try again.");
     } finally {
@@ -379,71 +362,59 @@ function HomeSignupSection({ artists, onOpenProfile, onGoLogin }: {
       <div className="p-3 sm:p-4">
         <h2 className="font-display text-lg">JOIN THE MAJIK ROOM</h2>
         <p className="mt-0.5 text-[13px] text-[var(--dim)]">Sign up as an Artist or a Host. Listening stays free for everybody — this is only for running your profile, uploads, shop, and station.</p>
-        {done ? (
-          <div className="mt-3">
-            <p className="text-[13px] font-bold text-[var(--text)]">You're in — welcome to The Majik Room.</p>
-            {done.hostStarted && <p className="mt-1 text-[13px] text-[var(--dim)]">Your Host plan is on — $2.99/mo, and your station is ready.</p>}
-            {notice && <p className="mt-1 text-[13px] text-[var(--dim)]">{notice}</p>}
-            <button type="button" onClick={() => onOpenProfile(done.artistId)} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
-              <User size={15} /> Open my profile
-            </button>
+        <form onSubmit={submit} className="mt-3 space-y-2.5">
+          <div>
+            <span className="text-[13px] font-medium">Sign up as</span>
+            <div role="radiogroup" aria-label="Sign up as" className="mt-1 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={role === "artist"}
+                onClick={() => setRole("artist")}
+                className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "artist" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
+              >
+                <span className="block text-[13px] font-bold">Artist — Free</span>
+                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">Upload, sell, get tipped</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={role === "host"}
+                onClick={() => setRole("host")}
+                className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "host" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
+              >
+                <span className="block text-[13px] font-bold">Host — $2.99/mo</span>
+                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">Your own station, live</span>
+              </button>
+            </div>
           </div>
-        ) : (
-          <form onSubmit={submit} className="mt-3 space-y-2.5">
-            <div>
-              <span className="text-[13px] font-medium">Sign up as</span>
-              <div role="radiogroup" aria-label="Sign up as" className="mt-1 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={role === "artist"}
-                  onClick={() => setRole("artist")}
-                  className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "artist" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
-                >
-                  <span className="block text-[13px] font-bold">Artist — Free</span>
-                  <span className="mt-0.5 block text-[11px] text-[var(--dim)]">Upload, sell, get tipped</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={role === "host"}
-                  onClick={() => setRole("host")}
-                  className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "host" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
-                >
-                  <span className="block text-[13px] font-bold">Host — $2.99/mo</span>
-                  <span className="mt-0.5 block text-[11px] text-[var(--dim)]">Your own station, live</span>
-                </button>
-              </div>
+          <div>
+            <label htmlFor="home-signup-email" className="text-[13px] font-medium">Email</label>
+            <input id="home-signup-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          <div>
+            <label htmlFor="home-signup-name" className="text-[13px] font-medium">Artist name</label>
+            <input id="home-signup-name" type="text" autoComplete="nickname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="White Majik" maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            <p className="mt-1 text-[11px] text-[var(--dim)]">This is the name on your artist profile — use the same name if you already have a profile here.</p>
+          </div>
+          <div>
+            <label htmlFor="home-signup-password" className="text-[13px] font-medium">Password</label>
+            <div className="relative mt-1">
+              <input id="home-signup-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 pr-10 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
-            <div>
-              <label htmlFor="home-signup-email" className="text-[13px] font-medium">Email</label>
-              <input id="home-signup-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@email.com" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </div>
-            <div>
-              <label htmlFor="home-signup-name" className="text-[13px] font-medium">Artist name</label>
-              <input id="home-signup-name" type="text" autoComplete="nickname" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="White Majik" maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <p className="mt-1 text-[11px] text-[var(--dim)]">This is the name on your artist profile — use the same name if you already have a profile here.</p>
-            </div>
-            <div>
-              <label htmlFor="home-signup-password" className="text-[13px] font-medium">Password</label>
-              <div className="relative mt-1">
-                <input id="home-signup-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 pr-10 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-                <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </div>
-            {error && <p role="alert" className="text-[13px] text-[var(--accent)]">{error}</p>}
-            {notice && <p className="text-[13px] text-[var(--dim)]">{notice}</p>}
-            <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)] disabled:opacity-50">
-              <UserPlus size={15} /> {busy ? "Hold on…" : role === "host" ? "Create my account & start hosting" : "Create my account"}
-            </button>
-            <p className="text-[11px] text-[var(--dim)]">One account per artist. Uploads are always free — the Host plan is $2.99/month for your own station.</p>
-            <p className="text-center text-[13px] text-[var(--dim)]">
-              Already have an account? <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">Log in</button>
-            </p>
-          </form>
-        )}
+          </div>
+          {error && <p role="alert" className="text-[13px] text-[var(--accent)]">{error}</p>}
+          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <UserPlus size={15} /> {busy ? "Hold on…" : role === "host" ? "Create my account & start hosting" : "Create my account"}
+          </button>
+          <p className="text-[11px] text-[var(--dim)]">One account per artist. Uploads are always free — the Host plan is $2.99/month for your own station.</p>
+          <p className="text-center text-[13px] text-[var(--dim)]">
+            Already have an account? <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">Log in</button>
+          </p>
+        </form>
       </div>
     </section>
   );
@@ -539,7 +510,7 @@ export function App() {
   const dmUnread = viewer?.artistId != null ? (directMessages.data?.totalUnread ?? 0) : 0;
   const openMessages = (artistId: number | null = null) => {
     if (!viewer) {
-      setLoginOpen(true);
+      openLogin("messages");
       return;
     }
     setDmThreadArtistId(artistId);
@@ -569,6 +540,32 @@ export function App() {
   };
   const closeProfile = () => setTab(profileReturnTab);
   const [loginOpen, setLoginOpen] = useState(false);
+  // Where a successful login lands: on their own profile (the default —
+  // menu and Home sign-up section), right where they already are (the
+  // Message button and other in-context prompts, so they can carry on
+  // with what they were doing), or in Messages (the menu's Messages item).
+  const [loginLanding, setLoginLanding] = useState<"profile" | "stay" | "messages">("profile");
+  const openLogin = (landing: "profile" | "stay" | "messages") => {
+    setLoginLanding(landing);
+    setLoginOpen(true);
+  };
+  const handleLoggedIn = (artistId: number | null) => {
+    if (loginLanding === "messages") setTab("messages");
+    else if (loginLanding === "profile") {
+      // Own profile when the account has one; a legacy account without
+      // one lands on the Profile tab, where profile creation lives.
+      if (artistId != null) openProfile(artistId);
+      else openMyProfile();
+    }
+  };
+  // One-line confirmation shown on arrival after sign-up, so a new member
+  // landing on their profile knows it worked (and their host status).
+  const [welcome, setWelcome] = useState("");
+  useEffect(() => {
+    if (!welcome) return;
+    const t = window.setTimeout(() => setWelcome(""), 12000);
+    return () => window.clearTimeout(t);
+  }, [welcome]);
   const goToSignup = () => {
     setLoginOpen(false);
     setMenuOpen(false);
@@ -824,7 +821,7 @@ export function App() {
 
       {tab === "listen" && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <HomeSignupSection artists={data?.artists ?? []} onOpenProfile={(artistId) => { if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => setLoginOpen(true)} />
+          <HomeSignupSection onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} />
         </div>
       )}
 
@@ -850,6 +847,14 @@ export function App() {
       )}
 
       <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-44" : "pb-16"}`}>
+        {welcome && (
+          <div role="status" className="mt-3 flex items-start justify-between gap-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] px-3 py-2.5">
+            <p className="text-[13px] font-semibold text-[var(--text)]">{welcome}</p>
+            <button type="button" aria-label="Dismiss" onClick={() => setWelcome("")} className="shrink-0 p-0.5 text-[var(--dim)]">
+              <X size={16} />
+            </button>
+          </div>
+        )}
         {platform.isPending && <p className="py-10 text-sm text-[var(--dim)]">Loading the platform…</p>}
         {platform.error && (
           <div className="py-10">
@@ -882,7 +887,7 @@ export function App() {
             data={data}
             focusArtistId={profileArtistId}
             viewer={viewer}
-            onNeedLogin={() => setLoginOpen(true)}
+            onNeedLogin={() => openLogin("stay")}
             listenerName={listenerName}
             voterKey={voterKey}
             onListenerNameChange={saveListenerName}
@@ -974,7 +979,7 @@ export function App() {
             onSelectThread={setDmThreadArtistId}
             onOpenProfile={(artistId) => openProfile(artistId)}
             onGoMyProfile={() => openMyProfile()}
-            onNeedLogin={() => setLoginOpen(true)}
+            onNeedLogin={() => openLogin("stay")}
             hasPlayer={currentTrack != null}
           />
         )}
@@ -1012,7 +1017,7 @@ export function App() {
       </main>
 
       {loginOpen && (
-        <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} />
+        <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onLoggedIn={handleLoggedIn} />
       )}
 
       {tipTarget && (
@@ -1113,7 +1118,7 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <button type="button" onClick={() => { setMenuOpen(false); setLoginOpen(true); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openLogin("profile"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <LogIn size={17} /> Log in
                   </button>
                 </>

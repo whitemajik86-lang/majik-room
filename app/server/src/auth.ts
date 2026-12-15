@@ -135,7 +135,25 @@ export async function signUpUser(
     .values({ email, passwordHash: await hashPassword(args.password), displayName })
     .returning();
   if (!row) throw new Error("Couldn't create the account — try again.");
-  return toAuthUser(row);
+  // Every new member lands on a profile of their own. If an unowned
+  // profile already carries their name, signing up claims it (the founder
+  // path); otherwise their artist profile is created right here with the
+  // same defaults as the manual create-profile flow, so nobody is left
+  // account-only and hunting for where profiles are made. A name owned by
+  // somebody else never reaches this point — it was rejected above.
+  let artistId: number;
+  if (nameMatch) {
+    artistId = nameMatch.id;
+  } else {
+    const [artist] = await db
+      .insert(schema.artists)
+      .values({ name: displayName, isFounder: 0 })
+      .returning();
+    if (!artist) throw new Error("Couldn't create the account — try again.");
+    artistId = artist.id;
+  }
+  await db.update(schema.users).set({ artistId }).where(eq(schema.users.id, row.id));
+  return { ...toAuthUser(row), artistId };
 }
 
 export async function logInUser(db: Db, args: { email: string; password: string }): Promise<AuthUser> {
