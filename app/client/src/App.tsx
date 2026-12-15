@@ -838,8 +838,7 @@ export function App() {
               <br />
               <span className="fire-gradient-text">YOUR PLATFORM.</span>
             </h1>
-            <img src={wmLogoMini} alt="White Majik" className="hero-ring mt-4 h-24 w-24 rounded-full object-cover sm:h-28 sm:w-28" />
-            <span className="mt-3 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ The City Is Burning ★</span>
+            <span className="mt-4 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--gold)]">★ The City Is Burning ★</span>
             <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
               <Radio size={14} /> Become a Host — $2.99/mo
             </button>
@@ -1188,8 +1187,9 @@ function LiveBadge() {
 // rules of the platform — simple n sweet. No artist directory on the front
 // page; everything an artist does lives on their profile, and discovery
 // happens through the Artists tab, Live, Community, Battles and profile links.
-// The AI music welcome sign — a framed box on the front page, by White's
-// order: big, known, no hate, no discrimination, a respected area.
+// The AI music welcome sign on the front page, by White's order: big,
+// known, no hate, no discrimination, a respected area. Unboxed like the
+// rest of the front page (box frame removed at White's order, 2026-12-14).
 // The burning-skyline emblem on the sign (White's order, 2026-12-14):
 // a realistic city skyline on fire like the site background — generated
 // banner art, dark towers with lit windows, real flames and smoke behind
@@ -1208,7 +1208,7 @@ function BurningSkylineEmblem() {
 function AiMusicSign() {
   return (
     <section aria-label="AI music has a home with us" className="pt-8">
-      <div className="mx-auto max-w-3xl rounded-[var(--radius)] border-2 border-[var(--accent)] bg-black/70 px-5 py-7 text-center shadow-[0_0_36px_rgba(255,92,0,0.35)] sm:px-8 sm:py-9">
+      <div className="mx-auto max-w-3xl text-center">
         <BurningSkylineEmblem />
         <h2 className="font-display fire-title text-4xl leading-[0.95] min-[420px]:text-5xl sm:text-6xl">
           <span className="block">AI MUSIC</span>
