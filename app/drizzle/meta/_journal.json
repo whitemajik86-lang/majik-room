@@ -225,6 +225,13 @@
       "when": 1797361000000,
       "tag": "0032_password_reset_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797363000000,
+      "tag": "0033_community_room",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-// Auto-translate for user messages (live chat, DMs, comments).
+// Auto-translate for user messages (live chat, DMs, comments, community room).
 //
 // Every message auto-translates into the reader's chosen site language
 // (see i18n.ts); the original stays one tap away in the UI. Results are
@@ -15,7 +15,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { getLang, langVersion, subscribeLang, type Lang } from "./i18n";
 
-export type MessageKind = "live_chat" | "dm" | "comment";
+export type MessageKind = "live_chat" | "dm" | "comment" | "community";
 
 export interface TranslationEntry {
   sourceLang: string | null;

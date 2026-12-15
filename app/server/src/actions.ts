@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 import { detectLang, hasLetters, translateText } from "./translate";
@@ -28,6 +28,16 @@ const DM_MAX_BODY_CHARS = 1000;
 const DM_THREAD_LIMIT = 200;
 const DM_RATE_LIMIT = 30;
 const DM_RATE_WINDOW_MS = 60_000;
+// The Community Room: one open chatroom for the whole platform. History
+// loads in pages of this many; posting is paced so one artist can't
+// flood the room; presence counts browsers polling inside the window.
+const COMMUNITY_PAGE_SIZE = 100;
+const COMMUNITY_MAX_BODY_CHARS = 500;
+const COMMUNITY_MIN_GAP_MS = 2_000;
+const COMMUNITY_RATE_LIMIT = 20;
+const COMMUNITY_RATE_WINDOW_MS = 60_000;
+const COMMUNITY_PRESENCE_WINDOW_MS = 30_000;
+const COMMUNITY_DEFAULT_PIN = "Welcome home — AI music has a home with us. — White Majik, founder";
 
 // Delete-my-profile confirmation attempts: a handful of wrong name
 // confirmations inside the window locks further tries for a while, so a
@@ -707,6 +717,35 @@ const chartsOut = z.object({
   genreCharts: z.array(genreChartOut),
 });
 
+// One Community Room message. A deleted message rides as a tombstone:
+// deleted=true and an empty body — the words never go out again.
+const communityMessageOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  avatarUrl: z.string().nullable(),
+  isFounder: z.boolean(),
+  isHost: z.boolean(),
+  body: z.string(),
+  deleted: z.boolean(),
+  createdAt: z.string(),
+});
+
+// A report on a community message — founder-only, rides getPlatform
+// into the same Review queue as track reports. The founder sees the
+// reported words even after removal, so the decision stays checkable.
+const communityReportOut = z.object({
+  id: z.number(),
+  messageId: z.number(),
+  messageBody: z.string().nullable(),
+  authorName: z.string().nullable(),
+  reporterName: z.string(),
+  reason: z.string(),
+  details: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
 const platformResponse = z.object({
   viewer: z
     .object({
@@ -724,6 +763,10 @@ const platformResponse = z.object({
   boosts: z.array(boostOut),
   tips: z.array(tipOut),
   reports: z.array(reportOut),
+  // Founder-only community-message reports for the Review queue.
+  communityReports: z.array(communityReportOut),
+  // Signed-in artist's unread Community Room count for the tab badge.
+  communityUnreadCount: z.number(),
   comments: z.array(commentOut),
   follows: z.array(followOut),
   shopProducts: z.array(shopProductOut),
@@ -1206,6 +1249,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const tipRows = topByIdDesc(allTips, 50);
   const hostRows = await db.select().from(schema.hostSubscriptions).orderBy(desc(schema.hostSubscriptions.id)).limit(50);
   const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id)).limit(100);
+  const communityReportRows = await db.select().from(schema.communityReports).orderBy(desc(schema.communityReports.id)).limit(100);
   const allBoosts = await db.select().from(schema.boosts);
   const boostRows = topByIdDesc(allBoosts, 100);
   const hostTierRows = await db.select().from(schema.hostBoostTiers).orderBy(asc(schema.hostBoostTiers.sortOrder), asc(schema.hostBoostTiers.amountCents));
@@ -2159,6 +2203,40 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const spotlightIsLive =
     spotlightPayload != null && currentSpotlightRow != null && currentSpotlightRow.startsAt.getTime() <= Date.now();
 
+  // Community Room unread badge: messages since this artist last
+  // visited the room (not their own, not deleted). No read marker yet
+  // means never visited — history is not unread, badge stays 0.
+  let communityUnreadCount = 0;
+  if (viewerArtistId != null) {
+    const readRows = await db
+      .select()
+      .from(schema.communityReads)
+      .where(eq(schema.communityReads.artistId, viewerArtistId))
+      .limit(1);
+    if (readRows[0]) {
+      const unreadRows = await db
+        .select({ id: schema.communityMessages.id })
+        .from(schema.communityMessages)
+        .where(
+          and(
+            gt(schema.communityMessages.id, readRows[0].lastReadMessageId),
+            ne(schema.communityMessages.artistId, viewerArtistId),
+            isNull(schema.communityMessages.deletedAt),
+          ),
+        );
+      communityUnreadCount = unreadRows.length;
+    }
+  }
+  // Founder Review queue: the reported community messages themselves.
+  const reportedCommunityMessages = new Map<number, { body: string; artistId: number }>();
+  if (viewerIsFounder && communityReportRows.length > 0) {
+    const rows = await db
+      .select()
+      .from(schema.communityMessages)
+      .where(inArray(schema.communityMessages.id, communityReportRows.map((r) => r.messageId)));
+    for (const row of rows) reportedCommunityMessages.set(row.id, { body: row.body, artistId: row.artistId });
+  }
+
   return {
     viewer,
     charts,
@@ -2243,6 +2321,23 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           };
         })
       : [],
+    communityReports: viewerIsFounder
+      ? communityReportRows.map((r) => {
+          const msg = reportedCommunityMessages.get(r.messageId);
+          return {
+            id: r.id,
+            messageId: r.messageId,
+            messageBody: msg ? msg.body : null,
+            authorName: msg ? (artistName.get(msg.artistId) ?? null) : null,
+            reporterName: r.reporterName,
+            reason: r.reason,
+            details: r.details,
+            status: r.status,
+            createdAt: r.createdAt.toISOString(),
+          };
+        })
+      : [],
+    communityUnreadCount,
     comments: commentRows.map((c) => {
       const ownerId = trackArtistId.get(c.trackId);
       return {
@@ -2367,7 +2462,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       liveNowCount: artistRows.filter((a) => a.isLive === 1).length,
       listeningNowCount: liveSessionRows.reduce((sum, s) => sum + (listeningNowBySession.get(s.id) ?? 0), 0),
       autoDjCount: liveSessionRows.filter((s) => s.autoDj === 1).length,
-      pendingReports: viewerIsFounder ? reportRows.filter((r) => r.status === "pending").length : 0,
+      pendingReports: viewerIsFounder
+        ? reportRows.filter((r) => r.status === "pending").length +
+          communityReportRows.filter((r) => r.status === "pending").length
+        : 0,
       boostCount: allBoosts.length,
       boostsGrossCents: viewerIsFounder ? boostsGrossTotal : 0,
       boostPlatformCutCents: viewerIsFounder ? boostPlatformCutTotal : 0,
@@ -5057,13 +5155,13 @@ export const Actions = {
   // limited, or (for DMs) not the caller's conversation. One entry per
   // requested item, same order; a single bad item never fails the batch.
   translateMessages: defineAction({
-    description: "Translates live-chat messages, direct messages and comments into the reader's language (en/es/pt/fr/de) by message id. Bodies are loaded server-side; results are cached per message and language. A null translatedBody means show the original. DM translations are only returned to the two artists in that conversation.",
+    description: "Translates live-chat messages, direct messages, comments and community-room messages into the reader's language (en/es/pt/fr/de) by message id. Bodies are loaded server-side; results are cached per message and language. A null translatedBody means show the original. DM translations are only returned to the two artists in that conversation.",
     request: z.object({
       targetLang: z.enum(["en", "es", "pt", "fr", "de"]),
       items: z
         .array(
           z.object({
-            kind: z.enum(["live_chat", "dm", "comment"]),
+            kind: z.enum(["live_chat", "dm", "comment", "community"]),
             id: z.number().int().positive(),
           }),
         )
@@ -5113,6 +5211,16 @@ export const Actions = {
           .from(schema.comments)
           .where(inArray(schema.comments.id, commentIds));
         for (const row of rows) bodies.set(keyOf("comment", row.id), row.body);
+      }
+      const communityIds = idsOf("community");
+      if (communityIds.length > 0) {
+        // Community messages are public — but a deleted message's words
+        // never translate or leak again.
+        const rows = await db
+          .select({ id: schema.communityMessages.id, body: schema.communityMessages.body })
+          .from(schema.communityMessages)
+          .where(and(inArray(schema.communityMessages.id, communityIds), isNull(schema.communityMessages.deletedAt)));
+        for (const row of rows) bodies.set(keyOf("community", row.id), row.body);
       }
       const dmIds = idsOf("dm");
       if (dmIds.length > 0) {
@@ -5259,6 +5367,332 @@ export const Actions = {
           (item) => results.get(keyOf(item.kind, item.id)) ?? blank(item.kind, item.id),
         ),
       };
+    },
+  }),
+
+  // The Community Room (White's order, 2026-12-15): one open chatroom
+  // for the whole platform at the top of the Community tab. Guests read;
+  // signed-in artists post under their artist name. History persists,
+  // auto-translate rides the same system as live chat, reports land in
+  // the founder's Review queue. This is NOT the shelved talk-rooms
+  // blueprint — one room, everybody in.
+  getCommunityRoom: defineAction({
+    description: "Loads the Community Room: the founder's pinned welcome, the latest messages (or an older page with beforeId), how many people are in the room right now, and the signed-in artist's unread count. Guests can read; posting needs an artist account. Passing presenceKey heartbeats this browser as present.",
+    request: z.object({
+      beforeId: z.number().int().positive().optional(),
+      presenceKey: z.string().trim().min(1).max(80).optional(),
+    }),
+    response: z.object({
+      pin: z.object({ body: z.string(), isDefault: z.boolean() }),
+      messages: z.array(communityMessageOut),
+      hasOlder: z.boolean(),
+      presenceCount: z.number(),
+      unreadCount: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      if (args.presenceKey) {
+        await db
+          .delete(schema.communityPresence)
+          .where(lt(schema.communityPresence.lastSeenAt, new Date(now.getTime() - COMMUNITY_PRESENCE_WINDOW_MS * 4)));
+        const existing = await db
+          .select()
+          .from(schema.communityPresence)
+          .where(eq(schema.communityPresence.presenceKey, args.presenceKey))
+          .limit(1);
+        if (existing[0]) {
+          await db
+            .update(schema.communityPresence)
+            .set({ lastSeenAt: now })
+            .where(eq(schema.communityPresence.id, existing[0].id));
+        } else {
+          await db.insert(schema.communityPresence).values({ presenceKey: args.presenceKey, lastSeenAt: now });
+        }
+      }
+      const present = await db
+        .select({ id: schema.communityPresence.id })
+        .from(schema.communityPresence)
+        .where(gte(schema.communityPresence.lastSeenAt, new Date(now.getTime() - COMMUNITY_PRESENCE_WINDOW_MS)));
+
+      const pinRows = await db.select().from(schema.communityPin).limit(1);
+      const pin = pinRows[0]
+        ? { body: pinRows[0].body, isDefault: false }
+        : { body: COMMUNITY_DEFAULT_PIN, isDefault: true };
+
+      const rows = await db
+        .select()
+        .from(schema.communityMessages)
+        .where(args.beforeId ? lt(schema.communityMessages.id, args.beforeId) : undefined)
+        .orderBy(desc(schema.communityMessages.id))
+        .limit(COMMUNITY_PAGE_SIZE + 1);
+      const hasOlder = rows.length > COMMUNITY_PAGE_SIZE;
+      const page = rows.slice(0, COMMUNITY_PAGE_SIZE).reverse();
+
+      const artistIds = [...new Set(page.map((m) => m.artistId))];
+      const artistRows = artistIds.length
+        ? await db.select().from(schema.artists).where(inArray(schema.artists.id, artistIds))
+        : [];
+      const artistById = new Map(artistRows.map((a) => [a.id, a]));
+      const messages = [];
+      for (const m of page) {
+        const artist = artistById.get(m.artistId);
+        messages.push({
+          id: m.id,
+          artistId: m.artistId,
+          artistName: artist?.name ?? "Unknown artist",
+          avatarUrl: artist?.avatarBlobKey ? await ctx.blobs.getUrl(artist.avatarBlobKey) : null,
+          isFounder: artist?.isFounder === 1,
+          isHost: artist?.isHost === 1 || artist?.isFounder === 1,
+          body: m.deletedAt ? "" : m.body,
+          deleted: m.deletedAt != null,
+          createdAt: m.createdAt.toISOString(),
+        });
+      }
+
+      let unreadCount = 0;
+      const myArtistId = ctx.user?.artistId ?? null;
+      if (myArtistId != null) {
+        const readRows = await db
+          .select()
+          .from(schema.communityReads)
+          .where(eq(schema.communityReads.artistId, myArtistId))
+          .limit(1);
+        if (readRows[0]) {
+          const unreadRows = await db
+            .select({ id: schema.communityMessages.id })
+            .from(schema.communityMessages)
+            .where(
+              and(
+                gt(schema.communityMessages.id, readRows[0].lastReadMessageId),
+                ne(schema.communityMessages.artistId, myArtistId),
+                isNull(schema.communityMessages.deletedAt),
+              ),
+            );
+          unreadCount = unreadRows.length;
+        }
+      }
+
+      return { pin, messages, hasOlder, presenceCount: present.length, unreadCount };
+    },
+  }),
+
+  postCommunityMessage: defineAction({
+    description: "Posts one message to the Community Room under the signed-in artist's name. Guests read only — posting needs an artist account, so every word has a name on it.",
+    request: z.object({ body: z.string().trim().min(1).max(COMMUNITY_MAX_BODY_CHARS) }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const now = Date.now();
+      const recent = await db
+        .select()
+        .from(schema.communityMessages)
+        .where(
+          and(
+            eq(schema.communityMessages.artistId, myArtistId),
+            gte(schema.communityMessages.createdAt, new Date(now - COMMUNITY_RATE_WINDOW_MS)),
+          ),
+        )
+        .orderBy(desc(schema.communityMessages.id));
+      const last = recent[0];
+      if (last && now - last.createdAt.getTime() < COMMUNITY_MIN_GAP_MS) {
+        throw new Error("Easy — give the room a breath between messages.");
+      }
+      if (recent.length >= COMMUNITY_RATE_LIMIT) {
+        throw new Error("That's a lot of messages in a minute — give the room a breath.");
+      }
+      const [row] = await db
+        .insert(schema.communityMessages)
+        .values({ artistId: myArtistId, body: args.body })
+        .returning();
+      if (!row) throw new Error("postCommunityMessage: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteCommunityMessage: defineAction({
+    description: "Removes one Community Room message. The artist who wrote it can delete it, and so can the founder. The words are gone for good; a tombstone stays in the thread.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const rows = await db
+        .select()
+        .from(schema.communityMessages)
+        .where(eq(schema.communityMessages.id, args.id))
+        .limit(1);
+      const message = rows[0];
+      if (!message || message.deletedAt) return { ok: true };
+      let allowed = message.artistId === myArtistId;
+      if (!allowed) {
+        const me = await db.select().from(schema.artists).where(eq(schema.artists.id, myArtistId)).limit(1);
+        if (me[0]?.isFounder === 1) allowed = true;
+      }
+      if (!allowed) {
+        throw new Error("That's not your message to delete — only the artist who wrote it or the founder can remove it.");
+      }
+      await db
+        .update(schema.communityMessages)
+        .set({ deletedAt: new Date() })
+        .where(eq(schema.communityMessages.id, args.id));
+      await db
+        .delete(schema.messageTranslations)
+        .where(
+          and(
+            eq(schema.messageTranslations.kind, "community"),
+            eq(schema.messageTranslations.messageId, args.id),
+          ),
+        );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  reportCommunityMessage: defineAction({
+    description: "Files a report on a Community Room message into the founder's Review queue. Signed-in artists only, and never on your own message.",
+    request: z.object({
+      messageId: z.number().int().positive(),
+      reason: z.enum(["harassment", "spam", "other"]),
+      details: z.string().trim().max(400).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const rows = await db
+        .select()
+        .from(schema.communityMessages)
+        .where(eq(schema.communityMessages.id, args.messageId))
+        .limit(1);
+      const message = rows[0];
+      if (!message || message.deletedAt) throw new Error("That message doesn't exist anymore.");
+      if (message.artistId === myArtistId) {
+        throw new Error("That's your own message — you can delete it instead.");
+      }
+      const existing = await db
+        .select()
+        .from(schema.communityReports)
+        .where(
+          and(
+            eq(schema.communityReports.messageId, args.messageId),
+            eq(schema.communityReports.reporterArtistId, myArtistId),
+            eq(schema.communityReports.status, "pending"),
+          ),
+        )
+        .limit(1);
+      if (existing[0]) return { id: existing[0].id };
+      const me = await db.select().from(schema.artists).where(eq(schema.artists.id, myArtistId)).limit(1);
+      const [row] = await db
+        .insert(schema.communityReports)
+        .values({
+          messageId: args.messageId,
+          reporterArtistId: myArtistId,
+          reporterName: me[0]?.name ?? ctx.user?.displayName ?? "",
+          reason: args.reason,
+          details: args.details,
+        })
+        .returning();
+      if (!row) throw new Error("reportCommunityMessage: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  resolveCommunityReport: defineAction({
+    description: "Resolves a community-message report in the founder's Review queue: 'removed' deletes the message for good, 'dismissed' closes the report and leaves the message up.",
+    request: z.object({
+      reportId: z.number().int().positive(),
+      decision: z.enum(["removed", "dismissed"]),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
+      const rows = await db
+        .select()
+        .from(schema.communityReports)
+        .where(eq(schema.communityReports.id, args.reportId))
+        .limit(1);
+      const report = rows[0];
+      if (!report) throw new Error("That report doesn't exist anymore.");
+      if (args.decision === "removed") {
+        await db
+          .update(schema.communityMessages)
+          .set({ deletedAt: new Date() })
+          .where(eq(schema.communityMessages.id, report.messageId));
+        await db
+          .delete(schema.messageTranslations)
+          .where(
+            and(
+              eq(schema.messageTranslations.kind, "community"),
+              eq(schema.messageTranslations.messageId, report.messageId),
+            ),
+          );
+        const siblings = await db
+          .select()
+          .from(schema.communityReports)
+          .where(eq(schema.communityReports.messageId, report.messageId));
+        for (const s of siblings) {
+          if (s.status === "pending") {
+            await db.update(schema.communityReports).set({ status: "removed" }).where(eq(schema.communityReports.id, s.id));
+          }
+        }
+      }
+      await db.update(schema.communityReports).set({ status: args.decision }).where(eq(schema.communityReports.id, args.reportId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  markCommunityRead: defineAction({
+    description: "Marks the Community Room read up to a message for the signed-in artist, clearing their Community tab unread badge.",
+    request: z.object({ upToId: z.number().int().nonnegative() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const existing = await db
+        .select()
+        .from(schema.communityReads)
+        .where(eq(schema.communityReads.artistId, myArtistId))
+        .limit(1);
+      if (existing[0]) {
+        if (args.upToId > existing[0].lastReadMessageId) {
+          await db
+            .update(schema.communityReads)
+            .set({ lastReadMessageId: args.upToId, updatedAt: new Date() })
+            .where(eq(schema.communityReads.id, existing[0].id));
+        }
+      } else {
+        await db
+          .insert(schema.communityReads)
+          .values({ artistId: myArtistId, lastReadMessageId: args.upToId, updatedAt: new Date() });
+      }
+      return { ok: true };
+    },
+  }),
+
+  setCommunityPin: defineAction({
+    description: "Founder-only: sets the pinned welcome at the top of the Community Room.",
+    request: z.object({ body: z.string().trim().min(1).max(300) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
+      const existing = await db.select().from(schema.communityPin).limit(1);
+      if (existing[0]) {
+        await db
+          .update(schema.communityPin)
+          .set({ body: args.body, updatedAt: new Date() })
+          .where(eq(schema.communityPin.id, existing[0].id));
+      } else {
+        await db.insert(schema.communityPin).values({ id: 1, body: args.body, updatedAt: new Date() });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 
@@ -5520,6 +5954,31 @@ export const Actions = {
               queueRows.map((q) => q.id),
             ),
           );
+      }
+
+      // Community Room: their messages go with them (ownership promise),
+      // plus their cached translations, reports they filed or that were
+      // filed on their messages, their read marker and presence.
+      if (artistId != null) {
+        const myCommunity = await db
+          .select({ id: schema.communityMessages.id })
+          .from(schema.communityMessages)
+          .where(eq(schema.communityMessages.artistId, artistId));
+        const myCommunityIds = myCommunity.map((m) => m.id);
+        if (myCommunityIds.length > 0) {
+          await db
+            .delete(schema.messageTranslations)
+            .where(
+              and(
+                eq(schema.messageTranslations.kind, "community"),
+                inArray(schema.messageTranslations.messageId, myCommunityIds),
+              ),
+            );
+          await db.delete(schema.communityReports).where(inArray(schema.communityReports.messageId, myCommunityIds));
+          await db.delete(schema.communityMessages).where(inArray(schema.communityMessages.id, myCommunityIds));
+        }
+        await db.delete(schema.communityReports).where(eq(schema.communityReports.reporterArtistId, artistId));
+        await db.delete(schema.communityReads).where(eq(schema.communityReads.artistId, artistId));
       }
 
       // The songs, the profile, then the account and its sessions.

@@ -91,6 +91,7 @@ type Artist = Platform["artists"][number];
 type Track = Platform["tracks"][number];
 type Tip = Platform["tips"][number];
 type Report = Platform["reports"][number];
+type CommunityReport = Platform["communityReports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
 type Spotlight = NonNullable<Platform["spotlight"]>;
@@ -1553,7 +1554,7 @@ export function App() {
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
             <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
-            <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} />
+            <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} badge={tab === "community" ? 0 : (data?.communityUnreadCount ?? 0)} badgeLabel={tr("{a} new community messages", { a: data?.communityUnreadCount ?? 0 })} />
             <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
           </div>
         </nav>
@@ -1705,6 +1706,10 @@ export function App() {
 
         {!authView && data && tab === "community" && (
           <CommunityTab
+            viewer={viewer}
+            voterKey={voterKey}
+            onGoSignup={goToSignup}
+            onNeedProfile={() => openMyProfile()}
             viewerArtistId={viewer?.artistId ?? null}
             artists={data.artists}
             tracks={tracks}
@@ -3195,7 +3200,427 @@ function ArtistsTab({
   );
 }
 
+// The Community Room (White's order, 2026-12-15): one open chatroom for
+// the whole platform at the top of the Community tab. Guests read;
+// signed-in artists post under their artist name. History persists,
+// messages auto-translate into the reader's language, every message can
+// be reported into the founder's Review queue.
+type CommunityRoomData = ApiResponse<typeof api, "getCommunityRoom">;
+type CommunityMessage = CommunityRoomData["messages"][number];
+
+const COMMUNITY_REPORT_REASONS: { value: "harassment" | "spam" | "other"; label: string }[] = [
+  { value: "harassment", label: "Hate or harassment" },
+  { value: "spam", label: "Spam or fake" },
+  { value: "other", label: "Something else" },
+];
+
+function communityReportReasonLabel(reason: string): string {
+  const found = COMMUNITY_REPORT_REASONS.find((r) => r.value === reason);
+  return found ? tr(found.label) : reason;
+}
+
+function CommunityRoom({
+  viewer,
+  viewerIsFounder,
+  voterKey,
+  onSeeArtist,
+  onGoSignup,
+  onNeedProfile,
+}: {
+  viewer: Viewer | null;
+  viewerIsFounder: boolean;
+  voterKey: string;
+  onSeeArtist: (artistId: number) => void;
+  onGoSignup: () => void;
+  onNeedProfile: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [older, setOlder] = useState<CommunityMessage[]>([]);
+  const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [reportForId, setReportForId] = useState<number | null>(null);
+  const [reportReason, setReportReason] = useState<"harassment" | "spam" | "other">("harassment");
+  const [reportDetails, setReportDetails] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [editingPin, setEditingPin] = useState(false);
+  const [pinDraft, setPinDraft] = useState("");
+  const [newBelow, setNewBelow] = useState(0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atBottomRef = useRef(true);
+  const firstLoadRef = useRef(true);
+  const lastSeenIdRef = useRef(0);
+
+  const room = useQuery({
+    queryKey: ["communityRoom"],
+    queryFn: () => api.getCommunityRoom({ presenceKey: voterKey }),
+    refetchInterval: 5000,
+  });
+  const data = room.data;
+  const myArtistId = viewer?.artistId ?? null;
+
+  const messages = useMemo(() => {
+    const byId = new Map<number, CommunityMessage>();
+    for (const m of older) byId.set(m.id, m);
+    for (const m of data?.messages ?? []) byId.set(m.id, m);
+    return [...byId.values()].sort((a, b) => a.id - b.id);
+  }, [older, data?.messages]);
+  const latestId = messages.length ? messages[messages.length - 1]!.id : 0;
+  const hasOlder = olderHasMore ?? data?.hasOlder ?? false;
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    atBottomRef.current = true;
+    setNewBelow(0);
+  };
+
+  // Auto-scroll when new messages land and the reader is at the bottom;
+  // when they've scrolled up to read history, count what's new below.
+  useEffect(() => {
+    if (!data) return;
+    if (firstLoadRef.current) {
+      firstLoadRef.current = false;
+      lastSeenIdRef.current = latestId;
+      requestAnimationFrame(scrollToBottom);
+      return;
+    }
+    if (latestId > lastSeenIdRef.current) {
+      const fresh = messages.filter((m) => m.id > lastSeenIdRef.current).length;
+      lastSeenIdRef.current = latestId;
+      if (atBottomRef.current) requestAnimationFrame(scrollToBottom);
+      else setNewBelow((n) => n + fresh);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestId, data]);
+
+  // Viewing the room marks it read — the Community tab badge clears.
+  const markRead = useMutation({
+    mutationFn: (upToId: number) => api.markCommunityRead({ upToId }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
+  const markedRef = useRef(0);
+  useEffect(() => {
+    if (myArtistId != null && latestId > markedRef.current) {
+      markedRef.current = latestId;
+      markRead.mutate(latestId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myArtistId, latestId]);
+
+  const invalidateRoom = () => {
+    void queryClient.invalidateQueries({ queryKey: ["communityRoom"] });
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+  };
+
+  const post = useMutation({
+    mutationFn: () => api.postCommunityMessage({ body: body.trim() }),
+    onSuccess: () => {
+      setBody("");
+      setError("");
+      atBottomRef.current = true;
+      invalidateRoom();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That message didn't post.")),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteCommunityMessage({ id }),
+    onSuccess: () => {
+      setConfirmDeleteId(null);
+      setOlder((prev) => prev.map((m) => (m.id === confirmDeleteId ? { ...m, deleted: true, body: "" } : m)));
+      invalidateRoom();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't delete that message.")),
+  });
+
+  const report = useMutation({
+    mutationFn: (messageId: number) =>
+      api.reportCommunityMessage({ messageId, reason: reportReason, details: reportDetails.trim() }),
+    onSuccess: () => {
+      setReportForId(null);
+      setReportDetails("");
+      setNotice(tr("Reported — White Majik reviews every report himself."));
+      invalidateRoom();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't send that report.")),
+  });
+
+  const savePin = useMutation({
+    mutationFn: () => api.setCommunityPin({ body: pinDraft.trim() }),
+    onSuccess: () => {
+      setEditingPin(false);
+      invalidateRoom();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't save the pinned welcome.")),
+  });
+
+  const loadOlder = async () => {
+    const first = messages[0];
+    if (!first || loadingOlder) return;
+    setLoadingOlder(true);
+    const el = scrollRef.current;
+    const prevHeight = el?.scrollHeight ?? 0;
+    try {
+      const page = await api.getCommunityRoom({ beforeId: first.id, presenceKey: voterKey });
+      setOlder((prev) => {
+        const byId = new Map(prev.map((m) => [m.id, m]));
+        for (const m of page.messages) byId.set(m.id, m);
+        return [...byId.values()].sort((a, b) => a.id - b.id);
+      });
+      setOlderHasMore(page.hasOlder);
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop += el.scrollHeight - prevHeight;
+      });
+    } catch {
+      setError(tr("Couldn't load older messages."));
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!body.trim()) { setError(tr("Write something first.")); return; }
+    setError("");
+    setNotice("");
+    post.mutate();
+  };
+
+  const presenceCount = data?.presenceCount ?? 0;
+
+  return (
+    <LiveSection
+      id="community-room"
+      className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+      icon={<Users size={15} className="shrink-0 text-[var(--accent)]" />}
+      title={<span className="font-display tracking-wide">{tr("THE COMMUNITY ROOM")}</span>}
+      badge={
+        presenceCount > 0 ? (
+          <span className="shrink-0 rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+            {tr("{a} in the room", { a: presenceCount })}
+          </span>
+        ) : undefined
+      }
+    >
+      {/* Rules on the door */}
+      <p className="flex items-start gap-2 text-xs font-semibold text-[var(--dim)]">
+        <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
+        <span>{tr("No hate. No discrimination. Respect each other — this is home.")}</span>
+      </p>
+
+      {/* Pinned founder welcome */}
+      <div className="mt-2 rounded-[var(--radius)] border border-[var(--gold)]/50 bg-black/30 px-3 py-2.5">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--gold)]">📌 {tr("Pinned")}</p>
+        {editingPin ? (
+          <form
+            onSubmit={(e) => { e.preventDefault(); if (pinDraft.trim()) savePin.mutate(); }}
+            className="mt-1.5 space-y-2"
+          >
+            <textarea
+              aria-label={tr("Pinned welcome")}
+              {...FIELDS.setCommunityPin.body}
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value)}
+              rows={2}
+              className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+            />
+            <div className="flex gap-2">
+              <button type="submit" disabled={savePin.isPending} className="rounded-[var(--radius)] bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Save pin")}</button>
+              <button type="button" onClick={() => setEditingPin(false)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">{tr("Cancel")}</button>
+            </div>
+          </form>
+        ) : (
+          <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">
+            {data ? (data.pin.isDefault ? tr(data.pin.body) : data.pin.body) : tr("Welcome home — AI music has a home with us. — White Majik, founder")}
+            {viewerIsFounder && data && (
+              <button
+                type="button"
+                aria-label={tr("Edit pinned welcome")}
+                onClick={() => { setPinDraft(data.pin.body); setEditingPin(true); }}
+                className="ml-2 inline-flex align-middle text-[var(--dim)]"
+              >
+                <Pencil size={13} />
+              </button>
+            )}
+          </p>
+        )}
+      </div>
+
+      {/* Messages */}
+      <div className="relative mt-2">
+        <div
+          ref={scrollRef}
+          onScroll={() => {
+            const el = scrollRef.current;
+            if (!el) return;
+            atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+            if (atBottomRef.current) setNewBelow(0);
+          }}
+          className="max-h-[26rem] space-y-3 overflow-y-auto pr-1"
+          aria-live="polite"
+          aria-label={tr("Community room messages")}
+        >
+          {hasOlder && (
+            <div className="text-center">
+              <button
+                type="button"
+                disabled={loadingOlder}
+                onClick={() => void loadOlder()}
+                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+              >
+                {loadingOlder ? tr("Loading…") : tr("Load older messages")}
+              </button>
+            </div>
+          )}
+          {room.isPending && <p className="py-6 text-center text-sm text-[var(--dim)]">{tr("Opening the room…")}</p>}
+          {room.error && <p className="py-6 text-center text-sm text-[var(--accent)]">{tr("The room couldn't load.")}</p>}
+          {data && messages.length === 0 && (
+            <p className="py-6 text-center text-sm text-[var(--dim)]">{tr("No messages yet — say the first word in the room.")}</p>
+          )}
+          {messages.map((m) => {
+            const mine = myArtistId != null && m.artistId === myArtistId;
+            return (
+              <div key={m.id} className="flex items-start gap-2.5">
+                <button type="button" onClick={() => onSeeArtist(m.artistId)} aria-label={m.artistName} className="shrink-0">
+                  <img src={m.avatarUrl ?? defaultAvatar} alt="" className="h-9 w-9 rounded-full object-cover" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm leading-snug">
+                    <button type="button" onClick={() => onSeeArtist(m.artistId)} className="font-bold text-[var(--text)]">
+                      {m.artistName}
+                    </button>
+                    {m.isFounder && (
+                      <span className="rounded-full bg-[var(--gold)] px-1.5 py-0.5 text-[10px] font-bold text-black">{tr("FOUNDER")}</span>
+                    )}
+                    {!m.isFounder && m.isHost && (
+                      <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("HOST")}</span>
+                    )}
+                    <span className="text-[11px] text-[var(--dim)]">
+                      {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
+                      {new Date(m.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}
+                    </span>
+                    {!m.deleted && myArtistId != null && !mine && (
+                      <button
+                        type="button"
+                        aria-label={tr("Report this message")}
+                        onClick={() => { setReportForId(reportForId === m.id ? null : m.id); setNotice(""); }}
+                        className="ml-auto shrink-0 p-1 text-[var(--dim)]"
+                      >
+                        <Flag size={13} />
+                      </button>
+                    )}
+                    {!m.deleted && (mine || viewerIsFounder) && (
+                      confirmDeleteId === m.id ? (
+                        <button
+                          type="button"
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(m.id)}
+                          className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50"
+                        >
+                          {tr("Delete for good?")}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={tr("Delete this message")}
+                          onClick={() => setConfirmDeleteId(m.id)}
+                          className="ml-auto shrink-0 p-1 text-[var(--dim)]"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )
+                    )}
+                  </p>
+                  {m.deleted ? (
+                    <p className="text-sm italic text-[var(--dim)]">{tr("Message removed")}</p>
+                  ) : (
+                    <TranslatedBody kind="community" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug text-[#e6e6e9]" />
+                  )}
+                  {reportForId === m.id && (
+                    <form
+                      onSubmit={(e) => { e.preventDefault(); report.mutate(m.id); }}
+                      className="mt-2 space-y-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-2.5"
+                    >
+                      <label className="block text-xs font-semibold" htmlFor={`community-report-reason-${m.id}`}>{tr("Why are you reporting this message?")}</label>
+                      <select
+                        id={`community-report-reason-${m.id}`}
+                        value={reportReason}
+                        onChange={(e) => setReportReason(e.target.value as "harassment" | "spam" | "other")}
+                        className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
+                      >
+                        {COMMUNITY_REPORT_REASONS.map((r) => (
+                          <option key={r.value} value={r.value}>{tr(r.label)}</option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label={tr("Report details")}
+                        {...FIELDS.reportCommunityMessage.details}
+                        value={reportDetails}
+                        onChange={(e) => setReportDetails(e.target.value)}
+                        placeholder={tr("Anything that helps the review (optional)")}
+                        className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                      />
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={report.isPending} className="rounded-[var(--radius)] bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Send report")}</button>
+                        <button type="button" onClick={() => setReportForId(null)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">{tr("Cancel")}</button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {newBelow > 0 && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] shadow-lg"
+          >
+            {newBelow === 1 ? tr("{a} new message ↓", { a: newBelow }) : tr("{a} new messages ↓", { a: newBelow })}
+          </button>
+        )}
+      </div>
+
+      {notice && <p role="status" className="mt-2 text-sm font-semibold text-[var(--accent)]">{notice}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+
+      {/* Composer: artists post, guests get the door */}
+      {myArtistId != null ? (
+        <form onSubmit={submit} className="sticky bottom-0 mt-3 flex gap-2 bg-[var(--surface)] pb-1 pt-2">
+          <input
+            aria-label={tr("Community room message")}
+            {...FIELDS.postCommunityMessage.body}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder={tr("Talk to the room…")}
+            className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+          />
+          <button type="submit" disabled={post.isPending} className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <Send size={15} /> {tr("Send")}
+          </button>
+        </form>
+      ) : viewer ? (
+        <button type="button" onClick={onNeedProfile} className="mt-3 w-full rounded-[var(--radius)] border border-[var(--border)] px-3 py-2.5 text-sm font-semibold">
+          {tr("Create your artist profile to talk in the room")}
+        </button>
+      ) : (
+        <button type="button" onClick={onGoSignup} className="mt-3 w-full rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+          {tr("Join free to talk in the room")}
+        </button>
+      )}
+    </LiveSection>
+  );
+}
+
 function CommunityTab({
+  viewer,
+  voterKey,
+  onGoSignup,
+  onNeedProfile,
   viewerArtistId,
   artists,
   tracks,
@@ -3209,6 +3634,10 @@ function CommunityTab({
   onGoListen,
   onSeeArtist,
 }: {
+  viewer: Viewer | null;
+  voterKey: string;
+  onGoSignup: () => void;
+  onNeedProfile: () => void;
   viewerArtistId: number | null;
   artists: Artist[];
   tracks: Track[];
@@ -3235,6 +3664,15 @@ function CommunityTab({
       <HowItWorks lead={tr("Comment, react, and follow the artists you ride for.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">{tr("This is where listeners talk. Comment on any track, hit it with a reaction — Fire, Love, Hype or Respect — and follow the artists you want to hear more from. Artists see the love in their counts.")}</p>
       </HowItWorks>
+
+      <CommunityRoom
+        viewer={viewer}
+        viewerIsFounder={viewerArtistId != null && artists.some((a) => a.id === viewerArtistId && a.isFounder)}
+        voterKey={voterKey}
+        onSeeArtist={onSeeArtist}
+        onGoSignup={onGoSignup}
+        onNeedProfile={onNeedProfile}
+      />
 
       <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
         <label htmlFor="community-listener-name" className="shrink-0 text-sm font-semibold">{tr("Your name")}</label>
@@ -3707,7 +4145,9 @@ function ProfileView({
   }
 
   const isOwnProfile = viewer?.artistId === artist.id;
-  const pendingReports = data.reports.filter((r) => r.status === "pending").length;
+  const pendingReports =
+    data.reports.filter((r) => r.status === "pending").length +
+    data.communityReports.filter((r) => r.status === "pending").length;
   const ownTracks = tracks.filter((t) => t.artistId === artist.id);
   const viewerTracks = tracks.filter((t) => t.artistId === viewer?.artistId);
   const submittableHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && (liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
@@ -4025,7 +4465,7 @@ function ProfileView({
       {activeTab === "review" && isOwnProfile && artist.isFounder && (
         <div className="mt-8">
           <h3 className="font-display text-lg">{tr("REVIEW QUEUE")} {pendingReports > 0 ? tr("({a} waiting)", { a: pendingReports }) : tr("— clear")}</h3>
-          <ReviewTab reports={data.reports} artists={data.artists} tracks={data.tracks} freeHostMonths={data.freeHostMonths} founderSpotlight={data.founderSpotlight} onPlayTrack={onPlayTrack} />
+          <ReviewTab reports={data.reports} communityReports={data.communityReports} artists={data.artists} tracks={data.tracks} freeHostMonths={data.freeHostMonths} founderSpotlight={data.founderSpotlight} onPlayTrack={onPlayTrack} />
         </div>
       )}
 
@@ -8250,7 +8690,7 @@ function toLocalInputValue(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight, onPlayTrack }: { reports: Report[]; artists: Artist[]; tracks: Track[]; freeHostMonths: FreeHostMonth[]; founderSpotlight: Spotlight | null; onPlayTrack: (trackId: number) => void }) {
+function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths, founderSpotlight, onPlayTrack }: { reports: Report[]; communityReports: CommunityReport[]; artists: Artist[]; tracks: Track[]; freeHostMonths: FreeHostMonth[]; founderSpotlight: Spotlight | null; onPlayTrack: (trackId: number) => void }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
@@ -8383,6 +8823,18 @@ function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight,
 
   const pending = reports.filter((r) => r.status === "pending");
   const reviewed = reports.filter((r) => r.status !== "pending");
+  const communityPending = communityReports.filter((r) => r.status === "pending");
+  const communityReviewed = communityReports.filter((r) => r.status !== "pending");
+  const [confirmCommunityRemoveId, setConfirmCommunityRemoveId] = useState<number | null>(null);
+  const resolveCommunity = useMutation({
+    mutationFn: (args: { reportId: number; decision: "removed" | "dismissed" }) => api.resolveCommunityReport(args),
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't update that report.")),
+    onSettled: () => {
+      setConfirmCommunityRemoveId(null);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+      void queryClient.invalidateQueries({ queryKey: ["communityRoom"] });
+    },
+  });
 
   return (
     <section aria-label={tr("Report review queue")} className="pt-4">
@@ -8456,6 +8908,58 @@ function ReviewTab({ reports, artists, tracks, freeHostMonths, founderSpotlight,
             ))}
           </ul>
         </>
+      )}
+
+      {/* Community Room message reports — same queue, same call: remove
+          the message for good or dismiss and leave it up. */}
+      <h3 className="mt-8 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Community room reports")}</h3>
+      {communityPending.length === 0 && <p className="mt-3 text-sm text-[var(--dim)]">{tr("No community reports waiting.")}</p>}
+      <ul className="mt-3 space-y-2">
+        {communityPending.map((report) => (
+          <li key={report.id} className="px-4 py-3">
+            <p className="text-sm">
+              <span className="font-semibold">{report.authorName ?? tr("Unknown artist")}</span>
+              <span className="text-[var(--dim)]"> · {tr("Community Room")}</span>
+            </p>
+            {report.messageBody && <p className="mt-1 text-sm text-[#cfcfd4]">“{report.messageBody}”</p>}
+            <p className="mt-1 text-sm font-semibold text-[var(--accent)]">{communityReportReasonLabel(report.reason)}</p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">
+              {tr("Reported by")} {report.reporterName} · {new Date(report.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
+            </p>
+            {report.details && <p className="mt-1 text-sm text-[#cfcfd4]">“{report.details}”</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {confirmCommunityRemoveId === report.id ? (
+                <button type="button" disabled={resolveCommunity.isPending} onClick={() => resolveCommunity.mutate({ reportId: report.id, decision: "removed" })} className="rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+                  {tr("Tap again to remove this message for good")}</button>
+              ) : (
+                <button type="button" onClick={() => setConfirmCommunityRemoveId(report.id)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)]">
+                  <Trash2 size={14} />  {tr("Remove message")}</button>
+              )}
+              <button type="button" disabled={resolveCommunity.isPending} onClick={() => resolveCommunity.mutate({ reportId: report.id, decision: "dismissed" })} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold disabled:opacity-50">
+                {tr("Dismiss — message stays up")}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {communityReviewed.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {communityReviewed.map((report) => (
+            <li key={report.id} className="px-4 py-3 opacity-75">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm">
+                  <span className="font-semibold">{report.authorName ?? tr("Unknown artist")}</span>
+                  <span className="text-[var(--dim)]"> · {tr("Community Room")}</span>
+                </p>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${report.status === "removed" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                  {report.status === "removed" ? tr("MESSAGE REMOVED") : tr("DISMISSED")}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-[var(--dim)]">
+                {communityReportReasonLabel(report.reason)}  {tr("· Reported by")} {report.reporterName} · {new Date(report.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
+              </p>
+            </li>
+          ))}
+        </ul>
       )}
 
       {/* Founder-only free host months — only the founder ever sees this tab. */}

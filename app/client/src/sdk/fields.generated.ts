@@ -1310,6 +1310,81 @@ export const FIELDS: ActionFields<typeof Actions> = {
       }
     }
   },
+  "getCommunityRoom": {
+    "beforeId": {
+      "name": "beforeId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "presenceKey": {
+      "name": "presenceKey",
+      "minLength": 1,
+      "maxLength": 80
+    }
+  },
+  "postCommunityMessage": {
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
+    }
+  },
+  "deleteCommunityMessage": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "reportCommunityMessage": {
+    "messageId": {
+      "name": "messageId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "reason": {
+      "name": "reason"
+    },
+    "details": {
+      "name": "details",
+      "maxLength": 400
+    }
+  },
+  "resolveCommunityReport": {
+    "reportId": {
+      "name": "reportId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "decision": {
+      "name": "decision"
+    }
+  },
+  "markCommunityRead": {
+    "upToId": {
+      "name": "upToId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0
+    }
+  },
+  "setCommunityPin": {
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 300
+    }
+  },
   "deleteMyProfile": {
     "confirmName": {
       "name": "confirmName",

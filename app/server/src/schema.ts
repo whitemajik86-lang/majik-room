@@ -529,7 +529,7 @@ export const messageTranslations = sqliteTable(
   "message_translations",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    kind: text("kind", { enum: ["live_chat", "dm", "comment"] }).notNull(),
+    kind: text("kind", { enum: ["live_chat", "dm", "comment", "community"] }).notNull(),
     messageId: integer("message_id").notNull(),
     targetLang: text("target_lang").notNull(),
     sourceLang: text("source_lang"),
@@ -542,3 +542,80 @@ export const messageTranslations = sqliteTable(
     uniqueIndex("message_translations_unique_idx").on(table.kind, table.messageId, table.targetLang),
   ],
 );
+
+// The Community Room (White's order, 2026-12-15): one open chatroom for
+// the whole platform, at the top of the Community tab. Guests read;
+// signed-in artists post under their artist name (accountability).
+// History persists. Deletion is soft (deleted_at) so moderation leaves
+// a tombstone in the thread instead of a hole; the body is never sent
+// again once deleted. Deleting your profile hard-deletes your messages
+// (the ownership promise — nothing of yours stays behind).
+export const communityMessages = sqliteTable("community_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  body: text("body").notNull(),
+  deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Reports on community messages — same founder Review queue as track
+// reports, separate table because a message is not a track. 'removed'
+// soft-deletes the message; 'dismissed' leaves it up.
+export const communityReports = sqliteTable("community_reports", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  messageId: integer("message_id").notNull(),
+  reporterArtistId: integer("reporter_artist_id").notNull(),
+  reporterName: text("reporter_name").notNull().default(""),
+  reason: text("reason", { enum: ["harassment", "spam", "other"] })
+    .notNull()
+    .default("other"),
+  details: text("details").notNull().default(""),
+  status: text("status", { enum: ["pending", "removed", "dismissed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Per-artist read marker for the Community tab unread badge: messages
+// after last_read_message_id (not your own, not deleted) are unread.
+// No row yet = never visited = no badge (history is not "unread").
+export const communityReads = sqliteTable(
+  "community_reads",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    artistId: integer("artist_id").notNull(),
+    lastReadMessageId: integer("last_read_message_id").notNull().default(0),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("community_reads_artist_unique").on(table.artistId)],
+);
+
+// Room presence: one row per browser currently polling the room (guest
+// or artist). Rows older than the presence window stop counting.
+export const communityPresence = sqliteTable(
+  "community_presence",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    presenceKey: text("presence_key").notNull(),
+    lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("community_presence_key_unique").on(table.presenceKey)],
+);
+
+// The founder's pinned welcome at the top of the room. Single row
+// (id = 1); no row = the built-in welcome shows. Only the founder edits.
+export const communityPin = sqliteTable("community_pin", {
+  id: integer("id").primaryKey(),
+  body: text("body").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
