@@ -1590,7 +1590,11 @@ export function App() {
               <span className="fire-gradient-text">{tr("YOUR PLATFORM.")}</span>
             </h1>
             <span className="mt-4 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-[var(--gold)]">{tr("★ The City Is Burning ★")}</span>
-            {viewer && data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? (
+            {platform.isPending ? (
+              /* Hold the hero CTA until auth resolves — no "Become a
+                 Host" flash for a signed-in host on reload. */
+              <span aria-hidden="true" className="mt-4 inline-block h-9 w-48 animate-pulse rounded-full bg-black/40" />
+            ) : viewer && data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? (
               <button type="button" onClick={() => goTab("live")} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
                 <Radio size={14} />  {tr("Your station")}</button>
             ) : (
@@ -1968,13 +1972,15 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0 px-1 py-1 text-[11px] leading-tight tracking-[-0.02em] min-[480px]:text-[12px] sm:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
     >
       {icon}
-      <span className="flex max-w-full items-center gap-1">
-        <span className="min-w-0 truncate">{label}</span>
+      <span className="flex items-center gap-1">
+        <span className="whitespace-nowrap">{label}</span>
+        {/* Compact (main tab bar): badge floats at the corner so it never
+            steals label width. Profile tabs keep the inline badge. */}
         {badge != null && badge > 0 && (
-          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
+          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`${compact ? "absolute right-0.5 top-0.5" : ""} flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
             {badge}
           </span>
         )}
@@ -2399,6 +2405,7 @@ function TrackRow({
   championGenre,
   canModerate,
   highlighted,
+  isOwnTrack,
 }: {
   track: Track;
   championGenre?: string;
@@ -2422,6 +2429,8 @@ function TrackRow({
   canModerate?: boolean;
   // True when a /track/<id> link (or search hit) pointed at this row.
   highlighted?: boolean;
+  // Owner viewing their own track — no tipping/boosting yourself.
+  isOwnTrack?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [libHint, setLibHint] = useState("");
@@ -2524,12 +2533,16 @@ function TrackRow({
         <button type="button" aria-label={tr("Add {a} to your queue", { a: track.title })} onClick={() => requireName("queue")} disabled={queueMut.isPending} className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border disabled:opacity-50 ${queueAdded ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}>
           <ListOrdered size={17} className={queueAdded ? "" : "text-[var(--accent)]"} />
         </button>
-        <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
-          <BadgeDollarSign size={16} /> {tr("Tip")}
-        </button>
-        <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
-          <Zap size={16} /> {tr("Boost")}
-        </button>
+        {!isOwnTrack && (
+          <>
+            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+              <BadgeDollarSign size={16} /> {tr("Tip")}
+            </button>
+            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+              <Zap size={16} /> {tr("Boost")}
+            </button>
+          </>
+        )}
         <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
           <Flag size={16} className="text-[var(--accent)]" />
         </button>
@@ -2963,6 +2976,18 @@ function TrophyCase({ artist }: { artist: Artist }) {
           <Trophy size={13} className="text-[var(--accent)]" />  {tr("TROPHY CASE —")} {artist.badges.length + artist.crowns.length}  {tr("EARNED")} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins}  {tr(artist.battleWins === 1 ? "battle win" : "battle wins")}</span>}
         </p>
         <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+          {/* Crowns are listed rows too, so rows in the case = the count. */}
+          {artist.crowns.map((c) => (
+            <li key={`crown-${c.genre}`} className="flex items-start gap-2 rounded bg-[var(--surface)] px-2 py-1.5">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
+                <Crown size={13} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-bold">{tr(c.genre)} {tr("BATTLE CHAMPION")}</span>
+                <span className="block text-[11px] leading-snug text-[var(--dim)]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""}</span>
+              </span>
+            </li>
+          ))}
           {artist.badges.map((b) => (
             <li key={b.key} className="flex items-start gap-2 rounded bg-[var(--surface)] px-2 py-1.5">
               <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${b.kind === "crown" ? "bg-[var(--accent)] text-[var(--on-accent)]" : b.kind === "trophy" ? "bg-[#1a0f08] text-[#ffb38a] ring-1 ring-[var(--accent)]" : "bg-[var(--surface2)] text-[var(--accent)]"}`}>
@@ -3940,6 +3965,7 @@ function ProfileView({
                   onArtist={() => onOpenArtist(track.artistId)}
                   highlighted={track.id === highlightTrackId}
                   championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
+                  isOwnTrack={isOwnProfile}
                   canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
                 />
               ))}
