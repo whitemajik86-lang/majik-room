@@ -616,12 +616,16 @@ export function App() {
   const viewerAvatar = viewer ? (data?.artists.find((a) => a.id === viewer.artistId)?.avatarUrl ?? defaultAvatar) : defaultAvatar;
   const liveArtists = useMemo(() => (data?.artists ?? []).filter((a) => a.isLive), [data]);
 
-  // "Submit a track" goes to the Live tab, tuned to the first live session
-  // when one is on air.
-  const goSubmitTrack = () => {
-    const firstLive = data?.liveSessions[0] ?? null;
-    if (firstLive) setTunedSessionId(firstLive.id);
-    setTab("live");
+  // The big header button is the upload door: a signed-in artist lands
+  // straight on their Studio upload form, an account without a profile
+  // lands on profile creation, and a guest lands on sign-up. (It used to
+  // send everyone to the Live tab, so new artists tapping it to post a
+  // song kept landing in the live stream — Milko Meda, 2026-12-15.)
+  // Submitting a song to a station lives on the station itself.
+  const goUploadSong = () => {
+    if (viewer?.artistId != null) openMyProfile("studio");
+    else if (viewer) openMyProfile();
+    else goToSignup();
   };
 
   // The player walks public tracks for Next/Previous. Songs live on
@@ -746,7 +750,7 @@ export function App() {
       </div>
 
       {/* Sticky app header — Loudman-style three rows: brand + live + bell +
-          avatar, a wide Submit-a-track pill, then the segmented tab bar. */}
+          avatar, a wide Upload-a-song pill, then the segmented tab bar. */}
       <div className="sticky top-0 z-30 border-b border-[var(--border)] bg-[#140a20f5] shadow-[0_10px_36px_rgba(185,103,255,0.16)] backdrop-blur">
         {/* Row 1: logo, wordmark, live now, notifications, menu */}
         <div className="mx-auto flex max-w-5xl items-center gap-1.5 px-3 pt-2 sm:px-6">
@@ -808,10 +812,10 @@ export function App() {
             </button>
           </div>
         </div>
-        {/* Row 2: submit a track */}
+        {/* Row 2: upload a song */}
         <div className="mx-auto max-w-5xl px-3 pt-1.5 sm:px-6">
-          <button type="button" onClick={goSubmitTrack} className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]">
-            <Send size={15} />  {tr("Submit a track")}</button>
+          <button type="button" onClick={goUploadSong} className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+            <Upload size={15} />  {tr("Upload a song")}</button>
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
@@ -913,6 +917,7 @@ export function App() {
             onOpenArtist={(artistId) => openProfile(artistId)}
             onMessage={(artistId) => openMessages(artistId)}
             onGoLive={() => setTab("live")}
+            onGoUpload={() => { if (viewer?.artistId != null) openMyProfile("studio"); else if (viewer) openMyProfile(); else goToSignup(); }}
             onBack={closeProfile}
             initialTab={profileTabRequest.tab}
             initialTabNonce={profileTabRequest.n}
@@ -973,6 +978,7 @@ export function App() {
             tunedSessionId={tunedSessionId}
             onTuneIn={setTunedSessionId}
             onLeave={() => setTunedSessionId(null)}
+            onUpload={goUploadSong}
           />
         )}
 
@@ -1105,6 +1111,8 @@ export function App() {
                 <>
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <User size={17} />  {tr("Profile")}</button>
+                  <button type="button" onClick={() => { setMenuOpen(false); if (viewer.artistId != null) openMyProfile("studio"); else openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                    <Upload size={17} />  {tr("Upload a song")}</button>
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("stats"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
                     <BarChart3 size={17} />  {tr("My Stats")}</button>
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
@@ -2627,6 +2635,7 @@ function ProfileView({
   onOpenArtist,
   onMessage,
   onGoLive,
+  onGoUpload,
   onBack,
   initialTab,
   initialTabNonce,
@@ -2651,6 +2660,7 @@ function ProfileView({
   onOpenArtist: (artistId: number) => void;
   onMessage: (artistId: number) => void;
   onGoLive: () => void;
+  onGoUpload: () => void;
   onBack: () => void;
   initialTab?: ProfileTab | null;
   initialTabNonce?: number;
@@ -2811,6 +2821,14 @@ function ProfileView({
         })}
       </div>
 
+      {isOwnProfile && ownTracks.length === 0 && activeTab !== "studio" && (
+        <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4 text-center">
+          <p className="text-sm font-semibold">{tr("No songs yet — upload your first song and it lives right here on your profile.")}</p>
+          <button type="button" onClick={() => setActiveTab("studio")} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+            <Upload size={16} />  {tr("Upload your first song")}</button>
+        </div>
+      )}
+
       <div role="tablist" aria-label={tr("Profile sections")} className="mt-4 flex flex-wrap gap-1 rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-1">
         {profileTabs.map((t) => (
           <TabButton key={t.id} active={activeTab === t.id} onClick={() => setActiveTab(t.id)} icon={t.icon} label={t.label} badge={t.badge} badgeLabel={t.badgeLabel} />
@@ -2881,7 +2899,13 @@ function ProfileView({
         <div className="mt-4">
           <h3 className="font-display text-lg">{tr("SONGS")}</h3>
           {ownTracks.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--dim)]">{tr("No songs on this profile yet.")}</p>
+            <>
+              <p className="mt-2 text-sm text-[var(--dim)]">{tr("No songs on this profile yet.")}</p>
+              {isOwnProfile && (
+                <button type="button" onClick={() => setActiveTab("studio")} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+                  <Upload size={16} />  {tr("Upload your first song")}</button>
+              )}
+            </>
           ) : (
             <ul className="mt-3 divide-y divide-[var(--border)]">
               {ownTracks.map((track) => (
@@ -2917,11 +2941,11 @@ function ProfileView({
       )}
 
       {activeTab === "submit" && isOwnProfile && (
-        <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} />
+        <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onUpload={() => setActiveTab("studio")} />
       )}
 
       {activeTab === "submit" && !isOwnProfile && (
-        <SubmitToHostPanel hosts={[artist]} ownTracks={viewerTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} />
+        <SubmitToHostPanel hosts={[artist]} ownTracks={viewerTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} onUpload={onGoUpload} />
       )}
 
       {activeTab === "studio" && isOwnProfile && (
@@ -3317,6 +3341,7 @@ function SubmitToHostPanel({
   offlineSubmissions,
   viewer,
   onNeedLogin,
+  onUpload,
 }: {
   hosts: Artist[];
   ownTracks: Track[];
@@ -3325,6 +3350,7 @@ function SubmitToHostPanel({
   offlineSubmissions: OfflineSubmission[];
   viewer: Viewer | null;
   onNeedLogin?: () => void;
+  onUpload?: () => void;
 }) {
   const queryClient = useQueryClient();
   // A station takes submissions when it's live on the platform, or when
@@ -3378,6 +3404,10 @@ function SubmitToHostPanel({
       <div className="mt-8 p-4">
         <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Upload a track first — submissions send one of your own tracks to a host's live queue.")}</p>
+        {onUpload && (
+          <button type="button" onClick={onUpload} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+            <Upload size={16} />  {tr("Upload your first song")}</button>
+        )}
       </div>
     );
   }
@@ -4388,6 +4418,7 @@ function LiveTab({
   tunedSessionId,
   onTuneIn,
   onLeave,
+  onUpload,
 }: {
   viewerArtistId: number | null;
   artists: Artist[];
@@ -4400,7 +4431,9 @@ function LiveTab({
   tunedSessionId: number | null;
   onTuneIn: (id: number) => void;
   onLeave: () => void;
+  onUpload: () => void;
 }) {
+  const viewerTrackCount = viewerArtistId == null ? 0 : tracks.filter((t) => t.artistId === viewerArtistId).length;
   const liveArtists = artists.filter((a) => a.isLive);
   const hosts = artists.filter((a) => a.isHost);
   const offlineAcceptingHosts = hosts.filter((a) => !a.isLive && a.acceptOfflineSubmissions);
@@ -4426,7 +4459,7 @@ function LiveTab({
         {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span>  {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span>  {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
 
       {tunedSession && (
-        <LiveRoom session={tunedSession} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} />
+        <LiveRoom session={tunedSession} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />
       )}
       {tunedSessionId != null && !tunedSession && (
         <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
@@ -4519,7 +4552,7 @@ function LiveTab({
               </div>
               {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
               {session && submitForId === session.id && (
-                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} />
+                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />
               )}
               {requestForId === artist.id && (
                 <RequestSongForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setRequestForId(null)} />
@@ -4569,7 +4602,7 @@ function LiveTab({
                 </div>
                 {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
                 {submitOfflineForId === artist.id && (
-                  <SubmitToLiveForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} liveNow={false} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitOfflineForId(null)} limit={status} />
+                  <SubmitToLiveForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} liveNow={false} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitOfflineForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />
                 )}
               </li>
             );
@@ -4580,7 +4613,7 @@ function LiveTab({
       <GoLivePanel ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
 
       {/* Stations & stream links */}
-      <h3 className="font-display mt-8 text-lg">{tr("STATIONS &amp; STREAM LINKS")}</h3>
+      <h3 className="font-display mt-8 text-lg">{tr("STATIONS & STREAM LINKS")}</h3>
       {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations yet — hosts get a station page with their stream links here.")}</p>}
       <ul className="mt-3 space-y-2">
         {hosts.map((a) => {
@@ -4812,6 +4845,9 @@ function SubmitToLiveForm({
   onListenerNameChange,
   onDone,
   limit,
+  viewerArtistId,
+  viewerTrackCount,
+  onUpload,
 }: {
   hostArtistId: number;
   stationLabel: string;
@@ -4821,6 +4857,9 @@ function SubmitToLiveForm({
   onListenerNameChange: (n: string) => void;
   onDone: () => void;
   limit?: SubmissionStatus | null;
+  viewerArtistId?: number | null;
+  viewerTrackCount?: number;
+  onUpload?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [trackId, setTrackId] = useState<number>(tracks[0]?.id ?? 0);
@@ -4861,6 +4900,13 @@ function SubmitToLiveForm({
   return (
     <form onSubmit={submit} className="mt-3 space-y-3 rounded-[var(--radius)] bg-[var(--bg)] p-4">
       <p className="text-sm font-semibold">{tr("Submit a track to")} {stationLabel}{liveNow ? tr(" — live now") : tr(" — offline, plays when they go live")}</p>
+      {viewerArtistId != null && (viewerTrackCount ?? 0) === 0 && onUpload && (
+        <div className="rounded-[var(--radius)] border border-[var(--accent)] p-3 text-center">
+          <p className="text-sm font-semibold">{tr("You don't have a song up yet — upload your first song, then submit it to this station.")}</p>
+          <button type="button" onClick={onUpload} className="mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+            <Upload size={16} />  {tr("Upload your first song")}</button>
+        </div>
+      )}
       <div>
         <label htmlFor={`submit-track-${hostArtistId}`} className="text-sm font-medium">{tr("Track")}</label>
         <select id={`submit-track-${hostArtistId}`} value={trackId} onChange={(e) => setTrackId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
@@ -5388,6 +5434,9 @@ function LiveRoom({
   onListenerNameChange,
   onLeave,
   submissionLimit,
+  viewerArtistId,
+  viewerTrackCount,
+  onUpload,
 }: {
   session: LiveSession;
   songRequests: SongRequest[];
@@ -5396,6 +5445,9 @@ function LiveRoom({
   onListenerNameChange: (n: string) => void;
   onLeave: () => void;
   submissionLimit?: SubmissionStatus | null;
+  viewerArtistId: number | null;
+  viewerTrackCount: number;
+  onUpload: () => void;
 }) {
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -5615,8 +5667,14 @@ function LiveRoom({
               className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)]"
             >
               <Disc3 size={15} />  {tr("Request a song")}</button>
+            <button
+              type="button"
+              onClick={onUpload}
+              className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-bold"
+            >
+              <Upload size={15} />  {tr("Upload a song")}</button>
           </div>
-          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} />}
+          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />}
           {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
           <LiveSection
             id="room-requests"
