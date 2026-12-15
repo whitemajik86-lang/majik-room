@@ -865,6 +865,8 @@ export function App() {
           </div>
         )}
 
+        {tab === "listen" && <AiMusicSign />}
+
         {tab === "listen" && <PlatformRules />}
 
         {tab === "listen" && data?.spotlight && (
@@ -1185,6 +1187,27 @@ function LiveBadge() {
 // rules of the platform — simple n sweet. No artist directory on the front
 // page; everything an artist does lives on their profile, and discovery
 // happens through the Artists tab, Live, Community, Battles and profile links.
+// The AI music welcome sign — a framed box on the front page, by White's
+// order: big, known, no hate, no discrimination, a respected area.
+function AiMusicSign() {
+  return (
+    <section aria-label="AI music lives here" className="pt-8">
+      <div className="mx-auto max-w-3xl rounded-[var(--radius)] border-2 border-[var(--accent)] bg-black/70 px-5 py-7 text-center shadow-[0_0_36px_rgba(255,92,0,0.35)] sm:px-8 sm:py-9">
+        <h2 className="font-display fire-title text-4xl leading-[0.95] min-[420px]:text-5xl sm:text-6xl">
+          <span className="block">AI MUSIC</span>
+          <span className="fire-gradient-text block">LIVES HERE</span>
+        </h2>
+        <p className="mt-3 text-xs font-bold uppercase tracking-[0.25em] text-[var(--gold)] sm:text-sm">
+          No hate. No discrimination.
+        </p>
+        <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#e8d9cf] sm:text-[15px]">
+          The Majik Room is a respected space for AI artists. Your music is welcome here, your work is honored, and every artist is treated fairly.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function PlatformRules() {
   const rules: { icon: ReactNode; title: string; body: string }[] = [
     {
