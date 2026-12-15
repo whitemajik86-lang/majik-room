@@ -7254,7 +7254,7 @@ function BattleMatchup({
 
       {battle.status === "active" && (
         <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
-          <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that&apos;s your vote.")}</p>
+          <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote.")}</p>
       )}
 
       {decidedInfo && (
@@ -7383,7 +7383,7 @@ function BattlesTab({
         <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{tr("FIRST TO")} {voteGoal.toLocaleString(currentLocale())}  {tr("VOTES WINS")}</span>
       </div>
       <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
-        <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that&apos;s your vote. No name needed.")}</p>
+        <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote. No name needed.")}</p>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — just tap the song, no name needed — and the first song to")} {voteGoal.toLocaleString(currentLocale())}  {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span>  {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
 
