@@ -2,6 +2,7 @@ import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
+import { detectLang, hasLetters, translateText } from "./translate";
 
 const fileInput = z.object({
   dataBase64: z.string().min(1).max(40_000_000),
@@ -2508,6 +2509,40 @@ async function checkSubmissionLimits(
   return counts;
 }
 
+// Auto-translate (White's order, 2026-12-15): chat, DMs and comments in
+// the reader's language. Translations are cached forever in
+// `message_translations` (messages never edit), so polling clients only
+// ever pay provider calls for brand-new messages. These in-memory guards
+// cover the cache-miss path only: a per-identity and a global cap on
+// provider calls per minute, and a failure cooldown so a provider outage
+// doesn't get hammered by every 5-second chat poll. All three reset on
+// restart, which is fine — the database cache is the durable part.
+const TRANSLATE_RATE_PER_IDENTITY = 60;
+const TRANSLATE_RATE_GLOBAL = 240;
+const TRANSLATE_RATE_WINDOW_MS = 60_000;
+const TRANSLATE_FAILURE_TTL_MS = 5 * 60_000;
+const TRANSLATE_CONCURRENCY = 4;
+
+const translateCallTimesByIdentity = new Map<string, number[]>();
+let translateGlobalCallTimes: number[] = [];
+const translateFailureUntil = new Map<string, number>();
+
+/** Claims one provider-call slot; false when either cap is full. */
+function takeTranslateSlot(identity: string): boolean {
+  const now = Date.now();
+  const cutoff = now - TRANSLATE_RATE_WINDOW_MS;
+  translateGlobalCallTimes = translateGlobalCallTimes.filter((t) => t > cutoff);
+  const mine = (translateCallTimesByIdentity.get(identity) ?? []).filter((t) => t > cutoff);
+  if (mine.length >= TRANSLATE_RATE_PER_IDENTITY || translateGlobalCallTimes.length >= TRANSLATE_RATE_GLOBAL) {
+    translateCallTimesByIdentity.set(identity, mine);
+    return false;
+  }
+  mine.push(now);
+  translateCallTimesByIdentity.set(identity, mine);
+  translateGlobalCallTimes.push(now);
+  return true;
+}
+
 export const Actions = {
   getPlatform: defineAction({
     description: "Returns the whole platform: artist profiles with badges, crowns and trophies earned from real platform activity (battle champions hold a crown on their profile, hosts earn station trophies, top listeners earn badges — all computed from the platform's own rows, plus a listenerProfiles list carrying every listener's earned badges), tracks with playable audio URLs, recent tips, totals, charts — top tracks by plays/likes/reactions/comments/boosts, top artists and top hosts in different categories, top listeners, and genre charts, all computed from real platform rows — plus the Battle of the Songs: one king-of-the-hill matchup per genre with the current champion, challenger, live vote counts, and recent battle results. Live sessions carry their Auto DJ state — a host can hand the station to Auto DJ, which keeps it playing on its own (boosted tracks first, then submissions, then the queue) until the host takes over.",
@@ -4793,6 +4828,219 @@ export const Actions = {
         artistName: artist.name,
         avatarUrl: artist.avatarBlobKey ? await ctx.blobs.getUrl(artist.avatarBlobKey) : null,
         messages,
+      };
+    },
+  }),
+
+  // Auto-translate for live chat, DMs and comments. The client sends only
+  // message ids — bodies are loaded server-side, so this can never be
+  // used as a free translation proxy for arbitrary text. A null
+  // translatedBody means "show the original untouched": already in the
+  // reader's language, nothing to translate, provider unavailable, rate
+  // limited, or (for DMs) not the caller's conversation. One entry per
+  // requested item, same order; a single bad item never fails the batch.
+  translateMessages: defineAction({
+    description: "Translates live-chat messages, direct messages and comments into the reader's language (en/es/pt/fr/de) by message id. Bodies are loaded server-side; results are cached per message and language. A null translatedBody means show the original. DM translations are only returned to the two artists in that conversation.",
+    request: z.object({
+      targetLang: z.enum(["en", "es", "pt", "fr", "de"]),
+      items: z
+        .array(
+          z.object({
+            kind: z.enum(["live_chat", "dm", "comment"]),
+            id: z.number().int().positive(),
+          }),
+        )
+        .min(1)
+        .max(80),
+    }),
+    response: z.object({
+      translations: z.array(
+        z.object({
+          kind: z.string(),
+          id: z.number(),
+          sourceLang: z.string().nullable(),
+          translatedBody: z.string().nullable(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const target = args.targetLang;
+      type Kind = (typeof args.items)[number]["kind"];
+      type Entry = { kind: Kind; id: number; sourceLang: string | null; translatedBody: string | null };
+      const keyOf = (kind: Kind, id: number) => `${kind}:${id}`;
+      const results = new Map<string, Entry>();
+      const blank = (kind: Kind, id: number): Entry => ({ kind, id, sourceLang: null, translatedBody: null });
+
+      // Dedupe for the work; the response still mirrors the request 1:1.
+      const uniqueItems = [...new Map(args.items.map((item) => [keyOf(item.kind, item.id), item])).values()];
+      const idsOf = (kind: Kind) => uniqueItems.filter((i) => i.kind === kind).map((i) => i.id);
+
+      // Load bodies server-side. Chat and comments are public; a DM is
+      // only translatable for its sender or recipient — anyone else gets
+      // the same blank entry as a nonexistent message, so this endpoint
+      // is never an oracle for private threads.
+      const bodies = new Map<string, string>();
+      const chatIds = idsOf("live_chat");
+      if (chatIds.length > 0) {
+        const rows = await db
+          .select({ id: schema.liveChatMessages.id, body: schema.liveChatMessages.body })
+          .from(schema.liveChatMessages)
+          .where(inArray(schema.liveChatMessages.id, chatIds));
+        for (const row of rows) bodies.set(keyOf("live_chat", row.id), row.body);
+      }
+      const commentIds = idsOf("comment");
+      if (commentIds.length > 0) {
+        const rows = await db
+          .select({ id: schema.comments.id, body: schema.comments.body })
+          .from(schema.comments)
+          .where(inArray(schema.comments.id, commentIds));
+        for (const row of rows) bodies.set(keyOf("comment", row.id), row.body);
+      }
+      const dmIds = idsOf("dm");
+      if (dmIds.length > 0) {
+        const myArtistId = ctx.user?.artistId ?? null;
+        const rows = await db.select().from(schema.directMessages).where(inArray(schema.directMessages.id, dmIds));
+        for (const row of rows) {
+          if (myArtistId != null && (row.senderArtistId === myArtistId || row.recipientArtistId === myArtistId)) {
+            bodies.set(keyOf("dm", row.id), row.body);
+          }
+        }
+      }
+
+      // Missing or not permitted: blank entry, never cached, never leaked.
+      const permitted = uniqueItems.filter((item) => bodies.has(keyOf(item.kind, item.id)));
+      for (const item of uniqueItems) {
+        if (!bodies.has(keyOf(item.kind, item.id))) results.set(keyOf(item.kind, item.id), blank(item.kind, item.id));
+      }
+
+      // Cache first: one query for every permitted item at this language.
+      const misses: typeof permitted = [];
+      if (permitted.length > 0) {
+        const cached = await db
+          .select()
+          .from(schema.messageTranslations)
+          .where(
+            and(
+              eq(schema.messageTranslations.targetLang, target),
+              inArray(
+                schema.messageTranslations.messageId,
+                permitted.map((i) => i.id),
+              ),
+            ),
+          );
+        const cachedByKey = new Map(cached.map((row) => [keyOf(row.kind, row.messageId), row]));
+        for (const item of permitted) {
+          const row = cachedByKey.get(keyOf(item.kind, item.id));
+          if (row) {
+            results.set(keyOf(item.kind, item.id), {
+              kind: item.kind,
+              id: item.id,
+              sourceLang: row.sourceLang,
+              translatedBody: row.translatedBody,
+            });
+          } else {
+            misses.push(item);
+          }
+        }
+      }
+
+      // Cache misses: detect, translate through the provider chain, store.
+      // Negative rows (already in the reader's language / nothing to
+      // translate) are stored too so polling never re-detects them.
+      // Provider failures and rate-limit refusals are NOT stored — the
+      // original shows now and a later poll can succeed.
+      const identity = ctx.user?.id != null ? `user:${ctx.user.id}` : "guest";
+      const rowsToStore: Array<{
+        kind: Kind;
+        messageId: number;
+        targetLang: string;
+        sourceLang: string | null;
+        translatedBody: string | null;
+      }> = [];
+
+      const processMiss = async (item: (typeof misses)[number]): Promise<void> => {
+        const key = keyOf(item.kind, item.id);
+        const body = bodies.get(key) ?? "";
+        try {
+          if (!hasLetters(body)) {
+            rowsToStore.push({ kind: item.kind, messageId: item.id, targetLang: target, sourceLang: target, translatedBody: null });
+            results.set(key, { kind: item.kind, id: item.id, sourceLang: target, translatedBody: null });
+            return;
+          }
+          const detected = detectLang(body);
+          if (detected === target) {
+            rowsToStore.push({ kind: item.kind, messageId: item.id, targetLang: target, sourceLang: target, translatedBody: null });
+            results.set(key, { kind: item.kind, id: item.id, sourceLang: target, translatedBody: null });
+            return;
+          }
+          const failureKey = `${key}:${target}`;
+          if ((translateFailureUntil.get(failureKey) ?? 0) > Date.now()) {
+            results.set(key, { kind: item.kind, id: item.id, sourceLang: detected, translatedBody: null });
+            return;
+          }
+          if (!takeTranslateSlot(identity)) {
+            results.set(key, { kind: item.kind, id: item.id, sourceLang: detected, translatedBody: null });
+            return;
+          }
+          const translated = await translateText(body, detected, target);
+          if (!translated) {
+            translateFailureUntil.set(failureKey, Date.now() + TRANSLATE_FAILURE_TTL_MS);
+            if (translateFailureUntil.size > 1000) {
+              const now = Date.now();
+              for (const [k, until] of translateFailureUntil) {
+                if (until <= now) translateFailureUntil.delete(k);
+              }
+            }
+            results.set(key, { kind: item.kind, id: item.id, sourceLang: detected, translatedBody: null });
+            return;
+          }
+          // Provider says it was already in the reader's language.
+          if (translated.translated === body && translated.sourceLang === target) {
+            rowsToStore.push({ kind: item.kind, messageId: item.id, targetLang: target, sourceLang: target, translatedBody: null });
+            results.set(key, { kind: item.kind, id: item.id, sourceLang: target, translatedBody: null });
+            return;
+          }
+          rowsToStore.push({
+            kind: item.kind,
+            messageId: item.id,
+            targetLang: target,
+            sourceLang: translated.sourceLang,
+            translatedBody: translated.translated,
+          });
+          results.set(key, {
+            kind: item.kind,
+            id: item.id,
+            sourceLang: translated.sourceLang,
+            translatedBody: translated.translated,
+          });
+        } catch {
+          results.set(key, blank(item.kind, item.id));
+        }
+      };
+
+      const queue = [...misses];
+      await Promise.all(
+        Array.from({ length: Math.min(TRANSLATE_CONCURRENCY, queue.length) }, async () => {
+          for (let item = queue.shift(); item; item = queue.shift()) {
+            await processMiss(item);
+          }
+        }),
+      );
+
+      if (rowsToStore.length > 0) {
+        try {
+          await db.insert(schema.messageTranslations).values(rowsToStore).onConflictDoNothing();
+        } catch {
+          // A racing poll may have stored some of these first; the
+          // translations in this response are still good either way.
+        }
+      }
+
+      return {
+        translations: args.items.map(
+          (item) => results.get(keyOf(item.kind, item.id)) ?? blank(item.kind, item.id),
+        ),
       };
     },
   }),

@@ -204,6 +204,13 @@
       "when": 1797285363222,
       "tag": "0029_artist_spotlight",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797356693742,
+      "tag": "0030_message_translations",
+      "breakpoints": true
     }
   ]
 }

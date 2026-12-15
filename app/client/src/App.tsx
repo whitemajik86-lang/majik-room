@@ -73,6 +73,7 @@ Zap,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 import { t as tr, LANGUAGES, getLang, setLang, initLang, subscribeLang, langVersion, currentLocale, type Lang } from "./i18n";
+import { getAutoTranslate, setAutoTranslate, subscribeAutoTranslate, autoTranslateVersion, useMessageTranslation, type MessageKind } from "./translate";
 import burningSkyline from "./assets/burning-skyline.webp";
 import aiSignSkyline from "./assets/ai-sign-skyline.webp";
 import wmLogoMini from "./assets/wm-logo-mini.jpg";
@@ -474,6 +475,10 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Language: re-render the whole tree when the dictionary loads/changes.
   useSyncExternalStore(subscribeLang, langVersion);
+  // Auto-translate preference: re-render (menu toggle, message bodies)
+  // when it flips. Translation results notify only the message
+  // components themselves, not the whole tree.
+  useSyncExternalStore(subscribeAutoTranslate, autoTranslateVersion);
   useEffect(() => { initLang(); }, []);
   const [bellOpen, setBellOpen] = useState(false);
   const saveListenerName = (name: string) => {
@@ -1071,7 +1076,7 @@ export function App() {
       {menuOpen && (
         <div className="fixed inset-0 z-50">
           <button type="button" aria-label={tr("Close menu")} onClick={() => setMenuOpen(false)} className="absolute inset-0 bg-black/60" />
-          <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col border-l border-[var(--border)] bg-[var(--surface)] p-4">
+          <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex items-center justify-between">
               <span className="font-display text-base">{tr("MENU")}</span>
               <button type="button" onClick={() => setMenuOpen(false)} aria-label={tr("Close menu")} className="rounded-full p-1 text-[var(--dim)]">
@@ -1135,6 +1140,20 @@ export function App() {
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                aria-pressed={getAutoTranslate()}
+                onClick={() => setAutoTranslate(!getAutoTranslate())}
+                className="mt-2 flex min-h-[44px] w-full items-center gap-3 rounded-[var(--radius)] px-3 py-2.5 text-left hover:bg-[var(--surface2)]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-sm font-semibold">{tr("Auto-translate messages")}</span>
+                  <span className="block break-words text-xs leading-snug text-[var(--dim)]">{tr("Chat and messages in your language, automatically.")}</span>
+                </span>
+                <span aria-hidden="true" className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${getAutoTranslate() ? "bg-[var(--accent)]" : "bg-[var(--surface2)] ring-1 ring-[var(--border)]"}`}>
+                  <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full transition-transform ${getAutoTranslate() ? "translate-x-5 bg-[var(--on-accent)]" : "translate-x-0 bg-[var(--dim)]"}`} />
+                </span>
+              </button>
             </div>
           </aside>
         </div>
@@ -1477,7 +1496,7 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
                   <button type="button" aria-label={tr("Delete comment by {a} on {b}", { a: c.authorName, b: track.title })} onClick={() => setConfirmDeleteId(c.id)} className="shrink-0 p-1 text-[var(--dim)]"><Trash2 size={13} /></button>
                 ))}
               </div>
-              <p className="mt-0.5 whitespace-pre-wrap text-sm text-[#e6e6e9]">{c.body}</p>
+              <TranslatedBody kind="comment" id={c.id} body={c.body} className="mt-0.5 block whitespace-pre-wrap break-words text-sm text-[#e6e6e9]" />
             </li>
           ))}
         </ul>
@@ -2316,7 +2335,7 @@ function CommunityTab({
             {comments.slice(0, 30).map((c) => { const authorProfile = profileByName.get(c.authorName.trim().toLowerCase()); const topBadge = authorProfile?.badges[0]; return (
               <li key={c.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
                 <p className="text-sm"><span className="font-bold">{c.authorName}</span>{topBadge && <span className="ml-1.5 align-middle"><BadgePill badge={topBadge} /></span>} <span className="text-[var(--dim)]">{tr("on")}</span> <button type="button" onClick={() => onGoListen(c.trackId)} className="font-semibold text-[var(--accent)]">{c.trackTitle ?? tr("a track")}</button>{c.trackArtistName && <span className="text-[var(--dim)]"> · {c.trackArtistName}</span>}</p>
-                <p className="mt-0.5 whitespace-pre-wrap text-sm text-[#e6e6e9]">{c.body}</p>
+                <TranslatedBody kind="comment" id={c.id} body={c.body} className="mt-0.5 block whitespace-pre-wrap break-words text-sm text-[#e6e6e9]" />
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })} · {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</p>
               </li>
             ); })}
@@ -5011,6 +5030,55 @@ function useAutoDjAdvance(
   return { trackOver, markOver };
 }
 
+// A user message body (live chat, DM, comment) with auto-translate:
+// shows the translation into the reader's language when one exists,
+// the original otherwise, with a one-tap toggle back to the original.
+// Author names, titles and bios never go through this — body only.
+const SOURCE_LANG_NAMES: Record<string, string> = {
+  en: "English",
+  es: "Spanish",
+  pt: "Portuguese",
+  fr: "French",
+  de: "German",
+};
+
+function TranslatedBody({
+  kind,
+  id,
+  body,
+  className,
+  tagClassName,
+}: {
+  kind: MessageKind;
+  id: number;
+  body: string;
+  className?: string;
+  tagClassName?: string;
+}) {
+  const translation = useMessageTranslation(kind, id);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const translatedBody = translation?.translatedBody ?? null;
+  const hasTranslation = translatedBody != null && translatedBody !== body;
+  const langName = translation?.sourceLang ? SOURCE_LANG_NAMES[translation.sourceLang] : undefined;
+  return (
+    <>
+      <span className={className}>{hasTranslation && !showOriginal ? translatedBody : body}</span>
+      {hasTranslation && (
+        <span className={`mt-0.5 block text-[11px] leading-snug ${tagClassName ?? "text-[var(--dim)]"}`}>
+          {langName && <>{tr("Translated from {a}", { a: tr(langName) })} · </>}
+          <button
+            type="button"
+            onClick={() => setShowOriginal((v) => !v)}
+            className="underline underline-offset-2"
+          >
+            {showOriginal ? tr("Show translation") : tr("Show original")}
+          </button>
+        </span>
+      )}
+    </>
+  );
+}
+
 function LiveChatPanel({
   session,
   listenerName,
@@ -5063,7 +5131,7 @@ function LiveChatPanel({
             <span className="font-bold text-[var(--text)]">{m.authorName}</span>{" "}
             <span className="text-[11px] text-[var(--dim)]">{new Date(m.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</span>
             <br />
-            <span className="text-[#d8d8dc]">{m.body}</span>
+            <TranslatedBody kind="live_chat" id={m.id} body={m.body} className="whitespace-pre-wrap break-words text-[#d8d8dc]" />
           </p>
         ))}
       </div>
@@ -5282,7 +5350,7 @@ function MessagesView({
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-[var(--accent)] text-[var(--on-accent)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)]"}`}>
-                <p className="whitespace-pre-wrap break-words text-sm leading-snug">{m.body}</p>
+                <TranslatedBody kind="dm" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug" tagClassName={mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"} />
                 <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"}`}>
                   {fmtDmTime(m.createdAt)}
                 </p>

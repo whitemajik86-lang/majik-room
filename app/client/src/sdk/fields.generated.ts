@@ -1284,5 +1284,21 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "min": 1
     }
+  },
+  "translateMessages": {
+    "targetLang": {
+      "name": "targetLang"
+    },
+    "items": {
+      "kind": {
+        "name": "kind"
+      },
+      "id": {
+        "name": "id",
+        "type": "number",
+        "step": 1,
+        "min": 1
+      }
+    }
   }
 } as const;

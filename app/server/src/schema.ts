@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const artists = sqliteTable("artists", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -490,3 +490,28 @@ export const sessions = sqliteTable("sessions", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// Auto-translate cache (White's order, 2026-12-15): one row per message
+// per target language, so chat/DM polling never re-asks a translation
+// provider for the same message. `translated_body` NULL is a negative
+// row — the message is already in the target language (or has nothing to
+// translate) and the original shows untouched. `source_lang` records
+// what the message was detected as; it is never sent for DMs the caller
+// is not part of (see translateMessages).
+export const messageTranslations = sqliteTable(
+  "message_translations",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    kind: text("kind", { enum: ["live_chat", "dm", "comment"] }).notNull(),
+    messageId: integer("message_id").notNull(),
+    targetLang: text("target_lang").notNull(),
+    sourceLang: text("source_lang"),
+    translatedBody: text("translated_body"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("message_translations_unique_idx").on(table.kind, table.messageId, table.targetLang),
+  ],
+);
