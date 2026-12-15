@@ -1553,9 +1553,9 @@ export function App() {
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
-            <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
+            <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={(data?.stats.liveNowCount ?? 0) === 1 ? tr("{a} station live now", { a: 1 }) : tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
             <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} badge={tab === "community" ? 0 : (data?.communityUnreadCount ?? 0)} badgeLabel={tr("{a} new community messages", { a: data?.communityUnreadCount ?? 0 })} />
-            <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
+            <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={(data?.stats.activeBattleCount ?? 0) === 1 ? tr("{a} battle live now", { a: 1 }) : tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
           </div>
         </nav>
       </div>
@@ -1610,7 +1610,7 @@ export function App() {
         <HearRoomStrip track={hearTrack} isCurrent={currentId === hearTrack.id} playing={playing} onPlay={playTrack} />
       )}
 
-      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-56" : "pb-16"}`}>
+      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "scroll-pb-40 pb-56" : "pb-16"}`}>
         {authView?.kind === "forgot" && (
           <ForgotPasswordPage onBackToLogin={() => { goTab("listen"); openLogin("profile"); }} />
         )}
@@ -1727,6 +1727,7 @@ export function App() {
             onSeeArtist={(artistId) => {
               openProfile(artistId);
             }}
+            hasPlayer={currentTrack != null}
           />
         )}
 
@@ -2209,7 +2210,7 @@ function StreamLinkButtons({ artist, showWatchLabel }: { artist: Artist; showWat
           target="_blank"
           rel="noreferrer"
           aria-label={tr("{a} {b} on {c}", { a: showWatchLabel ? "Watch" : "Open", b: artist.name, c: l.label })}
-          className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--text)]"
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--text)]"
         >
           <Video size={12} className="text-[var(--accent)]" /> {showWatchLabel ? tr("Watch on {a}", { a: l.label }) : l.label} <ExternalLink size={11} className="text-[var(--dim)]" />
         </a>
@@ -2921,20 +2922,20 @@ function BadgeIcon({ icon, size = 12 }: { icon: string; size?: number }) {
 function BadgePill({ badge }: { badge: Badge }) {
   if (badge.kind === "crown") {
     return (
-      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
+      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
         <BadgeIcon icon={badge.icon} size={11} /> {tr(badge.label).toUpperCase()}
       </span>
     );
   }
   if (badge.kind === "trophy") {
     return (
-      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 text-[11px] font-bold text-[#ffb38a]">
+      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 text-[11px] font-bold text-[#ffb38a]">
         <BadgeIcon icon={badge.icon} size={11} /> {tr(badge.label)}
       </span>
     );
   }
   return (
-    <span title={tr(badge.detail)} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">
+    <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">
       <span className="text-[var(--accent)]"><BadgeIcon icon={badge.icon} size={11} /></span> {tr(badge.label)}
     </span>
   );
@@ -2945,9 +2946,9 @@ function BadgeRow({ badges, limit = 4 }: { badges: Badge[]; limit?: number }) {
   const shown = badges.slice(0, limit);
   const extra = badges.length - shown.length;
   return (
-    <span className="flex flex-wrap items-center gap-1">
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
       {shown.map((b) => <BadgePill key={b.key} badge={b} />)}
-      {extra > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">+{extra}  {tr("more")}</span>}
+      {extra > 0 && <span className="whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">+{extra}  {tr("more")}</span>}
     </span>
   );
 }
@@ -3220,6 +3221,7 @@ function communityReportReasonLabel(reason: string): string {
 }
 
 function CommunityRoom({
+  hasPlayer,
   viewer,
   viewerIsFounder,
   voterKey,
@@ -3227,6 +3229,7 @@ function CommunityRoom({
   onGoSignup,
   onNeedProfile,
 }: {
+  hasPlayer: boolean;
   viewer: Viewer | null;
   viewerIsFounder: boolean;
   voterKey: string;
@@ -3590,7 +3593,7 @@ function CommunityRoom({
 
       {/* Composer: artists post, guests get the door */}
       {myArtistId != null ? (
-        <form onSubmit={submit} className="sticky bottom-0 mt-3 flex gap-2 bg-[var(--surface)] pb-1 pt-2">
+        <form onSubmit={submit} className={`sticky z-20 mt-3 flex gap-2 bg-[var(--surface)] pb-1 pt-2 ${hasPlayer ? "bottom-[7.5rem]" : "bottom-0"}`}>
           <input
             aria-label={tr("Community room message")}
             {...FIELDS.postCommunityMessage.body}
@@ -3633,11 +3636,13 @@ function CommunityTab({
   onPlay,
   onGoListen,
   onSeeArtist,
+  hasPlayer,
 }: {
   viewer: Viewer | null;
   voterKey: string;
   onGoSignup: () => void;
   onNeedProfile: () => void;
+  hasPlayer: boolean;
   viewerArtistId: number | null;
   artists: Artist[];
   tracks: Track[];
@@ -3666,6 +3671,7 @@ function CommunityTab({
       </HowItWorks>
 
       <CommunityRoom
+        hasPlayer={hasPlayer}
         viewer={viewer}
         viewerIsFounder={viewerArtistId != null && artists.some((a) => a.id === viewerArtistId && a.isFounder)}
         voterKey={voterKey}
@@ -3742,7 +3748,7 @@ function CommunityTab({
           <ul className="mt-3 space-y-2">
             {comments.slice(0, 30).map((c) => { const authorProfile = profileByName.get(c.authorName.trim().toLowerCase()); const topBadge = authorProfile?.badges[0]; return (
               <li key={c.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-                <p className="text-sm"><span className="font-bold">{c.authorName}</span>{topBadge && <span className="ml-1.5 align-middle"><BadgePill badge={topBadge} /></span>} <span className="text-[var(--dim)]">{tr("on")}</span> <button type="button" onClick={() => onGoListen(c.trackId)} className="font-semibold text-[var(--accent)]">{c.trackTitle ?? tr("a track")}</button>{c.trackArtistName && <span className="text-[var(--dim)]"> · {c.trackArtistName}</span>}</p>
+                <p className="text-sm"><span className="font-bold">{c.authorName}</span>{topBadge && <span className="ml-1.5 align-middle"><BadgePill badge={topBadge} /></span>}{" "}<span className="text-[var(--dim)]">{tr("on")}</span>{" "}<button type="button" onClick={() => onGoListen(c.trackId)} className="font-semibold text-[var(--accent)]">{c.trackTitle ?? tr("a track")}</button>{c.trackArtistName && <span className="text-[var(--dim)]"> · {c.trackArtistName}</span>}</p>
                 <TranslatedBody kind="comment" id={c.id} body={c.body} className="mt-0.5 block whitespace-pre-wrap break-words text-sm text-[#e6e6e9]" />
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })} · {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</p>
               </li>
@@ -3755,7 +3761,7 @@ function CommunityTab({
             {follows.slice(0, 20).map((f) => (
               <li key={f.id} className="flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
                 <UserPlus size={15} className="shrink-0 text-[var(--accent)]" />
-                <p className="min-w-0 truncate"><span className="font-bold">{f.followerName}</span> <span className="text-[var(--dim)]">{tr("now follows")}</span> <span className="font-semibold">{f.artistName}</span> <span className="text-xs text-[var(--dim)]">· {new Date(f.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</span></p>
+                <p className="min-w-0 break-words leading-snug"><span className="font-bold">{f.followerName}</span>{" "}<span className="text-[var(--dim)]">{tr("now follows")}</span>{" "}<span className="font-semibold">{f.artistName}</span>{" "}<span className="whitespace-nowrap text-xs text-[var(--dim)]">· {new Date(f.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</span></p>
               </li>
             ))}
           </ul>
@@ -4135,7 +4141,7 @@ function ProfileView({
     }
     return (
       <section aria-label={tr("Create your profile")} className="pt-4">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
           {tr("← Back")}</button>
         <h2 className="font-display mt-3 text-xl">{tr("CREATE YOUR PROFILE")}</h2>
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You need an artist profile before you can upload, sell, or host — create yours here and everything lives on it.")}</p>
@@ -4201,7 +4207,7 @@ function ProfileView({
 
   return (
     <section aria-label={tr("{a} — profile", { a: artist.name })} className="pt-4">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
         {tr("← Back")}</button>
 
       <div className="mt-4 space-y-4">
@@ -4218,12 +4224,14 @@ function ProfileView({
               <div className="flex items-start gap-3">
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-10 h-20 w-20 ring-4 ring-[var(--bg)]" : ""}`} />
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-display text-lg leading-tight">
-                    {artist.name}
-                    {artist.crowns.length > 0 && <span className="ml-2 inline-flex align-middle items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}  {tr("CHAMPION")}</span>}
-                    {artist.isFounder && <span className="ml-2 align-middle rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("FOUNDER")}</span>}
-                    {artist.isHost && <span className="ml-2 align-middle rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
-                  </h3>
+                  <h3 className="font-display break-words text-lg leading-tight">{artist.name}</h3>
+                  {(artist.crowns.length > 0 || artist.isFounder || artist.isHost) && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}  {tr("CHAMPION")}</span>}
+                      {artist.isFounder && <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]">{tr("FOUNDER")}</span>}
+                      {artist.isHost && <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span>}
+                    </div>
+                  )}
                   {artist.tagline && <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">{artist.tagline}</p>}
                 </div>
               </div>
@@ -5007,7 +5015,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
                 title={track.profileOnly ? tr("Profile only — tap to make it public") : tr("Public — tap to keep on your profile only")}
                 onClick={() => setVisibility.mutate({ trackId: track.id, profileOnly: !track.profileOnly })}
                 disabled={setVisibility.isPending}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
               >
                 {track.profileOnly ? <EyeOff size={13} /> : <Eye size={13} />}
                 {track.profileOnly ? tr("Profile only") : tr("Public")}
@@ -5037,7 +5045,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
                     else battleToggle.mutate({ trackId: track.id, battleOptIn: !track.battleOptIn });
                   }}
                   disabled={battleToggle.isPending}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
                 >
                   <Swords size={13} />
                   {track.battleOptIn ? tr("In battles") : tr("Not in battles")}
@@ -5589,7 +5597,7 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{tr("YOUR STATION")}</h3>
         <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
-        <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
+        <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
           <RadioTower size={13} />  {tr("Open the Live tab")}</button>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
@@ -6433,7 +6441,7 @@ function LiveTab({
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     {artist.stationName || artist.name} <LiveBadge />
                     {session && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
-                    {session?.autoDj && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Bot size={10} />  {tr("AUTO DJ")}</span>}
+                    {session?.autoDj && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Bot size={10} />  {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
                     {artist.name}
@@ -6741,7 +6749,7 @@ function SongRequestBoard({
       {r.status === "dismissed" && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide">{tr("Passed")}</span>}
       {hostMode && r.status === "pending" && (
         <span className="inline-flex shrink-0 flex-wrap gap-1.5">
-          <button type="button" aria-label={tr("Play request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); playMut.mutate(r.id); }} disabled={playMut.isPending} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="button" aria-label={tr("Play request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); playMut.mutate(r.id); }} disabled={playMut.isPending} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50">
             <Play size={12} /> {r.trackId != null ? tr("Play it now") : tr("Mark played")}
           </button>
           {r.trackId != null && (
@@ -8047,9 +8055,9 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, onToggleActi
       <div className="flex flex-1 flex-col p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {product.kind === "track" ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Download size={11} />  {tr("MUSIC DOWNLOAD")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Download size={11} />  {tr("MUSIC DOWNLOAD")}</span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Package size={11} />  {tr("MERCH")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Package size={11} />  {tr("MERCH")}</span>
           )}
           {!product.active && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
           {product.salesCount > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{product.salesCount}  {tr("SOLD")}</span>}
@@ -9155,9 +9163,9 @@ function BattleSideCard({
     <div className={`rounded-[var(--radius)] border-2 p-3 ${isChamp ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
       <div className="flex items-center gap-2">
         {isChamp ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
         )}
         {isChamp && streak >= 2 && <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)]"><Flame size={12} /> {streak}{tr("-win streak")}</span>}
         {isChamp && streak === 1 && <span className="text-[11px] font-semibold text-[var(--dim)]">{tr("Won the last battle")}</span>}
