@@ -84,6 +84,8 @@ body {
 }
 /* Uppercase multi-word labels: keep word gaps obvious at phone size. */
 .uppercase { word-spacing: 0.14em; }
+/* Count/champion labels read as separate words, never run together. */
+.word-gaps { word-spacing: 0.35em; }
 
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {

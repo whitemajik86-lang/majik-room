@@ -1841,5 +1841,10 @@ const dict: Record<string, string> = {
  "The host signed off — catch the next one below.": "L'hôte a terminé — attrapez le prochain ci-dessous.",
  "You stream on your own channel. Your station shows here and sends listeners to your stream links.": "Vous diffusez sur votre propre chaîne. Votre station apparaît ici et envoie les auditeurs vers vos liens.",
  "Listeners go to your channels:": "Les auditeurs vont sur vos chaînes :",
+  "PREVIOUS SHOW RESULTS": "RÉSULTATS DU SHOW PRÉCÉDENT",
+  "You're live now — this show's results land here when you end it.": "Tu es en direct — les résultats de ce show arriveront ici quand tu le termineras.",
+  "Your station is the only one right now.": "Ta station est la seule pour l'instant.",
+  "You can't boost on your own station. Boosts open up when another host joins.": "Tu ne peux pas booster sur ta propre station. Les boosts ouvriront quand un autre hôte rejoindra.",
+  "Submissions waiting to join your queue (": "Envois en attente d'entrer dans ta file (",
 };
 export default dict;
