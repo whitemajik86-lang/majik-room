@@ -317,7 +317,7 @@ function ShareLinkButton({ path, title, text, label }: { path: string; title: st
     <button
       type="button"
       onClick={() => void share()}
-      className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+      className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold"
     >
       {copied ? <Check size={16} className="text-[var(--accent)]" /> : <Share2 size={16} className="text-[var(--accent)]" />}
       {copied ? tr("Link copied") : label}
@@ -380,7 +380,7 @@ function DisplayNamePrompt({
   };
   // A div, not a form: the prompt can sit inside another form (comments).
   return (
-    <div className="mt-2 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-3">
+    <div className="mt-2 p-3">
       <label htmlFor={inputId} className="text-sm font-bold">{tr("One quick thing — what name should we put on it?")}</label>
       <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Your saves, playlists, queue, follows and comments live under this name.")}</p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -394,11 +394,11 @@ function DisplayNamePrompt({
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }}
           className="min-h-11 min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
         />
-        <button type="button" onClick={save} disabled={busy} className="inline-flex min-h-11 items-center rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <button type="button" onClick={save} disabled={busy} className="inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           {tr("Save name")}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel} className="inline-flex min-h-11 items-center rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
+          <button type="button" onClick={onCancel} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">
             {tr("Cancel")}
           </button>
         )}
@@ -475,7 +475,7 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Log in")}>
-      <div className="w-full max-w-md rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
+      <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("LOG IN")}</h3>
@@ -485,7 +485,7 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
             <X size={20} />
           </button>
         </div>
-        {notice && <p role="status" className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-semibold">{notice}</p>}
+        {notice && <p role="status" className="mt-3 px-3 py-2 text-sm font-semibold">{notice}</p>}
         <form onSubmit={submit} className="mt-4 space-y-3">
           <div>
             <label htmlFor="login-email" className="text-sm font-medium">{tr("Email")}</label>
@@ -495,13 +495,13 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
             <label htmlFor="login-password" className="text-sm font-medium">{tr("Password")}</label>
             <div className="relative mt-1">
               <input id="login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-[var(--dim)] hover:text-[var(--text)]">
+              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-[var(--dim)] hover:text-[var(--text)]">
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
           </div>
           {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <LogIn size={17} /> {busy ? tr("Hold on…") : tr("Log in")}
           </button>
           <p className="text-center">
@@ -552,7 +552,7 @@ function ForgotPasswordPage({ onBackToLogin }: { onBackToLogin: () => void }) {
       <h2 className="font-display text-lg">{tr("FORGOT PASSWORD?")}</h2>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("Enter the email on your account. If that email has an account, a reset link is on its way.")}</p>
       {sent ? (
-        <div role="status" className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] px-3 py-3">
+        <div role="status" className="mt-4 px-3 py-3">
           <p className="text-sm font-semibold">{tr("If that email has an account, a reset link is on its way.")}</p>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("The link works once and expires in 1 hour. Check your spam folder too.")}</p>
         </div>
@@ -563,7 +563,7 @@ function ForgotPasswordPage({ onBackToLogin }: { onBackToLogin: () => void }) {
             <input id="forgot-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@email.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
           {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <KeyRound size={17} /> {busy ? tr("Hold on…") : tr("Send reset link")}
           </button>
         </form>
@@ -628,7 +628,7 @@ function ResetPasswordPage({ token, onRequestNew, onDone }: {
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <div className="relative mt-1">
         <input id={id} type={showPassword ? "text" : "password"} autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-[var(--dim)] hover:text-[var(--text)]">
+        <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-[var(--dim)] hover:text-[var(--text)]">
           {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
         </button>
       </div>
@@ -657,7 +657,7 @@ function ResetPasswordPage({ token, onRequestNew, onDone }: {
                 <button type="button" onClick={onRequestNew} className="font-bold text-[var(--accent)]">{tr("Request a new reset link")}</button>
               </p>
             ) : (
-              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+              <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                 <KeyRound size={17} /> {busy ? tr("Hold on…") : tr("Reset password")}
               </button>
             )}
@@ -737,7 +737,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
                 role="radio"
                 aria-checked={role === "artist"}
                 onClick={() => setRole("artist")}
-                className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "artist" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
+                className={`min-h-11 px-2.5 py-2 text-left ${role === "artist" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
               >
                 <span className="block text-[13px] font-bold">{tr("Artist — Free")}</span>
                 <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Upload, sell, get tipped")}</span>
@@ -747,7 +747,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
                 role="radio"
                 aria-checked={role === "host"}
                 onClick={() => setRole("host")}
-                className={`rounded-[var(--radius)] border px-2.5 py-2 text-left ${role === "host" ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--bg)]"}`}
+                className={`min-h-11 px-2.5 py-2 text-left ${role === "host" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
               >
                 <span className="block text-[13px] font-bold">{tr("Host — $2.99/mo")}</span>
                 <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Your own station, live")}</span>
@@ -767,13 +767,13 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
             <label htmlFor="home-signup-password" className="text-[13px] font-medium">{tr("Password")}</label>
             <div className="relative mt-1">
               <input id="home-signup-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 pr-10 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
+              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
           </div>
           {error && <p role="alert" className="text-[13px] text-[var(--accent)]">{error}</p>}
-          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <UserPlus size={15} /> {busy ? tr("Hold on…") : role === "host" ? tr("Create my account & start hosting") : tr("Create my account")}
           </button>
           <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are always free — the Host plan is $2.99/month for your own station.")}</p>
@@ -799,7 +799,7 @@ function HomeWelcomeStrip({ name, unread, onProfile, onUpload, onMessages, onGoL
   onMessages: () => void;
   onGoLive: () => void;
 }) {
-  const shortcut = "inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] font-semibold";
+  const shortcut = "inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4";
   return (
     <section aria-label={tr("Welcome back, {a}", { a: name })} className="pt-3">
       <div className="flex flex-wrap items-center gap-2 px-1 py-2">
@@ -814,7 +814,7 @@ function HomeWelcomeStrip({ name, unread, onProfile, onUpload, onMessages, onGoL
           <button type="button" onClick={onMessages} className={`${shortcut} relative`}>
             <MessageCircle size={15} className="text-[var(--accent)]" /> {tr("Messages")}
             {unread > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white" aria-label={countLabel(unread, "{a} unread message", "{a} unread messages")}>{unread}</span>
+              <span className="flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]" aria-label={countLabel(unread, "{a} unread message", "{a} unread messages")}>{unread}</span>
             )}
           </button>
           <button type="button" onClick={onGoLive} className={shortcut}>
@@ -839,12 +839,12 @@ function HearRoomStrip({ track, isCurrent, playing, onPlay }: {
   const isPlayingThis = isCurrent && playing;
   return (
     <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-      <div className="mt-3 flex items-center gap-3 rounded-3xl border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-1.5 pr-4">
+      <div className="mt-3 flex items-center gap-3 rounded-3xl py-1.5 pl-1.5 pr-4">
         <button
           type="button"
           onClick={() => onPlay(track)}
           aria-label={isPlayingThis ? tr("Pause {a}", { a: track.title }) : tr("Play {a} by {b}", { a: track.title, b: track.artistName })}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2"
         >
           {isPlayingThis ? <Pause size={17} /> : <Play size={17} className="ml-0.5" />}
         </button>
@@ -1626,20 +1626,20 @@ export function App() {
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-1 min-[420px]:gap-1.5">
             {data && data.stats.liveNowCount > 0 && (
-              <button type="button" onClick={() => goTab("live")} className="inline-flex items-center gap-1 rounded-full bg-[#e8112d] px-2 py-1.5 text-[11px] font-bold text-white min-[480px]:px-2.5">
+              <button type="button" onClick={() => goTab("live")} className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-bold text-[#ff5a6e] min-[480px]:px-2.5">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+                  <span className="absolute inline-flex h-full w-full animate-ping bg-emerald-300 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
                 </span>
-                 <span className="hidden min-[520px]:inline">{tr("LIVE NOW")}</span> <span className="rounded-full bg-black/30 px-1.5 text-[11px]">{data.stats.liveNowCount}</span>
+                 <span className="hidden min-[520px]:inline">{tr("LIVE NOW")}</span> <span className="bg-black/30 px-1.5 text-[11px]">{data.stats.liveNowCount}</span>
               </button>
             )}
             {viewer && (
             <div className="relative">
-              <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label={tr("Notifications")} className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] min-[420px]:h-9 min-[420px]:w-9">
+              <button type="button" onClick={() => { setBellOpen((v) => !v); setMenuOpen(false); }} aria-label={tr("Notifications")} className="relative flex h-8 w-8 items-center justify-center min-[420px]:h-9 min-[420px]:w-9">
                 <Bell size={16} />
                 {founderPending > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white">{founderPending}</span>
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]">{founderPending}</span>
                 )}
               </button>
               {bellOpen && (
@@ -1652,9 +1652,9 @@ export function App() {
                         return (
                           <li key={a.id} className="flex items-center gap-2">
                             <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
-                            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{a.stationName || a.name}  {tr("· live now")}</span>
+                            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{a.stationName || a.name} {tr("· live now")}</span>
                             {session && (
-                              <button type="button" onClick={() => { setBellOpen(false); tuneIn(session.id); }} className="shrink-0 rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
+                              <button type="button" onClick={() => { setBellOpen(false); tuneIn(session.id); }} className="shrink-0 px-3 py-1.5 text-xs font-bold text-[#ff5a6e]">
                                 {tr("Tune in")}</button>
                             )}
                           </li>
@@ -1665,26 +1665,26 @@ export function App() {
                     <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations live right now.")}</p>
                   )}
                   {founderPending > 0 && (
-                    <button type="button" onClick={() => { setBellOpen(false); openMyProfile(); }} className="mt-3 w-full rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-left text-sm font-semibold">
-                      <Flag size={14} className="mr-1 inline text-[var(--accent)]" /> {founderPending}  {tr(founderPending === 1 ? "track" : "tracks")}  {tr("waiting for review — open your profile")}</button>
+                    <button type="button" onClick={() => { setBellOpen(false); openMyProfile(); }} className="mt-3 w-full px-3 py-2 text-left text-sm font-semibold">
+                      <Flag size={14} className="mr-1 inline text-[var(--accent)]" /> {founderPending} {tr(founderPending === 1 ? "track" : "tracks")} {tr("waiting for review — open your profile")}</button>
                   )}
                 </div>
               )}
             </div>
             )}
             {viewer && (
-            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr(dmUnread === 1 ? "Open messages — {a} unread message" : "Open messages — {a} unread messages", { a: dmUnread }) : tr("Open messages")} className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] min-[420px]:h-9 min-[420px]:w-9">
+            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr(dmUnread === 1 ? "Open messages — {a} unread message" : "Open messages — {a} unread messages", { a: dmUnread }) : tr("Open messages")} className="relative flex h-8 w-8 shrink-0 items-center justify-center min-[420px]:h-9 min-[420px]:w-9">
               <MessageCircle size={16} />
               {dmUnread > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white">{dmUnread}</span>
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]">{dmUnread}</span>
               )}
             </button>
             )}
-            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={tr("Open menu")} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-1 pr-2.5">
+            <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={tr("Open menu")} className="flex h-9 shrink-0 items-center gap-1.5 py-1 pl-1 pr-2.5">
               {viewer ? (
-                <img src={viewerAvatar} alt="" className="h-7 w-7 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+                <img src={viewerAvatar} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" />
               ) : (
-                <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)]"><User size={15} /></span>
+                <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center text-[var(--dim)]"><User size={15} /></span>
               )}
               <Menu size={16} aria-hidden="true" />
               <span className="hidden text-xs font-bold min-[480px]:inline">{tr("Menu")}</span>
@@ -1693,12 +1693,12 @@ export function App() {
         </div>
         {/* Row 2: upload a song */}
         <div className="mx-auto max-w-5xl px-3 pt-1.5 sm:px-6">
-          <button type="button" onClick={goUploadSong} aria-label={viewer ? tr("Upload a song") : tr("Upload a song — sign up first")} className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+          <button type="button" onClick={goUploadSong} aria-label={viewer ? tr("Upload a song") : tr("Upload a song — sign up first")} className="flex w-full items-center justify-center gap-2 px-4 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Upload size={15} />  {tr("Upload a song")}</button>
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
-          <div className="flex gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5">
+          <div className="flex gap-0.5 p-0.5">
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
@@ -1729,7 +1729,7 @@ export function App() {
       )}
 
       {!authView && tab === "listen" && (
-        <section aria-label={tr("Welcome to The Majik Room")} className="relative overflow-hidden border-b-2 border-[var(--gold)]/50">
+        <section aria-label={tr("Welcome to The Majik Room")} className="relative overflow-hidden border-b-2 ">
           <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08050e] via-[#08050e59] to-[#08050e26]" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
@@ -1739,16 +1739,16 @@ export function App() {
               {tr("YOUR MUSIC.")} <br />
               <span className="fire-gradient-text">{tr("YOUR PLATFORM.")}</span>
             </h1>
-            <span className="mt-4 inline-block -rotate-2 rounded-full border border-[var(--gold)] bg-black/60 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-[var(--gold)]">{tr("★ The City Is Burning ★")}</span>
+            <span className="mt-4 inline-block -rotate-2 bg-black/60 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-[var(--gold)]">{tr("★ The City Is Burning ★")}</span>
             {platform.isPending ? (
               /* Hold the hero CTA until auth resolves — no "Become a
                  Host" flash for a signed-in host on reload. */
               <span aria-hidden="true" className="mt-4 inline-block h-9 w-48 animate-pulse rounded-full bg-black/40" />
             ) : viewer && data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? (
-              <button type="button" onClick={() => goTab("live")} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+              <button type="button" onClick={() => goTab("live")} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                 <Radio size={14} />  {tr("Your station")}</button>
             ) : (
-              <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3 py-2 text-[13px] font-bold text-[var(--on-accent)]">
+              <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                 <Radio size={14} />  {tr("Become a Host — $2.99/mo")}</button>
             )}
           </div>
@@ -1767,7 +1767,7 @@ export function App() {
           <ResetPasswordPage token={authView.token} onRequestNew={openForgotPassword} onDone={handlePasswordReset} />
         )}
         {!authView && welcome && (
-          <div role="status" className="mt-3 flex items-start justify-between gap-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] px-3 py-2.5">
+          <div role="status" className="mt-3 flex items-start justify-between gap-3 px-3 py-2.5">
             <p className="text-[13px] font-semibold text-[var(--text)]">{welcome}</p>
             <button type="button" aria-label={tr("Dismiss")} onClick={() => setWelcome("")} className="shrink-0 p-0.5 text-[var(--dim)]">
               <X size={16} />
@@ -1778,7 +1778,7 @@ export function App() {
         {!authView && platform.error && (
           <div className="py-10">
             <p className="text-sm text-[var(--dim)]">{tr("The platform couldn't load.")}</p>
-            <button type="button" className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]" onClick={() => void platform.refetch()}>
+            <button type="button" className="mt-3 px-4 py-2 font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2" onClick={() => void platform.refetch()}>
               {tr("Try again")}</button>
           </div>
         )}
@@ -1839,6 +1839,7 @@ export function App() {
 
         {!authView && data && tab === "battles" && (
           <BattlesTab
+            signedIn={viewer != null}
             viewerArtistId={viewer?.artistId ?? null}
             battles={data.battles}
             results={data.battleResults}
@@ -1936,10 +1937,10 @@ export function App() {
 
 
         {!authView && tab === "listen" && (
-        <footer className="border-t border-[var(--border)] pt-3 pb-2">
+        <footer className="border-t pt-3 pb-2">
           <p className="flex items-start gap-2 text-xs text-[var(--dim)]">
             <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-            <span><span className="font-bold text-[var(--text)]">{tr("No copyrighted music allowed.")}</span>  {tr("Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.")}</span>
+            <span><span className="font-bold text-[var(--text)]">{tr("No copyrighted music allowed.")}</span> {tr("Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.")}</span>
           </p>
           <HowItWorks
             className="mt-3"
@@ -2019,7 +2020,7 @@ export function App() {
           <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex items-center justify-between">
               <span className="font-display text-base">{tr("MENU")}</span>
-              <button type="button" onClick={() => setMenuOpen(false)} aria-label={tr("Close menu")} className="rounded-full p-1 text-[var(--dim)]">
+              <button type="button" onClick={() => setMenuOpen(false)} aria-label={tr("Close menu")} className="p-1 text-[var(--dim)]">
                 <X size={20} />
               </button>
             </div>
@@ -2027,14 +2028,14 @@ export function App() {
               {viewer ? (
                 <img src={viewerAvatar} alt="" className="h-12 w-12 rounded-full object-cover ring-2 ring-[var(--accent)]" />
               ) : (
-                <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--dim)]"><User size={22} /></span>
+                <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center text-[var(--dim)]"><User size={22} /></span>
               )}
               <div className="min-w-0">
                 <p className="truncate font-bold">{viewer ? viewer.displayName : tr("Browsing")}</p>
                 <p className="text-xs text-[var(--dim)]">{viewer ? tr("Artist account") : tr("Log in to run a station")}</p>
               </div>
             </div>
-            <div className="mt-4 border-b border-[var(--border)] pb-3">
+            <div className="mt-4 border-b pb-3">
               <p className="flex items-center gap-2 px-3 text-xs font-bold uppercase tracking-wide text-[var(--dim)]">
                 <Globe size={15} /> {tr("Language")}
               </p>
@@ -2046,7 +2047,7 @@ export function App() {
                     role="radio"
                     aria-checked={getLang() === l.code}
                     onClick={() => void setLang(l.code as Lang)}
-                    className={`flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold ${getLang() === l.code ? "bg-[var(--surface2)] text-[var(--accent)]" : "hover:bg-[var(--surface2)]"}`}
+                    className={`flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ${getLang() === l.code ? " text-[var(--accent)]" : ""}`}
                   >
                     {l.label}
                     {getLang() === l.code && <Check size={16} className="ml-auto" />}
@@ -2057,7 +2058,7 @@ export function App() {
                 type="button"
                 aria-pressed={getAutoTranslate()}
                 onClick={() => setAutoTranslate(!getAutoTranslate())}
-                className="mt-2 flex min-h-[44px] w-full items-center gap-3 rounded-[var(--radius)] px-3 py-2.5 text-left hover:bg-[var(--surface2)]"
+                className="mt-2 flex min-h-[44px] w-full items-center gap-3 px-3 py-2.5 text-left "
               >
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-sm font-semibold">{tr("Auto-translate messages")}</span>
@@ -2069,34 +2070,38 @@ export function App() {
               </button>
             </div>
             <nav className="mt-3 flex flex-col gap-1" aria-label={tr("Account menu")}>
-              <button type="button" onClick={() => { setMenuOpen(false); goTab("library"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+              <button type="button" onClick={() => { setMenuOpen(false); goTab("library"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                 <Library size={17} />  {tr("My Library")} {myQueue.length > 0 && (
-                  <span className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]" aria-label={countLabel(myQueue.length, "{a} track in your queue", "{a} tracks in your queue")}>{myQueue.length}</span>
+                  <span className="ml-auto shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" aria-label={countLabel(myQueue.length, "{a} track in your queue", "{a} tracks in your queue")}>{myQueue.length}</span>
                 )}
               </button>
-              <button type="button" onClick={() => openMessages()} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+              <button type="button" onClick={() => openMessages()} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                 <MessageCircle size={17} />  {tr("Messages")} {dmUnread > 0 && (
-                  <span className="ml-auto shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white" aria-label={countLabel(dmUnread, "{a} unread message", "{a} unread messages")}>{dmUnread}</span>
+                  <span className="ml-auto shrink-0 px-2 py-0.5 text-[11px] font-bold text-[#ff5a6e]" aria-label={countLabel(dmUnread, "{a} unread message", "{a} unread messages")}>{dmUnread}</span>
                 )}
               </button>
               {viewer ? (
                 <>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <User size={17} />  {tr("Profile")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); if (viewer.artistId != null) openMyProfile("studio"); else openMyProfile(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); if (viewer.artistId != null) openMyProfile("studio"); else openMyProfile(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <Upload size={17} />  {tr("Upload a song")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("stats"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("stats"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <BarChart3 size={17} />  {tr("My Stats")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <ShoppingBag size={17} />  {tr("My Shop")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("host"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("host"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <RadioTower size={17} />  {tr("Host controls")}</button>
-                  <button type="button" onClick={() => { setMenuOpen(false); void logOut(); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  {viewer.artistId != null && !data?.artists.find((a) => a.id === viewer.artistId)?.isFounder && (
+                    <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("about"); window.setTimeout(() => document.getElementById("delete-my-profile")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-[#ff5a6e]">
+                      <Trash2 size={17} />  {tr("Delete my profile")}</button>
+                  )}
+                  <button type="button" onClick={() => { setMenuOpen(false); void logOut(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <LogOut size={17} />  {tr("Sign out")}</button>
                 </>
               ) : (
                 <>
-                  <button type="button" onClick={() => { setMenuOpen(false); openLogin("profile"); }} className="flex items-center gap-2 rounded-[var(--radius)] px-3 py-2.5 text-left text-sm font-semibold hover:bg-[var(--surface2)]">
+                  <button type="button" onClick={() => { setMenuOpen(false); openLogin("profile"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <LogIn size={17} />  {tr("Log in")}</button>
                 </>
               )}
@@ -2133,7 +2138,7 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex items-center justify-center whitespace-nowrap rounded-full font-semibold ${compact ? "min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex items-center justify-center whitespace-nowrap font-semibold ${compact ? "min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
     >
       {icon}
       <span className="flex items-center gap-1">
@@ -2141,7 +2146,7 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
         {/* Compact (main tab bar): badge floats at the corner so it never
             steals label width. Profile tabs keep the inline badge. */}
         {badge != null && badge > 0 && (
-          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`${compact ? "absolute right-0.5 top-0.5" : ""} flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--accent)] text-[var(--on-accent)]"}`}>
+          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`${compact ? "absolute right-0.5 top-0.5" : ""} flex h-4 min-w-4 shrink-0 items-center justify-center px-1 text-[10px] font-bold leading-none ${active ? " text-[var(--accent)]" : " text-[var(--accent)] underline underline-offset-4 decoration-2"}`}>
             {badge}
           </span>
         )}
@@ -2152,9 +2157,9 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
 
 function LiveBadge() {
   return (
-    <span className="onair-badge inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
+    <span className="onair-badge inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#ff5a6e]">
       <span className="relative flex h-2 w-2">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
+        <span className="absolute inline-flex h-full w-full animate-ping bg-white opacity-75" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
       </span>
        {tr("ON AIR")}</span>
@@ -2190,19 +2195,19 @@ function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsit
 function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isSubmission: boolean; submittedBy: string; boostTotalCents: number } }) {
   return (
     <>
-      {q.isCurrent && <span className="shrink-0 whitespace-nowrap rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white">{tr("PLAYING NOW")}</span>}
-      {!q.isCurrent && q.played && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PLAYED ✓")}</span>}
+      {q.isCurrent && <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[#ff5a6e]">{tr("PLAYING NOW")}</span>}
+      {!q.isCurrent && q.played && <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PLAYED ✓")}</span>}
       {!q.isCurrent && !q.played && q.isSubmission && (
-        <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+        <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
           {tr("WAITING — MUST PLAY")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
         </span>
       )}
       {q.isCurrent && q.isSubmission && (
-        <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+        <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
           {tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
         </span>
       )}
-      {q.boostTotalCents > 0 && <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
+      {q.boostTotalCents > 0 && <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
     </>
   );
 }
@@ -2224,7 +2229,7 @@ function BurningSkylineEmblem() {
       src={aiSignSkyline}
       alt=""
       aria-hidden="true"
-      className="mx-auto mb-5 w-full rounded-[var(--radius)] object-cover shadow-[0_0_24px_rgba(255,92,0,0.4)]"
+      className="mx-auto mb-5 w-full object-cover "
     />
   );
 }
@@ -2359,7 +2364,7 @@ function ArtistSpotlightSection({
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-1.5">
                 <span className="min-w-0 truncate text-lg font-bold">{spotlight.artistName}</span>
-                {spotlight.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
+                {spotlight.isHost && <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
               </span>
               <span className="mt-0.5 block truncate text-sm text-[#e8d9cf]">
                 {tr("Featured track:")} <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
@@ -2371,7 +2376,7 @@ function ArtistSpotlightSection({
                 type="button"
                 aria-label={isCurrent && playing ? tr("Pause {a}", { a: spotlight.trackTitle }) : tr("Play {a}", { a: spotlight.trackTitle })}
                 onClick={() => onPlay(track)}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2"
               >
                 {isCurrent && playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
               </button>
@@ -2380,7 +2385,7 @@ function ArtistSpotlightSection({
               type="button"
               onClick={() => onSeeArtist(spotlight.artistId)}
               aria-label={tr("Open {a}'s profile", { a: spotlight.artistName })}
-              className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold"
+              className="shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold"
             >
               {tr("View profile")}</button>
           </div>
@@ -2411,7 +2416,7 @@ function StreamLinkButtons({ artist, showWatchLabel }: { artist: Artist; showWat
           target="_blank"
           rel="noreferrer"
           aria-label={tr("{a} {b} on {c}", { a: showWatchLabel ? "Watch" : "Open", b: artist.name, c: l.label })}
-          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--text)]"
+          className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1 text-[11px] font-bold text-[var(--text)]"
         >
           <Video size={12} className="text-[var(--accent)]" /> {showWatchLabel ? tr("Watch on {a}", { a: l.label }) : l.label} <ExternalLink size={11} className="text-[var(--dim)]" />
         </a>
@@ -2437,9 +2442,9 @@ function ReactionBar({ track, listenerName }: { track: Track; listenerName: stri
             aria-label={tr("React {a} to {b}", { a: tr(label), b: track.title })}
             onClick={() => react.mutate(type)}
             disabled={react.isPending}
-            className="inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 text-xs font-semibold text-[var(--text)] disabled:opacity-50"
+            className="inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 px-2 text-xs font-semibold text-[var(--text)] disabled:opacity-50"
           >
-            <Icon size={16} className="text-[var(--accent)]" />{count > 0 ? count : ""}
+            <Icon size={16} className="text-[var(--accent)]" /> {tr(label)}{count > 0 ? ` ${count}` : ""}
           </button>
         );
       })}
@@ -2495,12 +2500,12 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
       ) : (
         <ul className="mt-2 space-y-2">
           {comments.map((c) => (
-            <li key={c.id} className="rounded-[var(--radius)] bg-[var(--surface)] px-3 py-2">
+            <li key={c.id} className="px-3 py-2">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-sm"><span className="font-bold">{c.authorName}</span> <span className="text-xs text-[var(--dim)]">{new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} · {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</span></p>
                 {/* Delete is offered only to the comment's author (by the name typed above), the track's owner, or the platform owner — the server enforces the same rule. */}
                 {(canModerate || (name.trim() !== "" && name.trim().toLowerCase() === c.authorName.trim().toLowerCase())) && (confirmDeleteId === c.id ? (
-                  <button type="button" onClick={() => remove.mutate(c.id)} disabled={remove.isPending} className="shrink-0 rounded bg-[var(--accent)] px-2 py-1 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Delete?")}</button>
+                  <button type="button" onClick={() => remove.mutate(c.id)} disabled={remove.isPending} className="shrink-0 px-2 py-1 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Delete?")}</button>
                 ) : (
                   <button type="button" aria-label={tr("Delete comment by {a} on {b}", { a: c.authorName, b: track.title })} onClick={() => setConfirmDeleteId(c.id)} className="shrink-0 p-1 text-[var(--dim)]"><Trash2 size={13} /></button>
                 ))}
@@ -2529,7 +2534,7 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
           />
         )}
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-        <button type="submit" disabled={add.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <button type="submit" disabled={add.isPending} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           <Send size={14} /> {add.isPending ? tr("Posting…") : tr("Post comment")}
         </button>
       </form>
@@ -2563,7 +2568,7 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
   if (isFollowing) {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => unfollow.mutate()} disabled={unfollow.isPending} aria-label={tr("Unfollow {a}", { a: artist.name })} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] bg-[var(--accent)] font-bold text-[var(--on-accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}>
+        <button type="button" onClick={() => unfollow.mutate()} disabled={unfollow.isPending} aria-label={tr("Unfollow {a}", { a: artist.name })} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}>
           <UserCheck size={15} />  {tr("Following ·")} {artist.followerCount}
         </button>
         <span className="text-xs text-[var(--dim)]">{tr("Tap to unfollow")}</span>
@@ -2582,11 +2587,11 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
             if (myName) { follow.mutate(myName); } else { setShowNameForm((v) => !v); }
           }}
           disabled={follow.isPending}
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] border border-[var(--accent)] font-bold text-[var(--accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-bold text-[var(--accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
         >
           <UserPlus size={15} />  {tr("Follow ·")} {artist.followerCount}
         </button>
-        {artist.followerCount > 0 && <span className="text-xs text-[var(--dim)]">{artist.followerCount}  {tr(artist.followerCount === 1 ? "follower" : "followers")}</span>}
+        {artist.followerCount > 0 && <span className="text-xs text-[var(--dim)]">{artist.followerCount} {tr(artist.followerCount === 1 ? "follower" : "followers")}</span>}
       </span>
       {showNameForm && (
         <DisplayNamePrompt
@@ -2665,6 +2670,12 @@ function TrackRow({
       window.setTimeout(() => setLinkCopied(false), 2500);
     }
   };
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteMut = useMutation({
+    mutationFn: () => api.deleteTrack({ id: track.id }),
+    onSuccess: () => { setConfirmDelete(false); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
+    onError: (e) => setLibHint(e instanceof Error ? tr(e.message) : tr("Couldn't delete that track.")),
+  });
   const [pendingNameAction, setPendingNameAction] = useState<"save" | "playlist" | "queue" | null>(null);
   const saveMut = useMutation({
     mutationFn: (name: string) => api.saveToLibrary({ listenerName: name, trackId: track.id, voterKey }),
@@ -2697,7 +2708,7 @@ function TrackRow({
   return (
     <li
       id={`majik-track-${track.id}`}
-      className={`py-2 ${isCurrent || highlighted ? "bg-[var(--surface)] -mx-2 px-2 rounded-[var(--radius)]" : ""} ${highlighted ? "ring-2 ring-[var(--accent)]" : ""}`}
+      className={`py-2 ${isCurrent || highlighted ? " -mx-2 px-2 " : ""} ${highlighted ? " " : ""}`}
     >
       <div className="flex items-center gap-2">
         <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
@@ -2705,91 +2716,106 @@ function TrackRow({
           <p className="break-words text-sm font-semibold leading-tight">
             {track.title}
             {track.explicit === true && (
-              <span className="ml-2 rounded border border-[var(--dim)] px-1 align-middle text-[11px] font-bold text-[var(--dim)]">E</span>
+              <span className="ml-2 px-1 align-middle text-[11px] font-bold text-[var(--dim)]">E</span>
             )}
             {track.boostTotalCents > 0 && (
-              <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(track.boostTotalCents)}</span>
+              <span className="ml-2 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(track.boostTotalCents)}</span>
             )}
             {track.profileOnly && (
-              <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
+              <span className="ml-2 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
             )}
             {championGenre && (
-              <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}{" "}{tr("CHAMPION")}</span>
+              <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}{" "}{tr("CHAMPION")}</span>
             )}
           </p>
           <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
             {track.artistName}
           </button>
           <p className="text-[11px] text-[var(--dim)]">
-            {isOwnTrack ? <>{tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span></> : tr(track.genre)} · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play ·", "plays ·")} {track.likes.toLocaleString(currentLocale())}  {pluralNoun(track.likes, "like ·", "likes ·")} {track.commentCount}  {pluralNoun(track.commentCount, "comment ·", "comments ·")} {track.reactions.total}  {pluralNoun(track.reactions.total, "reaction", "reactions")}</p>
+            {isOwnTrack ? <>{tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span></> : tr(track.genre)} · {track.plays.toLocaleString(currentLocale())} {pluralNoun(track.plays, "play ·", "plays ·")} {track.likes.toLocaleString(currentLocale())} {pluralNoun(track.likes, "like ·", "likes ·")} {track.commentCount} {pluralNoun(track.commentCount, "comment ·", "comments ·")} {track.reactions.total} {pluralNoun(track.reactions.total, "reaction", "reactions")}</p>
         </div>
         <button
           type="button"
           aria-label={playing ? tr("Pause {a}", { a: track.title }) : tr("Play {a}", { a: track.title })}
           onClick={onPlay}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+          className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
         >
-          {playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
+          {playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />} {playing ? tr("Pause") : tr("Play")}
         </button>
       </div>
-      {/* Phone-friendly actions: 40px tap targets, Tip and Boost as
-          labeled pills, wraps to a second line instead of squeezing. */}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      {/* Every control says what it does in plain words — no mystery
+          icons (2026-12-15 detailed check). No boxes around words. */}
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
         <button
           type="button"
           aria-label={isSaved ? tr("Remove {a} from your library", { a: track.title }) : tr("Save {a} to your library", { a: track.title })}
           aria-pressed={isSaved}
           onClick={() => requireName("save")}
           disabled={saveMut.isPending || unsaveMut.isPending}
-          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50 ${isSaved ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold disabled:opacity-50 ${isSaved ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--text)]"}`}
         >
-          {isSaved ? <BookmarkCheck size={17} /> : <Bookmark size={17} className="text-[var(--accent)]" />}
+          {isSaved ? <BookmarkCheck size={16} /> : <Bookmark size={16} className="text-[var(--accent)]" />} {isSaved ? tr("Saved") : tr("Save")}
         </button>
-        <button type="button" aria-label={tr("Add {a} to a playlist", { a: track.title })} onClick={() => requireName("playlist")} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-          <ListPlus size={17} className="text-[var(--accent)]" />
+        <button type="button" aria-label={tr("Add {a} to a playlist", { a: track.title })} onClick={() => requireName("playlist")} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
+          <ListPlus size={16} className="text-[var(--accent)]" /> {tr("Playlist")}
         </button>
-        <button type="button" aria-label={tr("Add {a} to your queue", { a: track.title })} onClick={() => requireName("queue")} disabled={queueMut.isPending} className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border disabled:opacity-50 ${queueAdded ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}>
-          <ListOrdered size={17} className={queueAdded ? "" : "text-[var(--accent)]"} />
+        <button type="button" aria-label={tr("Add {a} to your queue", { a: track.title })} onClick={() => requireName("queue")} disabled={queueMut.isPending} className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold disabled:opacity-50 ${queueAdded ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--text)]"}`}>
+          <ListOrdered size={16} className="text-[var(--accent)]" /> {queueAdded ? tr("Queued") : tr("Queue")}
         </button>
         {!isOwnTrack && (
           <>
-            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-bold text-[var(--accent)]">
               <BadgeDollarSign size={16} /> {tr("Tip")}
             </button>
-            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-bold text-[var(--accent)]">
               <Zap size={16} /> {tr("Boost")}
             </button>
+            <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
+              <Flag size={16} className="text-[var(--accent)]" /> {tr("Report")}
+            </button>
           </>
-        )}
-        {!isOwnTrack && (
-          <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-            <Flag size={16} className="text-[var(--accent)]" />
-          </button>
         )}
         <button
           type="button"
           aria-label={tr("Share {a}", { a: track.title })}
           onClick={() => void shareTrack()}
-          className={`inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full border px-2.5 text-xs font-semibold ${linkCopied ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold ${linkCopied ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--text)]"}`}
         >
           {linkCopied ? <Check size={16} /> : <Share2 size={16} className="text-[var(--accent)]" />}
-          {linkCopied && tr("Link copied")}
+          {linkCopied ? tr("Link copied") : tr("Share")}
         </button>
-        {isOwnTrack && onChangeCategory && (
-          <button type="button" onClick={onChangeCategory} className="inline-flex h-10 shrink-0 items-center px-2 text-xs font-bold text-[var(--accent)]">
-            {tr("Change category")}
-          </button>
-        )}
-        <ReactionBar track={track} listenerName={listenerName} />
         <button
           type="button"
           aria-expanded={expanded}
           aria-label={expanded ? tr("Hide comments for {a}", { a: track.title }) : tr("Show comments for {a}", { a: track.title })}
           onClick={onToggleComments}
-          className={`inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold ${expanded ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+          className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold ${expanded ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--text)]"}`}
         >
-          <MessageCircle size={16} />{track.commentCount}
+          <MessageCircle size={16} className="text-[var(--accent)]" /> {tr("Comments")} {track.commentCount}
         </button>
+        {isOwnTrack && onChangeCategory && (
+          <button type="button" onClick={onChangeCategory} className="inline-flex min-h-11 shrink-0 items-center px-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4">
+            {tr("Change category")}
+          </button>
+        )}
+        {isOwnTrack && (
+          confirmDelete ? (
+            <>
+              <span className="text-xs font-bold text-[#ff5a6e]">{tr("Delete this song for good?")}</span>
+              <button type="button" disabled={deleteMut.isPending} onClick={() => deleteMut.mutate()} className="inline-flex min-h-11 shrink-0 items-center px-1 text-xs font-bold text-[#ff5a6e] underline underline-offset-4 disabled:opacity-50">
+                {deleteMut.isPending ? tr("Deleting…") : tr("Yes, delete")}
+              </button>
+              <button type="button" disabled={deleteMut.isPending} onClick={() => setConfirmDelete(false)} className="inline-flex min-h-11 shrink-0 items-center px-1 text-xs font-bold text-[var(--text)]">
+                {tr("Keep it")}
+              </button>
+            </>
+          ) : (
+            <button type="button" aria-label={tr("Delete {a}", { a: track.title })} onClick={() => setConfirmDelete(true)} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[#ff5a6e]">
+              <Trash2 size={16} /> {tr("Delete")}
+            </button>
+          )
+        )}
+        <ReactionBar track={track} listenerName={listenerName} />
       </div>
       {pendingNameAction && (
         <DisplayNamePrompt
@@ -2852,43 +2878,43 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
           </div>
         ) : (
           <>
-            <p className="mt-2 text-xs text-[var(--dim)]">{tr("Saving as")} <span className="font-bold text-[var(--text)]">{myName}</span> · {playlists.length}  {tr(playlists.length === 1 ? "playlist" : "playlists")} · {allPlaylists.length}  {tr("on the platform")}</p>
+            <p className="mt-2 text-xs text-[var(--dim)]">{tr("Saving as")} <span className="font-bold text-[var(--text)]">{myName}</span> · {playlists.length} {tr(playlists.length === 1 ? "playlist" : "playlists")} · {allPlaylists.length} {tr("on the platform")}</p>
             {playlists.length === 0 ? (
-              <p className="mt-4 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-3 py-4 text-center text-sm text-[var(--dim)]">{tr("No playlists yet — create your first one below and this track goes right in.")}</p>
+              <p className="mt-4 px-3 py-4 text-center text-sm text-[var(--dim)]">{tr("No playlists yet — create your first one below and this track goes right in.")}</p>
             ) : (
               <ul className="mt-3 space-y-2">
                 {playlists.map((pl) => {
                   const already = inPlaylist(pl);
                   const justAdded = addedId === pl.id;
                   return (
-                    <li key={pl.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+                    <li key={pl.id} className="flex items-center gap-3 px-3 py-2.5">
                       <ListMusic size={18} className="shrink-0 text-[var(--accent)]" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-bold">{pl.title}</p>
-                        <p className="truncate text-xs text-[var(--dim)]">{pl.trackCount}  {tr(pl.trackCount === 1 ? "track" : "tracks")}{pl.description ? ` · ${pl.description}` : ""}</p>
+                        <p className="truncate text-xs text-[var(--dim)]">{pl.trackCount} {tr(pl.trackCount === 1 ? "track" : "tracks")}{pl.description ? ` · ${pl.description}` : ""}</p>
                       </div>
                       {already || justAdded ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1.5 text-xs font-bold text-[var(--on-accent)]"><Check size={13} />  {tr("In it")}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Check size={13} /> {tr("In it")}</span>
                       ) : (
-                        <button type="button" aria-label={tr("Add {a} to playlist {b}", { a: track.title, b: pl.title })} onClick={() => addMut.mutate(pl.id)} disabled={addMut.isPending} className="shrink-0 rounded-full border border-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--accent)] disabled:opacity-50">{tr("Add")}</button>
+                        <button type="button" aria-label={tr("Add {a} to playlist {b}", { a: track.title, b: pl.title })} onClick={() => addMut.mutate(pl.id)} disabled={addMut.isPending} className="shrink-0 px-3 py-1.5 text-xs font-bold text-[var(--accent)] disabled:opacity-50">{tr("Add")}</button>
                       )}
                     </li>
                   );
                 })}
               </ul>
             )}
-            <form onSubmit={(e) => { e.preventDefault(); if (!newTitle.trim()) { setError(tr("Give the new playlist a name first.")); return; } setError(""); createMut.mutate(); }} className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+            <form onSubmit={(e) => { e.preventDefault(); if (!newTitle.trim()) { setError(tr("Give the new playlist a name first.")); return; } setError(""); createMut.mutate(); }} className="mt-4 p-3">
               <p className="text-sm font-bold">{tr("Create a new playlist with this track")}</p>
               <label htmlFor="new-playlist-title" className="sr-only">{tr("New playlist name")}</label>
               <input id="new-playlist-title" {...FIELDS.createPlaylist.title} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder={tr("e.g. Late Night Drive, Gym, My Favorites")} className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
               <label htmlFor="new-playlist-desc" className="sr-only">{tr("New playlist description")}</label>
               <input id="new-playlist-desc" {...FIELDS.createPlaylist.description} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder={tr("What is this playlist for? (optional)")} className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <button type="submit" disabled={createMut.isPending} className="mt-3 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">{createMut.isPending ? tr("Creating…") : tr("Create playlist + add track")}</button>
+              <button type="submit" disabled={createMut.isPending} className="mt-3 w-full px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{createMut.isPending ? tr("Creating…") : tr("Create playlist + add track")}</button>
             </form>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <div className="mt-4 flex gap-2">
-              <button type="button" onClick={onGoLibrary} className="flex-1 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">{tr("Open my Library")}</button>
-              <button type="button" onClick={onClose} className="flex-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">{tr("Done")}</button>
+              <button type="button" onClick={onGoLibrary} className="flex-1 px-4 py-2 text-sm font-semibold">{tr("Open my Library")}</button>
+              <button type="button" onClick={onClose} className="flex-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Done")}</button>
             </div>
           </>
         )}
@@ -2938,38 +2964,38 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
     <section aria-label={tr("Your library, playlists and queue")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("YOUR LIBRARY")}</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{tr("PLAYLISTS · SAVED · QUEUE — LISTENER ONLY")}</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("PLAYLISTS · SAVED · QUEUE — LISTENER ONLY")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("This is the part that's just for listeners. Save the tracks you love, build your own playlists in your own order, and line up what's next in your queue. No waiting for a host to play it — you pick it, you play it, you replay it. Loudman doesn't give listeners any of this.")}</p>
 
-      <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
-        <label htmlFor="library-listener-name" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold"><Library size={15} className="text-[var(--accent)]" />  {tr("Your name — this library is yours")}</label>
+      <div className="mt-4 flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center">
+        <label htmlFor="library-listener-name" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold"><Library size={15} className="text-[var(--accent)]" /> {tr("Your name — this library is yours")}</label>
         <input id="library-listener-name" {...FIELDS.createPlaylist.ownerName} value={listenerName} onChange={(e) => onListenerNameChange(e.target.value)} placeholder={tr("Your name")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        {hasName && <span className="text-xs text-[var(--dim)]">{mySaves.length}  {tr("saved ·")} {myPlaylists.length}  {pluralNoun(myPlaylists.length, "playlist ·", "playlists ·")} {myQueue.length}  {tr("queued")}</span>}
+        {hasName && <span className="text-xs text-[var(--dim)]">{mySaves.length} {tr("saved ·")} {myPlaylists.length} {pluralNoun(myPlaylists.length, "playlist ·", "playlists ·")} {myQueue.length} {tr("queued")}</span>}
       </div>
 
       {!hasName ? (
-        <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-10 text-center">
+        <div className="mt-6 px-4 py-10 text-center">
           <Library size={32} className="mx-auto text-[var(--dim)]" />
           <p className="mt-3 font-semibold">{tr("Set your name to start your library")}</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">{tr("Your saved tracks, playlists and queue are kept under your name — same name you use for comments and follows. Type it above, then hit Save on any track on an artist's profile.")}</p>
-          <button type="button" onClick={onGoListen} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]">{tr("Go to Home")}</button>
+          <button type="button" onClick={onGoListen} className="mt-4 px-4 py-2 font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Go to Home")}</button>
         </div>
       ) : (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">{tr("Saved in your library")}</p><p className="font-display mt-1 text-3xl">{mySaves.length}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Tracks you hit Save on")}</p></div>
-            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">{tr("Your playlists")}</p><p className="font-display mt-1 text-3xl">{myPlaylists.length}</p><p className="mt-1 text-xs text-[var(--dim)]">{playlists.length}  {pluralNoun(playlists.length, "playlist on the platform total", "playlists on the platform total")}</p></div>
-            <div className="rounded-[var(--radius)] border border-[var(--accent)] bg-[#1a0f08] p-4"><p className="text-sm text-[#e8d9cf]">{tr("Up Next — your queue")}</p><p className="font-display mt-1 text-3xl text-white">{myQueue.length}</p><p className="mt-1 text-xs text-[#e8d9cf]">{tr("Plays next when you hit Next or a track ends")}</p></div>
+            <div className="p-4"><p className="text-sm text-[var(--dim)]">{tr("Saved in your library")}</p><p className="font-display mt-1 text-3xl">{mySaves.length}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Tracks you hit Save on")}</p></div>
+            <div className="p-4"><p className="text-sm text-[var(--dim)]">{tr("Your playlists")}</p><p className="font-display mt-1 text-3xl">{myPlaylists.length}</p><p className="mt-1 text-xs text-[var(--dim)]">{playlists.length} {pluralNoun(playlists.length, "playlist on the platform total", "playlists on the platform total")}</p></div>
+            <div className="p-4"><p className="text-sm text-[#e8d9cf]">{tr("Up Next — your queue")}</p><p className="font-display mt-1 text-3xl text-white">{myQueue.length}</p><p className="mt-1 text-xs text-[#e8d9cf]">{tr("Plays next when you hit Next or a track ends")}</p></div>
           </div>
 
           {/* Your badges — the listener trophy shelf */}
-          <div className="mt-4 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+          <div className="mt-4 p-4">
             <div className="flex flex-wrap items-center gap-2">
               <Medal size={19} className="text-[var(--accent)]" />
               <h3 className="font-display text-base">{tr("YOUR BADGES —")} {listenerName.trim().toUpperCase()}</h3>
-              {myProfile && myRank > 0 && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">#{myRank}  {tr("LISTENER ·")} {myProfile.score}  {tr("PTS")}</span>}
-              {myProfile && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{myProfile.badges.length}  {tr("EARNED")}</span>}
+              {myProfile && myRank > 0 && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">#{myRank} {tr("LISTENER ·")} {myProfile.score} {tr("PTS")}</span>}
+              {myProfile && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{myProfile.badges.length} {tr("EARNED")}</span>}
             </div>
             <p className="mt-1 text-sm text-[var(--dim)]">{tr("This is your listener profile. Every badge here was earned from real activity under your name — tipping, boosting, buying, commenting, reacting, following, saving, playlists, requests and battle votes. Battle champions get the crown, hosts get the trophies — listeners get the badges, and the top listener takes the Top Listener trophy.")}</p>
             {myProfile ? (
@@ -2978,29 +3004,29 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
               <p className="mt-2 text-sm text-[var(--dim)]">{tr("No activity under this name yet — tip an artist, comment on a track, react, follow someone, save a track or vote in a battle and your first badge lands here.")}</p>
             )}
             {myProfile && myProfile.badges.length > 0 && (
-              <p className="mt-2 text-xs text-[var(--dim)]">{myProfile.totalActions}  {pluralNoun(myProfile.totalActions, "action so far ·", "actions so far ·")} {money(myProfile.totalSpendCents)}  {tr("total support —")} {myProfile.tipsCount}  {pluralNoun(myProfile.tipsCount, "tip ·", "tips ·")} {myProfile.boostsCount}  {pluralNoun(myProfile.boostsCount, "boost ·", "boosts ·")} {myProfile.commentsCount}  {pluralNoun(myProfile.commentsCount, "comment ·", "comments ·")} {myProfile.reactionsCount}  {pluralNoun(myProfile.reactionsCount, "reaction ·", "reactions ·")} {myProfile.followsCount}  {pluralNoun(myProfile.followsCount, "follow ·", "follows ·")} {myProfile.savesCount}  {tr("saved ·")} {myProfile.playlistsCount}  {pluralNoun(myProfile.playlistsCount, "playlist ·", "playlists ·")} {myProfile.requestsCount}  {pluralNoun(myProfile.requestsCount, "request ·", "requests ·")} {myProfile.battleVotesCount}  {pluralNoun(myProfile.battleVotesCount, "battle vote", "battle votes")}</p>
+              <p className="mt-2 text-xs text-[var(--dim)]">{myProfile.totalActions} {pluralNoun(myProfile.totalActions, "action so far ·", "actions so far ·")} {money(myProfile.totalSpendCents)} {tr("total support —")} {myProfile.tipsCount} {pluralNoun(myProfile.tipsCount, "tip ·", "tips ·")} {myProfile.boostsCount} {pluralNoun(myProfile.boostsCount, "boost ·", "boosts ·")} {myProfile.commentsCount} {pluralNoun(myProfile.commentsCount, "comment ·", "comments ·")} {myProfile.reactionsCount} {pluralNoun(myProfile.reactionsCount, "reaction ·", "reactions ·")} {myProfile.followsCount} {pluralNoun(myProfile.followsCount, "follow ·", "follows ·")} {myProfile.savesCount} {tr("saved ·")} {myProfile.playlistsCount} {pluralNoun(myProfile.playlistsCount, "playlist ·", "playlists ·")} {myProfile.requestsCount} {pluralNoun(myProfile.requestsCount, "request ·", "requests ·")} {myProfile.battleVotesCount} {pluralNoun(myProfile.battleVotesCount, "battle vote", "battle votes")}</p>
             )}
           </div>
           {libError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{libError}</p>}
 
           {/* Up Next Queue */}
-          <div className="mt-6 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="mt-6 p-4">
             <div className="flex flex-wrap items-center gap-2">
               <ListOrdered size={18} className="text-[var(--accent)]" />
               <h3 className="font-display text-base">{tr("UP NEXT — YOUR QUEUE")}</h3>
               <span className="text-xs text-[var(--dim)]">{tr("In order · Next button and track-end play from here first")}</span>
-              {myQueue.length > 0 && (confirmClearQueue ? <button type="button" onClick={() => clearQueueMut.mutate()} disabled={clearQueueMut.isPending} className="ml-auto rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Tap again to clear all")}</button> : <button type="button" onClick={() => setConfirmClearQueue(true)} className="ml-auto rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">{tr("Clear queue")}</button>)}
+              {myQueue.length > 0 && (confirmClearQueue ? <button type="button" onClick={() => clearQueueMut.mutate()} disabled={clearQueueMut.isPending} className="ml-auto px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Tap again to clear all")}</button> : <button type="button" onClick={() => setConfirmClearQueue(true)} className="ml-auto px-3 py-1.5 text-xs font-semibold">{tr("Clear queue")}</button>)}
             </div>
-            {myQueue.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">{tr("Your queue is empty. Hit")} <span className="font-semibold text-[var(--text)]">{tr("Queue")}</span>  {tr("on any track on an artist's profile, or Play All on a playlist, and it lines up here.")}</p> : (
+            {myQueue.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">{tr("Your queue is empty. Hit")} <span className="font-semibold text-[var(--text)]">{tr("Queue")}</span> {tr("on any track on an artist's profile, or Play All on a playlist, and it lines up here.")}</p> : (
               <ul className="mt-3 space-y-2">
                 {myQueue.map((q, idx) => (
-                  <li key={q.id} className="flex items-center gap-3 rounded-[var(--radius)] bg-[var(--bg)] px-3 py-2">
+                  <li key={q.id} className="flex items-center gap-3 px-3 py-2">
                     <span className="font-display w-6 shrink-0 text-center text-[var(--accent)]">{idx + 1}</span>
                     <img src={q.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
                     <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{q.trackTitle ?? tr("Track removed")}</p><p className="truncate text-xs text-[var(--dim)]">{q.trackArtistName ?? ""}</p></div>
                     <button type="button" aria-label={tr("Move {a} up in queue", { a: q.trackTitle ?? "track" })} onClick={() => moveQueue.mutate({ id: q.id, direction: "up" })} disabled={idx === 0 || moveQueue.isPending} className="p-1.5 text-[var(--dim)] disabled:opacity-30"><ArrowUp size={15} /></button>
                     <button type="button" aria-label={tr("Move {a} down in queue", { a: q.trackTitle ?? "track" })} onClick={() => moveQueue.mutate({ id: q.id, direction: "down" })} disabled={idx === myQueue.length - 1 || moveQueue.isPending} className="p-1.5 text-[var(--dim)] disabled:opacity-30"><ArrowDown size={15} /></button>
-                    <button type="button" aria-label={tr("Play {a} now from queue", { a: q.trackTitle ?? "track" })} onClick={() => playQueueItem(q)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">{playing && currentId === q.trackId ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}</button>
+                    <button type="button" aria-label={tr("Play {a} now from queue", { a: q.trackTitle ?? "track" })} onClick={() => playQueueItem(q)} className="flex h-11 w-11 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2">{playing && currentId === q.trackId ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}</button>
                     <button type="button" aria-label={tr("Remove {a} from queue", { a: q.trackTitle ?? "track" })} onClick={() => removeQueue.mutate(q.id)} className="p-1.5 text-[var(--dim)]"><Trash2 size={15} /></button>
                   </li>
                 ))}
@@ -3012,17 +3038,17 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
           <h3 className="font-display mt-8 text-base">{tr("SAVED TRACKS — YOUR LIBRARY")}</h3>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("Every track you saved. Play it anytime, add it to a playlist, or line it up next.")}</p>
           {mySaves.length === 0 ? (
-            <div className="mt-3 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center"><Bookmark size={28} className="mx-auto text-[var(--dim)]" /><p className="mt-2 font-semibold">{tr("Nothing saved yet")}</p><p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{tr("Hit Save on any track on an artist's profile and it lands here, ready whenever you are.")}</p><button type="button" onClick={onGoListen} className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">{tr("Browse artists")}</button></div>
+            <div className="mt-3 px-4 py-8 text-center"><Bookmark size={28} className="mx-auto text-[var(--dim)]" /><p className="mt-2 font-semibold">{tr("Nothing saved yet")}</p><p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{tr("Hit Save on any track on an artist's profile and it lands here, ready whenever you are.")}</p><button type="button" onClick={onGoListen} className="mt-3 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Browse artists")}</button></div>
           ) : (
             <ul className="mt-3 space-y-2">
               {mySaves.map((s) => { const t = tracks.find((x) => x.id === s.trackId); return (
-                <li key={s.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+                <li key={s.id} className="flex items-center gap-3 px-3 py-2.5">
                   <img src={s.coverUrl ?? defaultCover} alt="" className="h-11 w-11 shrink-0 rounded object-cover" />
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{s.trackTitle ?? tr("Track removed")}</p><p className="truncate text-xs text-[var(--dim)]">{s.trackArtistName ?? ""}  {tr("· saved")} {new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</p></div>
-                  {t && <button type="button" aria-label={tr("Add {a} to a playlist from library", { a: s.trackTitle })} onClick={() => onOpenPlaylists(t)} className="hidden shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold sm:inline-flex"><ListPlus size={13} className="mr-1 text-[var(--accent)]" />  {tr("Playlist")}</button>}
-                  {t && <button type="button" aria-label={tr("Add {a} to queue from library", { a: s.trackTitle })} onClick={() => addQueue.mutate(s.trackId)} disabled={addQueue.isPending} className="hidden shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 sm:inline-flex"><ListOrdered size={13} className="mr-1 text-[var(--accent)]" />  {tr("Queue")}</button>}
+                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{s.trackTitle ?? tr("Track removed")}</p><p className="truncate text-xs text-[var(--dim)]">{s.trackArtistName ?? ""} {tr("· saved")} {new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</p></div>
+                  {t && <button type="button" aria-label={tr("Add {a} to a playlist from library", { a: s.trackTitle })} onClick={() => onOpenPlaylists(t)} className="hidden shrink-0 px-2.5 py-1.5 text-xs font-semibold sm:inline-flex"><ListPlus size={13} className="mr-1 text-[var(--accent)]" /> {tr("Playlist")}</button>}
+                  {t && <button type="button" aria-label={tr("Add {a} to queue from library", { a: s.trackTitle })} onClick={() => addQueue.mutate(s.trackId)} disabled={addQueue.isPending} className="hidden shrink-0 px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 sm:inline-flex"><ListOrdered size={13} className="mr-1 text-[var(--accent)]" /> {tr("Queue")}</button>}
                   <button type="button" aria-label={tr("Remove {a} from your library", { a: s.trackTitle })} onClick={() => unsave.mutate(s.trackId)} className="p-1.5 text-[var(--dim)]"><BookmarkCheck size={16} className="text-[var(--accent)]" /></button>
-                  <button type="button" aria-label={tr("Play saved track {a}", { a: s.trackTitle })} onClick={() => playSaved(s)} disabled={!t} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] disabled:opacity-40">{playing && currentId === s.trackId ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}</button>
+                  <button type="button" aria-label={tr("Play saved track {a}", { a: s.trackTitle })} onClick={() => playSaved(s)} disabled={!t} className="flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-40">{playing && currentId === s.trackId ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}</button>
                 </li> ); })}
             </ul>
           )}
@@ -3036,7 +3062,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
               <div><label htmlFor="library-new-playlist-desc" className="text-sm font-medium">{tr("Description (optional)")}</label><input id="library-new-playlist-desc" {...FIELDS.createPlaylist.description} value={plDesc} onChange={(e) => setPlDesc(e.target.value)} placeholder={tr("What is this one for?")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" /></div>
             </div>
             {plError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{plError}</p>}
-            <button type="submit" disabled={createPl.isPending} className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"><Plus size={15} /> {createPl.isPending ? tr("Creating…") : tr("Create playlist")}</button>
+            <button type="submit" disabled={createPl.isPending} className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"><Plus size={15} /> {createPl.isPending ? tr("Creating…") : tr("Create playlist")}</button>
           </form>
 
           {/* My playlists */}
@@ -3047,33 +3073,33 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
                 const expanded = expandedPlaylistId === pl.id;
                 const editing = editingPlaylistId === pl.id;
                 return (
-                  <article key={pl.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <article key={pl.id} className="p-4">
                     <div className="flex flex-wrap items-start gap-3">
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] bg-[var(--surface2)]"><ListMusic size={20} className="text-[var(--accent)]" /></span>
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center "><ListMusic size={20} className="text-[var(--accent)]" /></span>
                       <div className="min-w-0 flex-1">
                         <h4 className="truncate font-bold">{pl.title}</h4>
-                        <p className="text-xs text-[var(--dim)]">{pl.trackCount}  {tr(pl.trackCount === 1 ? "track" : "tracks")}  {tr("· by")} {pl.ownerName} · {new Date(pl.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
+                        <p className="text-xs text-[var(--dim)]">{pl.trackCount} {tr(pl.trackCount === 1 ? "track" : "tracks")} {tr("· by")} {pl.ownerName} · {new Date(pl.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
                         {pl.description && <p className="mt-0.5 text-sm text-[#cfcfd4]">{pl.description}</p>}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        <button type="button" aria-label={tr("Play all of playlist {a}", { a: pl.title })} onClick={() => queuePlaylistMut.mutate(pl.id)} disabled={pl.trackCount === 0 || queuePlaylistMut.isPending} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-40"><Play size={13} />  {tr("Play All")}</button>
-                        <button type="button" aria-expanded={expanded} aria-label={expanded ? tr("Hide tracks in {a}", { a: pl.title }) : tr("Show tracks in {a}", { a: pl.title })} onClick={() => setExpandedPlaylistId(expanded ? null : pl.id)} className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">{expanded ? tr("Hide") : tr("Show")}  {tr("tracks")}</button>
-                        <button type="button" aria-label={tr("Edit playlist {a}", { a: pl.title })} onClick={() => { if (editing) { setEditingPlaylistId(null); } else { setEditingPlaylistId(pl.id); setEditTitle(pl.title); setEditDesc(pl.description); } }} className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold"><Pencil size={12} />  {tr("Edit")}</button>
-                        {confirmDeletePlaylistId === pl.id ? <button type="button" onClick={() => deletePl.mutate(pl.id)} disabled={deletePl.isPending} className="rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Delete?")}</button> : <button type="button" aria-label={tr("Delete playlist {a}", { a: pl.title })} onClick={() => setConfirmDeletePlaylistId(pl.id)} className="p-1.5 text-[var(--dim)]"><Trash2 size={15} /></button>}
+                        <button type="button" aria-label={tr("Play all of playlist {a}", { a: pl.title })} onClick={() => queuePlaylistMut.mutate(pl.id)} disabled={pl.trackCount === 0 || queuePlaylistMut.isPending} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-40"><Play size={13} /> {tr("Play All")}</button>
+                        <button type="button" aria-expanded={expanded} aria-label={expanded ? tr("Hide tracks in {a}", { a: pl.title }) : tr("Show tracks in {a}", { a: pl.title })} onClick={() => setExpandedPlaylistId(expanded ? null : pl.id)} className="px-3 py-1.5 text-xs font-semibold">{expanded ? tr("Hide") : tr("Show")} {tr("tracks")}</button>
+                        <button type="button" aria-label={tr("Edit playlist {a}", { a: pl.title })} onClick={() => { if (editing) { setEditingPlaylistId(null); } else { setEditingPlaylistId(pl.id); setEditTitle(pl.title); setEditDesc(pl.description); } }} className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold"><Pencil size={12} /> {tr("Edit")}</button>
+                        {confirmDeletePlaylistId === pl.id ? <button type="button" onClick={() => deletePl.mutate(pl.id)} disabled={deletePl.isPending} className="px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Delete?")}</button> : <button type="button" aria-label={tr("Delete playlist {a}", { a: pl.title })} onClick={() => setConfirmDeletePlaylistId(pl.id)} className="p-1.5 text-[var(--dim)]"><Trash2 size={15} /></button>}
                       </div>
                     </div>
                     {editing && (
-                      <form onSubmit={(e) => { e.preventDefault(); if (!editTitle.trim()) { setLibError(tr("The playlist name can't be empty.")); return; } updatePl.mutate(pl.id); }} className="mt-3 flex flex-col gap-2 rounded-[var(--radius)] bg-[var(--bg)] p-3 sm:flex-row">
+                      <form onSubmit={(e) => { e.preventDefault(); if (!editTitle.trim()) { setLibError(tr("The playlist name can't be empty.")); return; } updatePl.mutate(pl.id); }} className="mt-3 flex flex-col gap-2 p-3 sm:flex-row">
                         <label htmlFor={`edit-playlist-title-${pl.id}`} className="sr-only">{tr("Playlist name for")} {pl.title}</label>
                         <input id={`edit-playlist-title-${pl.id}`} {...FIELDS.updatePlaylist.title} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
                         <label htmlFor={`edit-playlist-desc-${pl.id}`} className="sr-only">{tr("Playlist description for")} {pl.title}</label>
                         <input id={`edit-playlist-desc-${pl.id}`} {...FIELDS.updatePlaylist.description} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} placeholder={tr("Description")} className="flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
-                        <button type="submit" disabled={updatePl.isPending} className="rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Save")}</button>
+                        <button type="submit" disabled={updatePl.isPending} className="px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Save")}</button>
                       </form>
                     )}
                     {expanded && (
                       pl.items.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">{tr("This playlist is empty — hit Playlist on any track on an artist's profile to add to it.")}</p> : (
-                        <ul className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
+                        <ul className="mt-3 divide-y divide-[var(--border)] border-t ">
                           {pl.items.map((item, idx) => { const t = tracks.find((x) => x.id === item.trackId); return (
                             <li key={item.id} className="flex items-center gap-3 py-2">
                               <span className="w-5 shrink-0 text-center text-xs font-bold text-[var(--dim)]">{idx + 1}</span>
@@ -3081,7 +3107,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
                               <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{item.trackTitle ?? tr("Track removed")}</p><p className="truncate text-xs text-[var(--dim)]">{item.trackArtistName ?? ""} · {tr(item.genre)}</p></div>
                               {t && <button type="button" aria-label={tr("Queue {a} from playlist {b}", { a: item.trackTitle, b: pl.title })} onClick={() => addQueue.mutate(item.trackId)} className="p-1.5 text-[var(--dim)]"><ListOrdered size={15} /></button>}
                               <button type="button" aria-label={tr("Remove {a} from playlist {b}", { a: item.trackTitle, b: pl.title })} onClick={() => removeFromPl.mutate(item.id)} className="p-1.5 text-[var(--dim)]"><Trash2 size={14} /></button>
-                              <button type="button" aria-label={tr("Play {a} from playlist {b}", { a: item.trackTitle, b: pl.title })} onClick={() => { if (t) onPlay(t); }} disabled={!t} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] disabled:opacity-40">{playing && currentId === item.trackId ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}</button>
+                              <button type="button" aria-label={tr("Play {a} from playlist {b}", { a: item.trackTitle, b: pl.title })} onClick={() => { if (t) onPlay(t); }} disabled={!t} className="flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-40">{playing && currentId === item.trackId ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}</button>
                             </li> ); })}
                         </ul>
                       )
@@ -3098,10 +3124,10 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
               <p className="mt-1 text-sm text-[var(--dim)]">{tr("See what other people are putting together. Play All loads their order into your queue.")}</p>
               <div className="mt-3 space-y-2">
                 {otherPlaylists.slice(0, 10).map((pl) => { const ownerProfile = profileByName.get(pl.ownerName.trim().toLowerCase()); return (
-                  <div key={pl.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+                  <div key={pl.id} className="flex items-center gap-3 px-3 py-2.5">
                     <ListMusic size={17} className="shrink-0 text-[var(--accent)]" />
-                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{pl.title}</p><p className="truncate text-xs text-[var(--dim)]">{tr("by")} {pl.ownerName} · {pl.trackCount}  {pluralNoun(pl.trackCount, "track", "tracks")}{pl.description ? ` · ${pl.description}` : ""}</p>{ownerProfile && ownerProfile.badges.length > 0 && <div className="mt-1"><BadgeRow badges={ownerProfile.badges} limit={3} /></div>}</div>
-                    <button type="button" aria-label={tr("Play playlist {a} by {b}", { a: pl.title, b: pl.ownerName })} onClick={() => queuePlaylistMut.mutate(pl.id)} disabled={pl.trackCount === 0 || queuePlaylistMut.isPending} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-40"><Play size={12} />  {tr("Play All")}</button>
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{pl.title}</p><p className="truncate text-xs text-[var(--dim)]">{tr("by")} {pl.ownerName} · {pl.trackCount} {pluralNoun(pl.trackCount, "track", "tracks")}{pl.description ? ` · ${pl.description}` : ""}</p>{ownerProfile && ownerProfile.badges.length > 0 && <div className="mt-1"><BadgeRow badges={ownerProfile.badges} limit={3} /></div>}</div>
+                    <button type="button" aria-label={tr("Play playlist {a} by {b}", { a: pl.title, b: pl.ownerName })} onClick={() => queuePlaylistMut.mutate(pl.id)} disabled={pl.trackCount === 0 || queuePlaylistMut.isPending} className="inline-flex shrink-0 items-center gap-1 px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-40"><Play size={12} /> {tr("Play All")}</button>
                   </div> ); })}
               </div>
             </>
@@ -3141,20 +3167,20 @@ function BadgeIcon({ icon, size = 12 }: { icon: string; size?: number }) {
 function BadgePill({ badge }: { badge: Badge }) {
   if (badge.kind === "crown") {
     return (
-      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
+      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
         <BadgeIcon icon={badge.icon} size={11} /> {tr(badge.label).toUpperCase()}
       </span>
     );
   }
   if (badge.kind === "trophy") {
     return (
-      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 text-[11px] font-bold text-[#ffb38a]">
+      <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[#ffb38a]">
         <BadgeIcon icon={badge.icon} size={11} /> {tr(badge.label)}
       </span>
     );
   }
   return (
-    <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">
+    <span title={tr(badge.detail)} className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">
       <span className="text-[var(--accent)]"><BadgeIcon icon={badge.icon} size={11} /></span> {tr(badge.label)}
     </span>
   );
@@ -3165,9 +3191,9 @@ function BadgeRow({ badges, limit = 4 }: { badges: Badge[]; limit?: number }) {
   const shown = badges.slice(0, limit);
   const extra = badges.length - shown.length;
   return (
-    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {shown.map((b) => <BadgePill key={b.key} badge={b} />)}
-      {extra > 0 && <span className="whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">+{extra}  {tr("more")}</span>}
+      {extra > 0 && <span className="whitespace-nowrap px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">+{extra} {tr("more")}</span>}
     </span>
   );
 }
@@ -3178,8 +3204,8 @@ function BadgeRow({ badges, limit = 4 }: { badges: Badge[]; limit?: number }) {
 function TrophyCase({ artist }: { artist: Artist }) {
   if (artist.badges.length === 0 && artist.crowns.length === 0) {
     return (
-      <div className="mt-3 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-3 py-2.5">
-        <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]"><Trophy size={13} />  {tr("TROPHY CASE — EMPTY FOR NOW")}</p>
+      <div className="mt-3 px-3 py-2.5">
+        <p className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]"><Trophy size={13} /> {tr("TROPHY CASE — EMPTY FOR NOW")}</p>
         <p className="mt-1 text-xs text-[var(--dim)]">{tr("Badges and trophies land here from real activity — plays, followers, tips, shop sales")}{artist.isHost ? tr(", boosts and tune-ins on the station") : ""}{tr(", and winning a Battle of the Songs puts a crown right on this profile.")}</p>
       </div>
     );
@@ -3187,24 +3213,24 @@ function TrophyCase({ artist }: { artist: Artist }) {
   return (
     <div className="mt-3">
       {artist.crowns.map((c) => (
-        <div key={c.genre} className="mb-2 flex items-center gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] px-3 py-2.5">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><Crown size={20} /></span>
+        <div key={c.genre} className="mb-2 flex items-center gap-3 px-3 py-2.5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={20} /></span>
           <div className="min-w-0 flex-1">
             <p className="font-display text-sm text-white">{tr(c.genre).toUpperCase()}{" "}{tr("BATTLE CHAMPION")}</p>
-            <p className="break-words text-xs text-[#e8d9cf]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""}  {tr("· crown sits on this profile while they defend it")}</p>
+            <p className="break-words text-xs text-[#e8d9cf]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""} {tr("· crown sits on this profile while they defend it")}</p>
           </div>
           <Trophy size={18} className="shrink-0 text-[var(--accent)]" />
         </div>
       ))}
-      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+      <div className="px-3 py-2.5">
         <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--dim)]">
-          <Trophy size={13} className="text-[var(--accent)]" />  {tr("TROPHY CASE —")} {artist.badges.length + artist.crowns.length}  {tr("EARNED")} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins}  {tr(artist.battleWins === 1 ? "battle win" : "battle wins")}</span>}
+          <Trophy size={13} className="text-[var(--accent)]" /> {tr("TROPHY CASE —")} {artist.badges.length + artist.crowns.length} {tr("EARNED")} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins} {tr(artist.battleWins === 1 ? "battle win" : "battle wins")}</span>}
         </p>
         <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {/* Crowns are listed rows too, so rows in the case = the count. */}
           {artist.crowns.map((c) => (
-            <li key={`crown-${c.genre}`} className="flex items-start gap-2 rounded bg-[var(--surface)] px-2 py-1.5">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
+            <li key={`crown-${c.genre}`} className="flex items-start gap-2 px-2 py-1.5">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2">
                 <Crown size={13} />
               </span>
               <span className="min-w-0">
@@ -3214,8 +3240,8 @@ function TrophyCase({ artist }: { artist: Artist }) {
             </li>
           ))}
           {artist.badges.map((b) => (
-            <li key={b.key} className="flex items-start gap-2 rounded bg-[var(--surface)] px-2 py-1.5">
-              <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${b.kind === "crown" ? "bg-[var(--accent)] text-[var(--on-accent)]" : b.kind === "trophy" ? "bg-[#1a0f08] text-[#ffb38a] ring-1 ring-[var(--accent)]" : "bg-[var(--surface2)] text-[var(--accent)]"}`}>
+            <li key={b.key} className="flex items-start gap-2 px-2 py-1.5">
+              <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center ${b.kind === "crown" ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : b.kind === "trophy" ? " text-[#ffb38a] " : " text-[var(--accent)]"}`}>
                 <BadgeIcon icon={b.icon} size={13} />
               </span>
               <span className="min-w-0">
@@ -3239,8 +3265,8 @@ function ListenerBadgeShelf({ badges, emptyText }: { badges: Badge[]; emptyText?
   return (
     <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
       {badges.map((b) => (
-        <li key={b.key} className="flex items-start gap-2 rounded-[var(--radius)] bg-[var(--bg)] px-2.5 py-2">
-          <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${b.kind === "trophy" ? "bg-[#1a0f08] text-[#ffb38a] ring-1 ring-[var(--accent)]" : "bg-[var(--surface2)] text-[var(--accent)]"}`}>
+        <li key={b.key} className="flex items-start gap-2 px-2.5 py-2">
+          <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center ${b.kind === "trophy" ? " text-[#ffb38a] " : " text-[var(--accent)]"}`}>
             <BadgeIcon icon={b.icon} size={13} />
           </span>
           <span className="min-w-0">
@@ -3310,7 +3336,7 @@ function ArtistsTab({
     <section aria-label={tr("Artists")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("THE ARTISTS")}</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{needle ? <>{results.length}  {tr(results.length === 1 ? "MATCH" : "MATCHES")}</> : <>{sorted.length}  {tr("IN THE ROOM")}</>}</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{needle ? <>{results.length} {tr(results.length === 1 ? "MATCH" : "MATCHES")}</> : <>{sorted.length} {tr("IN THE ROOM")}</>}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
 
@@ -3329,7 +3355,7 @@ function ArtistsTab({
             type="button"
             onClick={() => setQuery("")}
             aria-label={tr("Clear search")}
-            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[var(--dim)] hover:text-[var(--text)]"
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-[var(--dim)] hover:text-[var(--text)]"
           >
             <X size={16} />
           </button>
@@ -3340,7 +3366,7 @@ function ArtistsTab({
       {sorted.length > 0 && results.length === 0 && (
         <div className="mt-4">
           <p className="text-sm text-[var(--dim)]">{tr("No artists or songs match \"{a}\" — try another name or title.", { a: query.trim() })}</p>
-          <button type="button" onClick={() => setQuery("")} className="mt-2 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">
+          <button type="button" onClick={() => setQuery("")} className="mt-2 px-3 py-1.5 text-xs font-semibold">
             {tr("Clear search")}
           </button>
         </div>
@@ -3350,7 +3376,7 @@ function ArtistsTab({
           const topTrack = topTrackFor(a.id);
           const isPlayingTop = topTrack != null && currentId === topTrack.id && playing;
           return (
-          <li key={a.id} className="min-w-0 border-b border-[var(--border)]/60">
+          <li key={a.id} className="min-w-0 border-b ">
             <div className="flex w-full items-center gap-2 px-1 py-3">
             <button
               type="button"
@@ -3362,8 +3388,8 @@ function ArtistsTab({
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="min-w-0 truncate text-base font-bold">{a.name}</span>
-                  {a.isHost && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
-                  {a.crowns.length > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={9} />  {tr("CHAMPION")}</span>}
+                  {a.isHost && <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
+                  {a.crowns.length > 0 && <span className="inline-flex shrink-0 items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={9} /> {tr("CHAMPION")}</span>}
                 </span>
                 {a.isHost && a.stationName && (
                   <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
@@ -3372,14 +3398,14 @@ function ArtistsTab({
                   {a.trackCount}  {tr(a.trackCount === 1 ? "track" : "tracks")} · {a.followerCount}  {tr(a.followerCount === 1 ? "follower" : "followers")} · {a.totalPlays.toLocaleString(currentLocale())}  {tr(a.totalPlays === 1 ? "play" : "plays")}{a.genre ? ` · ${tr(a.genre)}` : ""}
                 </span>
               </span>
-              <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
+              <span className="hidden shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
             </button>
             {topTrack && (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onPlay(topTrack); }}
                 aria-label={isPlayingTop ? tr("Pause {a}", { a: topTrack.title }) : tr("Play {a} by {b}", { a: topTrack.title, b: a.name })}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2"
               >
                 {isPlayingTop ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
               </button>
@@ -3604,12 +3630,12 @@ function CommunityRoom({
   return (
     <LiveSection
       id="community-room"
-      className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+      className="mt-4 p-3"
       icon={<Users size={15} className="shrink-0 text-[var(--accent)]" />}
       title={<span className="font-display tracking-wide">{tr("THE COMMUNITY ROOM")}</span>}
       badge={
         presenceCount > 0 ? (
-          <span className="shrink-0 rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+          <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
             {tr("{a} in the room", { a: presenceCount })}
           </span>
         ) : undefined
@@ -3622,7 +3648,7 @@ function CommunityRoom({
       </p>
 
       {/* Pinned founder welcome */}
-      <div className="mt-2 rounded-[var(--radius)] border border-[var(--gold)]/50 bg-black/30 px-3 py-2.5">
+      <div className="mt-2 bg-black/30 px-3 py-2.5">
         <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--gold)]">📌 {tr("Pinned")}</p>
         {editingPin ? (
           <form
@@ -3638,8 +3664,8 @@ function CommunityRoom({
               className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
             />
             <div className="flex gap-2">
-              <button type="submit" disabled={savePin.isPending} className="rounded-[var(--radius)] bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Save pin")}</button>
-              <button type="button" onClick={() => setEditingPin(false)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">{tr("Cancel")}</button>
+              <button type="submit" disabled={savePin.isPending} className="px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Save pin")}</button>
+              <button type="button" onClick={() => setEditingPin(false)} className="px-3 py-1.5 text-xs font-semibold">{tr("Cancel")}</button>
             </div>
           </form>
         ) : (
@@ -3679,7 +3705,7 @@ function CommunityRoom({
                 type="button"
                 disabled={loadingOlder}
                 onClick={() => void loadOlder()}
-                className="rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                className="px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
               >
                 {loadingOlder ? tr("Loading…") : tr("Load older messages")}
               </button>
@@ -3703,10 +3729,10 @@ function CommunityRoom({
                       {m.artistName}
                     </button>
                     {m.isFounder && (
-                      <span className="rounded-full bg-[var(--gold)] px-1.5 py-0.5 text-[10px] font-bold text-black">{tr("FOUNDER")}</span>
+                      <span className="bg-[var(--gold)] px-1.5 py-0.5 text-[10px] font-bold text-black">{tr("FOUNDER")}</span>
                     )}
                     {!m.isFounder && m.isHost && (
-                      <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]">{tr("HOST")}</span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("HOST")}</span>
                     )}
                     <span className="text-[11px] text-[var(--dim)]">
                       {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
@@ -3728,7 +3754,7 @@ function CommunityRoom({
                           type="button"
                           disabled={remove.isPending}
                           onClick={() => remove.mutate(m.id)}
-                          className="ml-auto shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50"
+                          className="ml-auto shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
                         >
                           {tr("Delete for good?")}
                         </button>
@@ -3752,7 +3778,7 @@ function CommunityRoom({
                   {reportForId === m.id && (
                     <form
                       onSubmit={(e) => { e.preventDefault(); report.mutate(m.id); }}
-                      className="mt-2 space-y-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-2.5"
+                      className="mt-2 space-y-2 p-2.5"
                     >
                       <label className="block text-xs font-semibold" htmlFor={`community-report-reason-${m.id}`}>{tr("Why are you reporting this message?")}</label>
                       <select
@@ -3774,8 +3800,8 @@ function CommunityRoom({
                         className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
                       />
                       <div className="flex gap-2">
-                        <button type="submit" disabled={report.isPending} className="rounded-[var(--radius)] bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Send report")}</button>
-                        <button type="button" onClick={() => setReportForId(null)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">{tr("Cancel")}</button>
+                        <button type="submit" disabled={report.isPending} className="px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Send report")}</button>
+                        <button type="button" onClick={() => setReportForId(null)} className="px-3 py-1.5 text-xs font-semibold">{tr("Cancel")}</button>
                       </div>
                     </form>
                   )}
@@ -3788,7 +3814,7 @@ function CommunityRoom({
           <button
             type="button"
             onClick={scrollToBottom}
-            className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] shadow-lg"
+            className="absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 "
           >
             {newBelow === 1 ? tr("{a} new message ↓", { a: newBelow }) : tr("{a} new messages ↓", { a: newBelow })}
           </button>
@@ -3800,7 +3826,7 @@ function CommunityRoom({
 
       {/* Composer: artists post, guests get the door */}
       {myArtistId != null ? (
-        <form onSubmit={submit} className="mt-3 flex scroll-mb-44 gap-2 bg-[var(--surface)] pb-1 pt-2">
+        <form onSubmit={submit} className="mt-3 flex scroll-mb-44 gap-2 pb-1 pt-2">
           <input
             aria-label={tr("Community room message")}
             {...FIELDS.postCommunityMessage.body}
@@ -3809,16 +3835,16 @@ function CommunityRoom({
             placeholder={tr("Talk to the room…")}
             className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
           />
-          <button type="submit" disabled={post.isPending} className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={post.isPending} className="inline-flex shrink-0 items-center gap-1 px-3 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <Send size={15} /> {tr("Send")}
           </button>
         </form>
       ) : viewer ? (
-        <button type="button" onClick={onNeedProfile} className="mt-3 min-h-11 w-full scroll-mb-44 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2.5 text-sm font-semibold">
+        <button type="button" onClick={onNeedProfile} className="mt-3 min-h-11 w-full scroll-mb-44 px-3 py-2.5 text-sm font-semibold">
           {tr("Create your artist profile to talk in the room")}
         </button>
       ) : (
-        <button type="button" onClick={onGoSignup} className="mt-3 min-h-11 w-full scroll-mb-44 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+        <button type="button" onClick={onGoSignup} className="mt-3 min-h-11 w-full scroll-mb-44 px-3 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
           {tr("Join free to talk in the room")}
         </button>
       )}
@@ -3869,7 +3895,7 @@ function CommunityTab({
     <section aria-label={tr("Community")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("COMMUNITY")}</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{tr("COMMENTS · REACTIONS · FOLLOWS")}</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("COMMENTS · REACTIONS · FOLLOWS")}</span>
       </div>
       <HowItWorks lead={tr("Comment, react, and follow the artists you ride for.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">{tr("This is where listeners talk. Comment on any track, hit it with a reaction — Fire, Love, Hype or Respect — and follow the artists you want to hear more from. Artists see the love in their counts.")}</p>
@@ -3884,7 +3910,7 @@ function CommunityTab({
         onNeedProfile={onNeedProfile}
       />
 
-      <div className="mt-4 flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 sm:flex-row sm:items-center">
+      <div className="mt-4 flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center">
         <label htmlFor="community-listener-name" className="shrink-0 text-sm font-semibold">{tr("Your name")}</label>
         <span className="min-w-0 w-full flex-1">
           <input id="community-listener-name" value={listenerName} onChange={(e) => onListenerNameChange(e.target.value)} placeholder={tr("Your name")} maxLength={60} className="w-full min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
@@ -3893,9 +3919,9 @@ function CommunityTab({
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">{tr("Comments")}</p><p className="font-display mt-1 text-3xl">{stats.commentCount}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Said on tracks across the platform")}</p></div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">{tr("Reactions")}</p><p className="font-display mt-1 text-3xl">{stats.reactionCount}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Fire · Love · Hype · Respect")}</p></div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4"><p className="text-sm text-[var(--dim)]">{tr("Follows")}</p><p className="font-display mt-1 text-3xl">{stats.followCount}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Listeners following an artist")}</p></div>
+        <div className="p-4"><p className="text-sm text-[var(--dim)]">{tr("Comments")}</p><p className="font-display mt-1 text-3xl">{stats.commentCount}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Said on tracks across the platform")}</p></div>
+        <div className="p-4"><p className="text-sm text-[var(--dim)]">{tr("Reactions")}</p><p className="font-display mt-1 text-3xl">{stats.reactionCount}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Fire · Love · Hype · Respect")}</p></div>
+        <div className="p-4"><p className="text-sm text-[var(--dim)]">{tr("Follows")}</p><p className="font-display mt-1 text-3xl">{stats.followCount}</p><p className="mt-1 text-xs text-[var(--dim)]">{tr("Listeners following an artist")}</p></div>
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -3904,12 +3930,12 @@ function CommunityTab({
           {topFollowed.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No artists yet.")}</p>}
           <ul className="mt-3 space-y-2">
             {topFollowed.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+              <li key={a.id} className="flex items-center gap-3 px-3 py-2.5">
                 <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
                 <div className="min-w-0 flex-1">
                   <button type="button" onClick={() => onSeeArtist(a.id)} className="truncate font-semibold text-[var(--accent)]">{a.name}</button>
-                  {a.crowns.length > 0 && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--on-accent)]"><Crown size={9} />  {tr("CHAMPION")}</span>}
-                  <p className="text-xs text-[var(--dim)]">{a.followerCount}  {pluralNoun(a.followerCount, "follower", "followers")}{a.followers.length > 0 ? ` · ${a.followers.slice(0, 3).join(", ")}${a.followers.length > 3 ? "…" : ""}` : ""}</p>
+                  {a.crowns.length > 0 && <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={9} /> {tr("CHAMPION")}</span>}
+                  <p className="text-xs text-[var(--dim)]">{a.followerCount} {pluralNoun(a.followerCount, "follower", "followers")}{a.followers.length > 0 ? ` · ${a.followers.slice(0, 3).join(", ")}${a.followers.length > 3 ? "…" : ""}` : ""}</p>
                   {a.badges.length > 0 && <div className="mt-1"><BadgeRow badges={a.badges} limit={3} /></div>}
                 </div>
                 {a.id !== viewerArtistId && <FollowButton artist={a} listenerName={listenerName} onListenerNameChange={onListenerNameChange} compact />}
@@ -3921,14 +3947,14 @@ function CommunityTab({
           {mostReacted.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No tracks yet — reactions land here.")}</p>}
           <ul className="mt-3 space-y-2">
             {mostReacted.slice(0, 5).map((t) => (
-              <li key={t.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+              <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
                 <img src={t.coverUrl ?? defaultCover} alt="" className="h-10 w-10 rounded object-cover" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{t.title}</p>
-                  <p className="truncate text-xs text-[var(--dim)]">{t.artistName}  {tr("· Fire")} {t.reactions.fire}  {tr("· Love")} {t.reactions.love}  {tr("· Hype")} {t.reactions.hype}  {tr("· Respect")} {t.reactions.respect}</p>
+                  <p className="truncate text-xs text-[var(--dim)]">{t.artistName} {tr("· Fire")} {t.reactions.fire} {tr("· Love")} {t.reactions.love} {tr("· Hype")} {t.reactions.hype} {tr("· Respect")} {t.reactions.respect}</p>
                 </div>
                 <span className="font-display shrink-0 text-[var(--accent)]">{t.reactions.total}</span>
-                <button type="button" aria-label={tr("Play {a} from community", { a: t.title })} onClick={() => onPlay(t)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)]"><Play size={15} className="ml-0.5" /></button>
+                <button type="button" aria-label={tr("Play {a} from community", { a: t.title })} onClick={() => onPlay(t)} className="flex h-9 w-9 shrink-0 items-center justify-center "><Play size={15} className="ml-0.5" /></button>
               </li>
             ))}
           </ul>
@@ -3936,10 +3962,10 @@ function CommunityTab({
           <h3 className="font-display mt-6 text-base">{tr("MOST TALKED ABOUT")}</h3>
           <ul className="mt-3 space-y-2">
             {mostCommented.slice(0, 5).map((t) => (
-              <li key={t.id} className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+              <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
                 <img src={t.coverUrl ?? defaultCover} alt="" className="h-10 w-10 rounded object-cover" />
                 <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{t.title}</p><p className="text-xs text-[var(--dim)]">{t.artistName}</p></div>
-                <button type="button" onClick={() => onGoListen(t.id)} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold"><MessageCircle size={13} /> {t.commentCount}  {pluralNoun(t.commentCount, "comment", "comments")}</button>
+                <button type="button" onClick={() => onGoListen(t.id)} className="inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-semibold"><MessageCircle size={13} /> {t.commentCount} {pluralNoun(t.commentCount, "comment", "comments")}</button>
               </li>
             ))}
             {mostCommented.length === 0 && <li className="text-sm text-[var(--dim)]">{tr("No tracks yet.")}</li>}
@@ -3951,7 +3977,7 @@ function CommunityTab({
           {comments.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No comments yet. Open any track on an artist's profile and start the conversation.")}</p>}
           <ul className="mt-3 space-y-2">
             {comments.slice(0, 30).map((c) => { const authorProfile = profileByName.get(c.authorName.trim().toLowerCase()); const topBadge = authorProfile?.badges[0]; return (
-              <li key={c.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+              <li key={c.id} className="px-3 py-2.5">
                 <p className="text-sm"><span className="font-bold">{c.authorName}</span>{topBadge && <span className="ml-1.5 align-middle"><BadgePill badge={topBadge} /></span>}{" "}<span className="text-[var(--dim)]">{tr("on")}</span>{" "}<button type="button" onClick={() => onGoListen(c.trackId)} className="font-semibold text-[var(--accent)]">{c.trackTitle ?? tr("a track")}</button>{c.trackArtistName && <span className="text-[var(--dim)]"> · {c.trackArtistName}</span>}</p>
                 <TranslatedBody kind="comment" id={c.id} body={c.body} className="mt-0.5 block whitespace-pre-wrap break-words text-sm text-[#e6e6e9]" />
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })} · {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</p>
@@ -3963,7 +3989,7 @@ function CommunityTab({
           {follows.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No follows yet — follow an artist from their profile or the list here.")}</p>}
           <ul className="mt-3 space-y-2">
             {follows.slice(0, 20).map((f) => (
-              <li key={f.id} className="flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm">
+              <li key={f.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                 <UserPlus size={15} className="shrink-0 text-[var(--accent)]" />
                 <p className="min-w-0 break-words leading-snug"><span className="font-bold">{f.followerName}</span>{" "}<span className="text-[var(--dim)]">{tr("now follows")}</span>{" "}<span className="font-semibold">{f.artistName}</span>{" "}<span className="whitespace-nowrap text-xs text-[var(--dim)]">· {new Date(f.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</span></p>
               </li>
@@ -4022,19 +4048,19 @@ function PlayerBar({
             <p className="truncate text-sm font-bold leading-tight">{track.title}</p>
             <p className="truncate text-xs text-[var(--dim)]">{track.artistName}{queueCount != null && queueCount > 0 ? tr(" · Up next: {a} ({b} in queue)", { a: nextTitle ?? "queued track", b: queueCount }) : ""}</p>
           </div>
-          <button type="button" aria-label={tr("Previous track")} onClick={onPrev} className="p-2 text-[var(--text)]">
-            <SkipBack size={22} />
+          <button type="button" aria-label={tr("Previous track")} onClick={onPrev} className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
+            <SkipBack size={20} /> {tr("Prev")}
           </button>
           <button
             type="button"
             aria-label={playing ? tr("Pause") : tr("Play")}
             onClick={onToggle}
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+            className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
           >
-            {playing ? <Pause size={22} /> : <Play size={22} className="ml-0.5" />}
+            {playing ? <Pause size={22} /> : <Play size={22} className="ml-0.5" />} {playing ? tr("Pause") : tr("Play")}
           </button>
-          <button type="button" aria-label={tr("Next track")} onClick={onNext} className="p-2 text-[var(--text)]">
-            <SkipForward size={22} />
+          <button type="button" aria-label={tr("Next track")} onClick={onNext} className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
+            {tr("Next")} <SkipForward size={20} />
           </button>
         </div>
       </div>
@@ -4087,7 +4113,7 @@ function ImagePicker({
         {shown ? (
           <img src={shown} alt="" className={round ? "h-14 w-14 shrink-0 rounded-full object-cover" : "h-14 w-24 shrink-0 rounded object-cover"} />
         ) : (
-          <span className={`flex shrink-0 items-center justify-center bg-[var(--surface2)] text-[var(--dim)] ${round ? "h-14 w-14 rounded-full" : "h-14 w-24 rounded"}`}>
+          <span className={`flex shrink-0 items-center justify-center text-[var(--dim)] ${round ? "h-14 w-14 " : "h-14 w-24 "}`}>
             <Camera size={18} />
           </span>
         )}
@@ -4099,7 +4125,7 @@ function ImagePicker({
           className="block min-w-0 flex-1 text-sm text-[var(--dim)]"
         />
       </div>
-      {file && <p className="mt-1 text-xs text-[var(--dim)]">{file.name}  {tr("— uploads when you save.")}</p>}
+      {file && <p className="mt-1 text-xs text-[var(--dim)]">{file.name} {tr("— uploads when you save.")}</p>}
     </div>
   );
 }
@@ -4369,9 +4395,9 @@ function ProfileView({
           <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Joining is free, and your profile is created the moment you sign up — your songs, your shop and your station all live on it. Uploads are always free, and your music stays yours: leave anytime and everything goes with you.")}</p>
           <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Just here to listen? Listening stays free for everybody — no account needed.")}</p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={onGoSignup} className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={onGoSignup} className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               <UserPlus size={17} />  {tr("Create my free profile")}</button>
-            <button type="button" onClick={onNeedLogin} className="inline-flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2.5 font-semibold">
+            <button type="button" onClick={onNeedLogin} className="inline-flex items-center gap-2 px-4 py-2.5 font-semibold">
               <LogIn size={17} />  {tr("Log in")}</button>
           </div>
           <p className="mt-3 text-[13px] text-[var(--dim)]">{tr("Already have an account?")} {tr("Log in and your profile is right here.")}</p>
@@ -4380,7 +4406,7 @@ function ProfileView({
     }
     return (
       <section aria-label={tr("Create your profile")} className="pt-4">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
           {tr("← Back")}</button>
         <h2 className="font-display mt-3 text-xl">{tr("CREATE YOUR PROFILE")}</h2>
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You need an artist profile before you can upload, sell, or host — create yours here and everything lives on it.")}</p>
@@ -4446,7 +4472,7 @@ function ProfileView({
 
   return (
     <section aria-label={tr("{a} — profile", { a: artist.name })} className="pt-4">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
         {tr("← Back")}</button>
 
       <div className="mt-4 space-y-4">
@@ -4466,14 +4492,14 @@ function ProfileView({
               )}
               <div className="p-4">
               <div className="flex items-start gap-3">
-                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-10 h-20 w-20 ring-4 ring-[var(--bg)]" : ""}`} />
+                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "h-20 w-20" : ""}`} />
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display break-words text-lg leading-tight">{artist.name}</h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost) && (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}{" "}{tr("CHAMPION")}</span>}
-                      {artist.isFounder && <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]">{tr("FOUNDER")}</span>}
-                      {artist.isHost && <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span>}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}{" "}{tr("CHAMPION")}</span>}
+                      {artist.isFounder && <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("FOUNDER")}</span>}
+                      {artist.isHost && <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span>}
                     </div>
                   )}
                   {artist.tagline && <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">{artist.tagline}</p>}
@@ -4488,7 +4514,7 @@ function ProfileView({
                   label={tr("Share profile")}
                 />
                 {!isOwnProfile && (
-                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
+                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                     <BadgeDollarSign size={16} />  {tr("Tip")} {artist.name.split(" ")[0]}
                   </button>
                 )}
@@ -4496,29 +4522,37 @@ function ProfileView({
                   <button
                     type="button"
                     onClick={() => { if (viewer) onMessage(artist.id); else onNeedLogin(); }}
-                    className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold"
                   >
-                    <MessageCircle size={16} className="text-[var(--accent)]" />  {tr("Message")}</button>
+                    <MessageCircle size={16} className="text-[var(--accent)]" /> {tr("Message")}</button>
                 )}
                 {artist.spotifyUrl && (
-                  <a href={streamHref(artist.spotifyUrl)} target="_blank" rel="noreferrer" aria-label={tr("Listen to {a} on Spotify", { a: artist.name })} className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
-                    <Music2 size={16} className="text-[var(--accent)]" />  {tr("Spotify")}</a>
+                  <a href={streamHref(artist.spotifyUrl)} target="_blank" rel="noreferrer" aria-label={tr("Listen to {a} on Spotify", { a: artist.name })} className="inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold">
+                    <Music2 size={16} className="text-[var(--accent)]" /> {tr("Spotify")}</a>
                 )}
                 {canClaim && (
                   <button
                     type="button"
                     onClick={() => claim.mutate(artist.id)}
                     disabled={claim.isPending}
-                    className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
                   >
                     <UserCheck size={14} /> {claim.isPending ? tr("Claiming…") : tr("Claim this profile")}
                   </button>
+                )}
+                {isOwnProfile && !artist.isFounder && (
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab("about"); window.setTimeout(() => document.getElementById("delete-my-profile")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); }}
+                    className="inline-flex min-h-11 items-center gap-1 px-2 py-2 text-sm font-bold text-[#ff5a6e] underline underline-offset-4"
+                  >
+                    <Trash2 size={14} />  {tr("Delete my profile")}</button>
                 )}
                 {isOwnProfile && (
                   <button
                     type="button"
                     onClick={() => setEditingId(editingId === artist.id ? null : artist.id)}
-                    className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+                    className="inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold"
                   >
                     <Pencil size={14} />  {tr("Edit profile")}</button>
                 )}
@@ -4536,7 +4570,7 @@ function ProfileView({
       </div>
 
       {showChecklist && (
-        <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+        <div className="mt-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-base">{tr("Finish your profile")}</h3>
             <span className="text-xs font-bold text-[var(--dim)]">{tr("{a} of {b} done", { a: checklistDone, b: checklist.length })}</span>
@@ -4550,7 +4584,7 @@ function ProfileView({
                   aria-label={item.done ? tr("{a} — done", { a: item.label }) : item.label}
                   className="flex w-full items-center gap-3 py-2.5 text-left"
                 >
-                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${item.done ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${item.done ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--dim)]"}`}>
                     {item.done ? <Check size={14} /> : <Plus size={14} />}
                   </span>
                   <span className={`min-w-0 flex-1 text-sm font-semibold ${item.done ? "text-[var(--dim)]" : ""}`}>{item.label}</span>
@@ -4575,7 +4609,7 @@ function ProfileView({
             {t.badge != null && t.badge > 0 && (
               <span aria-label={t.badgeLabel ?? tr("{a} waiting", { a: t.badge })} className="text-[11px] font-bold text-[var(--accent)]">{t.badge}</span>
             )}
-            {activeTab === t.id && <span aria-hidden="true" className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-[var(--accent)]" />}
+            {activeTab === t.id && <span aria-hidden="true" className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]" />}
           </button>
         ))}
       </div>
@@ -4605,7 +4639,7 @@ function ProfileView({
             </p>
           )}
           <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--dim)]">
-            {artist.genre && <span className="rounded-full border border-[var(--border)] bg-[var(--surface2)] px-2 py-0.5 font-semibold text-[var(--text)]">{tr(artist.genre)}</span>}
+            {artist.genre && <span className="px-2 py-0.5 font-semibold text-[var(--text)]">{tr(artist.genre)}</span>}
             {artist.location && <span>{artist.location}</span>}
             {artist.website && (
               <a href={websiteHref(artist.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
@@ -4615,6 +4649,9 @@ function ProfileView({
           </p>
           <p className="mt-3 whitespace-pre-wrap text-sm text-[#cfcfd4]">{artist.bio || tr("No bio yet — hit Edit profile and tell people who you are.")}</p>
           {artist.followers.length > 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Followed by")} {artist.followers.slice(0, 6).join(", ")}{artist.followers.length > 6 ? tr(" and {a} more", { a: artist.followers.length - 6 }) : ""}</p>}
+          {isOwnProfile && !artist.isFounder && (
+            <DeleteProfileSection artist={artist} onDeleted={onProfileDeleted} />
+          )}
         </div>
       )}
 
@@ -4628,7 +4665,7 @@ function ProfileView({
       {activeTab === "trophies" && (
         <div className="mt-4">
           <h3 className="font-display text-lg">{tr("TROPHIES")}</h3>
-          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every profile carries its")} <span className="font-bold text-white">{tr("trophy case")}</span>  {tr("— earned, never given. Win a Battle of the Songs and the")} <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">{tr("crown sits on your profile")}</span>  {tr("while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.")}</p>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every profile carries its")} <span className="font-bold text-white">{tr("trophy case")}</span> {tr("— earned, never given. Win a Battle of the Songs and the")} <Crown size={14} className="inline align-[-2px] text-[var(--accent)]" /> <span className="font-bold text-white">{tr("crown sits on your profile")}</span> {tr("while you defend it. Hosts earn station trophies from boosts, tune-ins and live sessions. Artists earn trophies and badges from plays, followers, tips, reactions and shop sales — all counted from real platform activity.")}</p>
           <TrophyCase artist={artist} />
         </div>
       )}
@@ -4644,7 +4681,7 @@ function ProfileView({
             <>
               <p className="mt-2 text-sm text-[var(--dim)]">{tr("No songs on this profile yet.")}</p>
               {isOwnProfile && (
-                <button type="button" onClick={() => setActiveTab("studio")} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+                <button type="button" onClick={() => setActiveTab("studio")} className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                   <Upload size={16} />  {tr("Upload your first song")}</button>
               )}
             </>
@@ -4740,9 +4777,6 @@ function ProfileView({
         </div>
       )}
 
-      {isOwnProfile && !artist.isFounder && (
-        <DeleteProfileSection artist={artist} onDeleted={onProfileDeleted} />
-      )}
     </section>
   );
 }
@@ -4762,7 +4796,7 @@ function DeleteProfileSection({ artist, onDeleted }: { artist: Artist; onDeleted
   });
   const nameMatches = confirmName.trim().toLowerCase() === artist.name.trim().toLowerCase();
   return (
-    <div className="mt-10 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div id="delete-my-profile" className="mt-10 scroll-mt-40 border-t border-[var(--border)] pt-5">
       <h3 className="font-display flex items-center gap-2 text-lg">
         <DoorOpen size={18} className="text-[var(--accent)]" /> {tr("YOUR PROFILE, YOUR CALL")}
       </h3>
@@ -4773,7 +4807,7 @@ function DeleteProfileSection({ artist, onDeleted }: { artist: Artist; onDeleted
         <button
           type="button"
           onClick={() => { setConfirming(true); setError(""); }}
-          className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] border border-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent)]"
+          className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)]"
         >
           <Trash2 size={16} /> {tr("Delete my profile")}
         </button>
@@ -4797,7 +4831,7 @@ function DeleteProfileSection({ artist, onDeleted }: { artist: Artist; onDeleted
               type="button"
               disabled={!nameMatches || remove.isPending}
               onClick={() => remove.mutate()}
-              className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
             >
               <Trash2 size={16} /> {remove.isPending ? tr("Deleting…") : tr("Permanently delete my profile")}
             </button>
@@ -4805,7 +4839,7 @@ function DeleteProfileSection({ artist, onDeleted }: { artist: Artist; onDeleted
               type="button"
               disabled={remove.isPending}
               onClick={() => { setConfirming(false); setConfirmName(""); setError(""); }}
-              className="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
+              className="px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
             >
               {tr("Keep my profile")}
             </button>
@@ -4867,7 +4901,7 @@ function ShareResultsButton({ results, hostName }: { results: ShowResults; hostN
     <button
       type="button"
       onClick={() => void share()}
-      className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]"
+      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
     >
       {copied ? <Check size={16} /> : <Share2 size={16} />}
       {copied ? tr("Copied — paste it anywhere") : tr("Share results")}
@@ -4917,13 +4951,13 @@ function ShowResultsCard({ results, hostName }: { results: ShowResults; hostName
       </p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         {stats.map((s) => (
-          <div key={s.label} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
+          <div key={s.label} className="px-3 py-2.5">
             <p className="font-display text-lg leading-tight">{s.value}</p>
             <p className="mt-0.5 text-xs font-semibold text-[var(--dim)]">{s.label}</p>
           </div>
         ))}
         {keptCents > 0 && (
-          <div className="rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--bg)] px-3 py-2.5">
+          <div className="px-3 py-2.5">
             <p className="font-display text-lg leading-tight text-[var(--accent)]">{money(keptCents)}</p>
             <p className="mt-0.5 text-xs font-semibold text-[var(--dim)]">{tr("You kept from this show")}</p>
           </div>
@@ -4951,12 +4985,12 @@ function ShowResultsCard({ results, hostName }: { results: ShowResults; hostName
 function ShowResultsModal({ results, hostName, onClose }: { results: ShowResults; hostName: string; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Show results")}>
-      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:rounded-2xl">
+      <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="font-display flex items-center gap-2 text-lg">
             <RadioTower size={18} className="text-[var(--accent)]" /> {tr("SHOW RESULTS")}
           </h3>
-          <button type="button" onClick={onClose} aria-label={tr("Close")} className="rounded-full border border-[var(--border)] p-1.5 text-[var(--dim)]">
+          <button type="button" onClick={onClose} aria-label={tr("Close")} className="p-1.5 text-[var(--dim)]">
             <X size={16} />
           </button>
         </div>
@@ -4967,7 +5001,7 @@ function ShowResultsModal({ results, hostName, onClose }: { results: ShowResults
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 w-full rounded-[var(--radius)] border border-[var(--border)] px-4 py-2.5 text-sm font-semibold"
+          className="mt-4 w-full px-4 py-2.5 text-sm font-semibold"
         >
           {tr("Done")}
         </button>
@@ -4995,7 +5029,7 @@ function ShowResultsSection({ artist }: { artist: Artist }) {
         <>
           <LiveSection
             id="profile-last-show-results"
-            className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+            className="mt-4 p-3"
             icon={<RadioTower size={15} className="shrink-0 text-[var(--accent)]" />}
             title={tr("LAST SHOW RESULTS")}
           >
@@ -5005,7 +5039,7 @@ function ShowResultsSection({ artist }: { artist: Artist }) {
             <LiveSection
               id="profile-show-history"
               defaultOpen={false}
-              className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+              className="mt-3 p-3"
               icon={<ListOrdered size={15} className="shrink-0 text-[var(--accent)]" />}
               title={tr("SHOW HISTORY")}
             >
@@ -5148,7 +5182,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
       <div className="flex flex-wrap items-center gap-3">
         <Upload size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-lg">{tr("UPLOAD A TRACK")}</h3>
-        <span className="rounded-full bg-[var(--surface)] border border-[var(--border)] px-3 py-1 text-xs font-bold text-[var(--accent)]">{tr("ALWAYS FREE — no host plan needed to upload")}</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)]">{tr("ALWAYS FREE — no host plan needed to upload")}</span>
       </div>
       <p className="mt-2 text-sm text-[var(--dim)]">{tr("Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.")}</p>
 
@@ -5182,7 +5216,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
           <div>
             <label htmlFor="upload-audio" className="text-sm font-medium">{tr("Audio file")}</label>
             <input id="upload-audio" type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
-            {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)}  {tr("MB")}</p>}
+            {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)} {tr("MB")}</p>}
           </div>
           <div>
             <label htmlFor="upload-cover" className="text-sm font-medium">{tr("Cover art (optional)")}</label>
@@ -5191,20 +5225,20 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
              {tr("Explicit lyrics")}</label>
-          <label className="flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
+          <label className="flex items-start gap-2 p-3 text-sm">
             <input type="checkbox" aria-label={tr("I confirm I own this music or have the rights to upload it")} checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
             <span><span className="font-bold">{tr("I own this music or have the rights to upload it.")}</span> <span className="text-[var(--dim)]">{tr("No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.")}</span></span>
           </label>
           <p className="text-xs text-[var(--dim)]">{tr("Your music stays yours — uploading gives us no ownership.")}</p>
         </div>
         {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-        <button type="submit" disabled={upload.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <button type="submit" disabled={upload.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           <Mic2 size={17} /> {upload.isPending ? tr("Uploading…") : tr("Publish track")}
         </button>
         <p className="mt-2 text-xs text-[var(--dim)]">{tr("Only upload music you own or have the rights to put up — no copyrighted music allowed. That's the rule that keeps this platform clean.")}</p>
       </form>
       {published && (
-        <div role="status" className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+        <div role="status" className="mt-3 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-bold text-[var(--accent)]">{tr("Track published — it's live on your profile now.")}</p>
@@ -5223,14 +5257,14 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
                   type="button"
                   disabled={!publishedTrack}
                   onClick={() => { if (publishedTrack) onPlay(publishedTrack); }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
                 >
                   {isPlayingThis ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
                   {isPlayingThis ? tr("Pause") : tr("Play")}
                 </button>
               );
             })()}
-            <button type="button" onClick={onViewSongs} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold">
+            <button type="button" onClick={onViewSongs} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold">
               <ListMusic size={15} className="text-[var(--accent)]" /> {tr("View on my profile")}
             </button>
             <ShareLinkButton
@@ -5252,7 +5286,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
               <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-semibold leading-snug">{track.title}</p>
-                <p className="break-words text-xs leading-snug text-[var(--dim)]">{track.artistName} · {tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span> · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play", "plays")}</p>
+                <p className="break-words text-xs leading-snug text-[var(--dim)]">{track.artistName} · {tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span> · {track.plays.toLocaleString(currentLocale())} {pluralNoun(track.plays, "play", "plays")}</p>
               </div>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 pl-[52px]">
@@ -5284,7 +5318,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-[52px]">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]"><Swords size={12} />  {tr("Battles")}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]"><Swords size={12} /> {tr("Battles")}</span>
               {confirmBattleOffId === track.id ? (
                 <button type="button" onClick={() => battleToggle.mutate({ trackId: track.id, battleOptIn: false })} className="min-h-11 py-2 text-xs font-bold text-[var(--accent)]">
                   {tr("Tap again to pull out of battles")}</button>
@@ -5379,9 +5413,9 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant }: { artist
         <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{liveSub.stationName}{tr("” is on the")} {price}/month plan — {liveSub.status === "pending_stripe" ? tr("pending, starts charging when Stripe connects") : liveSub.status}{tr(". Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
         {confirmCancelId === liveSub.id ? (
-          <button type="button" onClick={() => cancel.mutate(liveSub.id)} className="mt-3 rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)]">{tr("Tap again to cancel this host plan")}</button>
+          <button type="button" onClick={() => cancel.mutate(liveSub.id)} className="mt-3 px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Tap again to cancel this host plan")}</button>
         ) : (
-          <button type="button" onClick={() => setConfirmCancelId(liveSub.id)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold">{tr("Cancel host plan")}</button>
+          <button type="button" onClick={() => setConfirmCancelId(liveSub.id)} className="mt-3 px-3 py-2 text-xs font-semibold">{tr("Cancel host plan")}</button>
         )}
       </div>
     );
@@ -5401,9 +5435,9 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant }: { artist
   return (
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("BECOME A HOST —")} {price}/MO</h3>
-      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span>  {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
+      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
       {done ? (
-        <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
+        <div className="mt-3 p-4 text-center">
           <Radio size={32} className="mx-auto text-[var(--accent)]" />
           <p className="mt-2 font-semibold">{tr("You're in — host badge is on.")}</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your station “")}{stationName}{tr("” is recorded at")} {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
@@ -5423,7 +5457,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant }: { artist
             <input id="host-email" {...FIELDS.becomeHost.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@example.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
           {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-          <button type="submit" disabled={become.isPending} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={become.isPending} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <Radio size={17} /> {become.isPending ? tr("Signing up…") : tr("Become a Host — {a}/month", { a: price })}
           </button>
           <p className="text-xs text-[var(--dim)]">{tr("No charge today. This records your")} {price}/month plan; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
@@ -5492,7 +5526,7 @@ function SubmitToHostPanel({
         <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue — the host has to play it.")}</p>
         {onNeedLogin && (
-          <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)]">
+          <button type="button" onClick={onNeedLogin} className="mt-3 inline-flex items-center gap-2 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <LogIn size={16} />  {tr("Log in")}</button>
         )}
       </div>
@@ -5505,7 +5539,7 @@ function SubmitToHostPanel({
         <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Upload a track first — submissions send one of your own tracks to a host's live queue.")}</p>
         {onUpload && (
-          <button type="button" onClick={onUpload} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+          <button type="button" onClick={onUpload} className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Upload size={16} />  {tr("Upload your first song")}</button>
         )}
       </div>
@@ -5523,11 +5557,11 @@ function SubmitToHostPanel({
 
   if (done) {
     return (
-      <div className="mt-8 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
+      <div className="mt-8 p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
         <p className="mt-1 font-semibold">{tr("Submitted to")} {host?.stationName || host?.name}.</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{submittedOffline ? tr("It's queued for the host's next live show — and the rule on this platform is the host must play submitted songs. Tune in when they go live and listen for it.") : tr("It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.")}</p>
-        <button type="button" onClick={() => setDone(false)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">{tr("Submit another")}</button>
+        <button type="button" onClick={() => setDone(false)} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Submit another")}</button>
       </div>
     );
   }
@@ -5552,10 +5586,10 @@ function SubmitToHostPanel({
           {ownTracks.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
         </select>
       </div>
-      <p className="text-sm text-[var(--dim)]">{tr("Submitting as")} <span className="font-semibold text-[var(--text)]">{submitterName}</span>  {tr("to")} {host?.stationName || host?.name}{hostIsLive ? tr(" — live now.") : tr(" — offline, plays when they go live.")}</p>
+      <p className="text-sm text-[var(--dim)]">{tr("Submitting as")} <span className="font-semibold text-[var(--text)]">{submitterName}</span> {tr("to")} {host?.stationName || host?.name}{hostIsLive ? tr(" — live now.") : tr(" — offline, plays when they go live.")}</p>
       {status?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{status.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={submitMut.isPending || !!status?.limitReached} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+      <button type="submit" disabled={submitMut.isPending || !!status?.limitReached} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <ListPlus size={16} /> {submitMut.isPending ? tr("Submitting…") : hostIsLive ? tr("Submit to the live queue") : tr("Submit — plays when they go live")}
       </button>
       <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{hostIsLive ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(". The fairness rule: a submitted song gets played — refusing may cost the host their station.")}</p>
@@ -5583,7 +5617,7 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
     { label: tr("Kept from shop sales"), cents: keptFromShop, tab: "shop" },
   ];
   return (
-    <div className="mt-4 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--surface)] p-4">
+    <div className="mt-4 p-4">
       <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR MONEY")}</p>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
         <span className="font-display text-3xl text-[var(--accent)]">{money(totalKept)}</span>
@@ -5597,7 +5631,7 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
             type="button"
             onClick={() => onOpenTab(row.tab)}
             aria-label={tr("{a}: {b}", { a: row.label, b: money(row.cents) })}
-            className="min-h-11 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:border-[var(--accent)]"
+            className="min-h-11 px-3 py-2.5 text-left"
           >
             <span className="block text-xs font-semibold text-[var(--dim)]">{row.label}</span>
             <span className="font-display mt-0.5 block text-lg">{money(row.cents)}</span>
@@ -5628,7 +5662,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
           {mine.map((tip) => (
             <li key={tip.id} className="px-4 py-3">
               <div className="flex items-baseline justify-between gap-3">
-                <p className="text-sm"><span className="font-bold">{tip.tipperName}</span>  {tr("tipped you")}{tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}</p>
+                <p className="text-sm"><span className="font-bold">{tip.tipperName}</span> {tr("tipped you")}{tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}</p>
                 <span className="font-display text-[var(--accent)]">{money(tip.amountCents)}</span>
               </div>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("You get")} {money(tip.artistShareCents)} ({tipSplit.artistPercent}{tr("%) · Platform gets")} {money(tip.platformFeeCents)} ({tipSplit.platformPercent}%)</p>
@@ -5678,16 +5712,16 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{isOwner ? tr("YOUR SHOP") : tr("SHOP")}</h3>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{tr("ARTIST KEEPS")} {shopSplit.artistPercent}{tr("% · PLATFORM")} {shopSplit.platformPercent}%</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("ARTIST KEEPS")} {shopSplit.artistPercent}{tr("% · PLATFORM")} {shopSplit.platformPercent}%</span>
         {isOwner && (
-          <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">
+          <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Plus size={16} />  {tr("Sell in the shop")}</button>
         )}
       </div>
       {isOwner ? (
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep")} {shopSplit.artistPercent}{tr("%, platform takes")} {shopSplit.platformPercent}%.</p>
       ) : (
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Tracks and merch from")} {artist.name}  {tr("— every item carries a price they picked.")}</p>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Tracks and merch from")} {artist.name} {tr("— every item carries a price they picked.")}</p>
       )}
       {showSell && <ShopSellForm artists={[artist]} tracks={ownTracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
       {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
@@ -5709,10 +5743,10 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
               {ownOrders.map((o) => (
                 <li key={o.id} className="px-4 py-3">
                   <div className="flex items-baseline justify-between gap-3">
-                    <p className="text-sm"><span className="font-bold">{o.buyerName}</span>  {tr("bought")} <span className="font-semibold">{o.productTitle ?? tr("a shop item")}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
+                    <p className="text-sm"><span className="font-bold">{o.buyerName}</span> {tr("bought")} <span className="font-semibold">{o.productTitle ?? tr("a shop item")}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
                     <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? tr("Music download") : o.productKind === "merch" ? tr("Merch") : tr("Shop")}  {tr("· You get")} {money(o.artistShareCents)} ({shopSplit.artistPercent}{tr("%) · Platform gets")} {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? tr("Music download") : o.productKind === "merch" ? tr("Merch") : tr("Shop")} {tr("· You get")} {money(o.artistShareCents)} ({shopSplit.artistPercent}{tr("%) · Platform gets")} {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
                   <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
                 </li>
               ))}
@@ -5817,7 +5851,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
           type="button"
           onClick={() => saveMut.mutate()}
           disabled={saveMut.isPending}
-          className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
         >
           <Check size={16} /> {saveMut.isPending ? tr("Saving…") : tr("Save submission rules")}
         </button>
@@ -5828,7 +5862,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
               <li key={s.id} className="px-4 py-3">
-                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span></p>
+                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span></p>
                 <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")} · {new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</p>
               </li>
             ))}
@@ -5850,8 +5884,8 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{tr("YOUR STATION")}</h3>
-        <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
-        <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">
+        <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
+        <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[#ff5a6e]">
           <RadioTower size={13} />  {tr("Open the Live tab")}</button>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
@@ -5865,10 +5899,10 @@ function HostSection({ data, artist, onGoLive }: { data: Platform; artist: Artis
             {boosts.map((boost) => (
               <li key={boost.id} className="px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="text-sm"><span className="font-bold">{boost.boosterName}</span>  {tr("boosted")} <span className="font-semibold">{boost.trackTitle ?? tr("a track")}</span></p>
+                  <p className="text-sm"><span className="font-bold">{boost.boosterName}</span> {tr("boosted")} <span className="font-semibold">{boost.trackTitle ?? tr("a track")}</span></p>
                   <span className="font-display shrink-0 text-[var(--accent)]">{money(boost.amountCents)}</span>
                 </div>
-                <p className="mt-1 text-xs text-[var(--dim)]">{boost.tierName}  {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Guaranteed play on the station")}</p>
+                <p className="mt-1 text-xs text-[var(--dim)]">{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Guaranteed play on the station")}</p>
                 {boost.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{boost.message}”</p>}
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(boost.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
               </li>
@@ -5926,7 +5960,7 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
           <button
             type="button"
             onClick={() => setShowAdd((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold"
           >
             <ImagePlus size={14} />  {tr("Add picture")}</button>
         )}
@@ -5945,7 +5979,7 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
                     aria-label={tr("Confirm remove {a}", { a: photo.caption || "picture" })}
                     onClick={() => remove.mutate(photo.id)}
                     disabled={remove.isPending}
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] disabled:opacity-50"
+                    className="flex h-7 w-7 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
                   >
                     <Check size={14} />
                   </button>
@@ -5953,7 +5987,7 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
                     type="button"
                     aria-label={tr("Keep picture")}
                     onClick={() => setConfirmRemoveId(null)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white"
+                    className="flex h-7 w-7 items-center justify-center bg-black/70 text-white"
                   >
                     <X size={14} />
                   </button>
@@ -5963,7 +5997,7 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
                   type="button"
                   aria-label={tr("Remove {a} from {b}'s profile", { a: photo.caption || "picture", b: artist.name })}
                   onClick={() => setConfirmRemoveId(photo.id)}
-                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white"
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center bg-black/70 text-white"
                 >
                   <Trash2 size={13} />
                 </button>
@@ -6004,7 +6038,7 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
           </div>
           {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
           <div className="mt-3 flex gap-2">
-            <button type="submit" disabled={add.isPending} className="flex-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <button type="submit" disabled={add.isPending} className="flex-1 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               {add.isPending ? tr("Adding…") : tr("Add picture")}
             </button>
             <button
@@ -6015,7 +6049,7 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
                 setCaption("");
                 setError("");
               }}
-              className="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-semibold"
+              className="px-4 py-2 font-semibold"
             >
               {tr("Cancel")}</button>
           </div>
@@ -6114,7 +6148,7 @@ function ArtistCreateForm({ onDone }: { onDone: () => void }) {
         <ImagePicker id="new-artist-banner" label={tr("Banner picture (optional) — the wide photo across the top of your profile")} file={bannerFile} onPick={setBannerFile} />
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={create.isPending} className="mt-4 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+      <button type="submit" disabled={create.isPending} className="mt-4 w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         {create.isPending ? tr("Adding…") : tr("Add artist")}
       </button>
     </form>
@@ -6213,10 +6247,10 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
       <div className="mt-3 flex gap-2">
-        <button type="submit" disabled={update.isPending} className="flex-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <button type="submit" disabled={update.isPending} className="flex-1 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           {update.isPending ? tr("Saving…") : tr("Save profile")}
         </button>
-        <button type="button" onClick={onDone} className="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-semibold">
+        <button type="button" onClick={onDone} className="px-4 py-2 font-semibold">
           {tr("Cancel")}</button>
       </div>
     </form>
@@ -6255,7 +6289,7 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
   };
 
   return (
-    <form onSubmit={submit} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+    <form onSubmit={submit} className="mt-3 p-3">
       <div className="space-y-3">
         <div>
           <label htmlFor={`track-title-${track.id}`} className="text-sm font-medium">{tr("Title")}</label>
@@ -6276,10 +6310,10 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
       <div className="mt-3 flex gap-2">
-        <button type="submit" disabled={update.isPending} className="flex-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <button type="submit" disabled={update.isPending} className="flex-1 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           {update.isPending ? tr("Saving…") : tr("Save track")}
         </button>
-        <button type="button" onClick={onDone} className="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-semibold">{tr("Cancel")}</button>
+        <button type="button" onClick={onDone} className="px-4 py-2 font-semibold">{tr("Cancel")}</button>
       </div>
     </form>
   );
@@ -6413,13 +6447,13 @@ function HostBoostPricingManager({
         <Zap size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-base">{tr("YOUR STATION, YOUR PRICES — SET YOUR BOOST TIERS")}</h3>
         {selectedHost?.usesCustomBoostPricing ? (
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("CUSTOM PRICES LIVE")}</span>
+          <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("CUSTOM PRICES LIVE")}</span>
         ) : (
-          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("ON DEFAULTS")}</span>
+          <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("ON DEFAULTS")}</span>
         )}
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("This is your call as a host. Set what a boost costs on")} <span className="font-bold text-white">{tr("your")}</span>  {tr("station — name your tiers, set your prices from")} <span className="font-bold text-white">{tr("$1 to $200")}</span>{tr(", up to 8 tiers. You still keep")} <span className="font-bold text-white">{hostPercent}%</span>  {tr("of every boost, platform takes")} {platformPercent}{tr("%. Change them anytime; new prices apply to the next boost.")}</p>
+        {tr("This is your call as a host. Set what a boost costs on")} <span className="font-bold text-white">{tr("your")}</span> {tr("station — name your tiers, set your prices from")} <span className="font-bold text-white">{tr("$1 to $200")}</span>{tr(", up to 8 tiers. You still keep")} <span className="font-bold text-white">{hostPercent}%</span> {tr("of every boost, platform takes")} {platformPercent}{tr("%. Change them anytime; new prices apply to the next boost.")}</p>
 
       <form onSubmit={submit} className="mt-4">
         {lockHostId == null && (
@@ -6462,7 +6496,7 @@ function HostBoostPricingManager({
                       type="button"
                       aria-label={tr("Remove tier {a}", { a: tier.name || idx + 1 })}
                       onClick={() => setDraft((prev) => prev.filter((_, i) => i !== idx))}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-xs font-semibold text-[var(--dim)]"
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-[var(--dim)]"
                     >
                       <Trash2 size={13} />  {tr("Remove")}</button>
                   )}
@@ -6491,7 +6525,7 @@ function HostBoostPricingManager({
                       onChange={(e) => setDraft((prev) => prev.map((t, i) => (i === idx ? { ...t, priceDollars: e.target.value } : t)))}
                       className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
                     />
-                    {valid && <p className="mt-1 text-xs text-[var(--dim)]">{tr("You keep")} {money(hostGets)}  {tr("· Platform")} {money(cents - hostGets)}</p>}
+                    {valid && <p className="mt-1 text-xs text-[var(--dim)]">{tr("You keep")} {money(hostGets)} {tr("· Platform")} {money(cents - hostGets)}</p>}
                     {!valid && tier.priceDollars.trim() !== "" && <p className="mt-1 text-xs text-[var(--accent)]">{tr("$1–$200 only")}</p>}
                   </div>
                   <div>
@@ -6516,34 +6550,34 @@ function HostBoostPricingManager({
             type="button"
             disabled={draft.length >= 8}
             onClick={() => setDraft((prev) => [...prev, { name: "", priceDollars: "10", blurb: "Featured on the station + guaranteed play" }])}
-            className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold disabled:opacity-40"
           >
             <Plus size={15} />  {tr("Add tier")} {draft.length >= 8 ? tr("(max 8)") : ""}
           </button>
-          <button type="button" onClick={useDefaults} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold">
+          <button type="button" onClick={useDefaults} className="px-3 py-2 text-sm font-semibold">
             {tr("Start from defaults ($5–$50)")}</button>
         </div>
 
         {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
         {savedMsg && (
-          <p role="status" className="mt-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[#1a0f08] px-3 py-2 text-sm font-semibold text-white">
+          <p role="status" className="mt-3 px-3 py-2 text-sm font-semibold text-white">
             <Check size={15} className="mr-1 inline align-[-2px] text-[var(--accent)]" /> {savedMsg}
           </p>
         )}
 
-        <button type="submit" disabled={save.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+        <button type="submit" disabled={save.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           <Zap size={17} /> {save.isPending ? tr("Saving your prices…") : tr("Save my boost prices")}
         </button>
         <p className="mt-2 text-xs text-[var(--dim)]">{tr("Prices are per station. Listeners boosting onto your station will only see your prices. You can change them anytime.")}</p>
 
         {selectedHost?.usesCustomBoostPricing && (
-          <div className="mt-3 border-t border-[var(--border)] pt-3">
+          <div className="mt-3 border-t pt-3">
             {confirmReset ? (
-              <button type="button" onClick={() => reset.mutate()} disabled={reset.isPending} className="rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+              <button type="button" onClick={() => reset.mutate()} disabled={reset.isPending} className="px-3 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                 {reset.isPending ? tr("Resetting…") : tr("Tap again to go back to $5–$50 defaults")}
               </button>
             ) : (
-              <button type="button" onClick={() => setConfirmReset(true)} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-1.5 text-xs font-semibold">
+              <button type="button" onClick={() => setConfirmReset(true)} className="px-3 py-1.5 text-xs font-semibold">
                 {tr("Reset to platform defaults ($5–$50)")}</button>
             )}
           </div>
@@ -6612,7 +6646,7 @@ function LiveTab({
   return (
     <section aria-label={tr("Live stations")} className="pt-4">
       {myStation && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 px-4 py-3">
           <img src={myStation.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR STATION")}</p>
@@ -6631,12 +6665,12 @@ function LiveTab({
           <button
             type="button"
             onClick={scrollToHostConsole}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#e8112d] px-4 py-2.5 text-sm font-bold text-white"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-4 py-2.5 text-sm font-bold text-[#ff5a6e]"
           >
             <RadioTower size={16} /> {stationLiveState(myStation, mySession) !== "off" ? tr("Manage station") : tr("Go live")}
           </button>
           {myLiveWaitingSubmissions.length > 0 && (
-            <div className="w-full border-t border-[var(--border)] pt-2">
+            <div className="w-full border-t pt-2">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
                 {tr("Submissions waiting in your live queue (")}{myLiveWaitingSubmissions.length})
               </p>
@@ -6652,7 +6686,7 @@ function LiveTab({
             </div>
           )}
           {myWaitingSubmissions.length > 0 && (
-            <div className="w-full border-t border-[var(--border)] pt-2">
+            <div className="w-full border-t pt-2">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
                 {tr("Submissions waiting for your next live show (")}{myWaitingSubmissions.length})
               </p>
@@ -6661,7 +6695,7 @@ function LiveTab({
                   <li key={sub.id} className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
                     <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
-                    <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
+                    <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
                   </li>
                 ))}
               </ul>
@@ -6672,33 +6706,33 @@ function LiveTab({
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
         {liveArtists.length > 0 && <LiveBadge />}
-        <span className="text-sm text-[var(--dim)]">{liveArtists.length}  {tr(liveArtists.length === 1 ? "station" : "stations")}  {tr("on air")}</span>
+        <span className="text-sm text-[var(--dim)]">{liveArtists.length} {tr(liveArtists.length === 1 ? "station" : "stations")} {tr("on air")}</span>
         {sessions.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
             <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("LISTENING NOW")}</span>
         )}
       </div>
       <HowItWorks lead={tr("Hosts run live stations here or on their own stream — tune in, chat, submit a track, or request a song.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span>  {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span>  {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
+        {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span> {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span> {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
       </HowItWorks>
 
       {tunedSession && (
         <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onTip={onTip} onBoost={onBoost} />
       )}
       {tunedSessionId != null && !tunedSession && (
-        <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
+        <div className="mt-4 p-4 text-center">
           <RadioTower size={28} className="mx-auto text-[var(--dim)]" />
           <p className="mt-2 font-semibold">{tr("That stream has ended.")}</p>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("The host signed off — catch the next one on the Live Now list below.")}</p>
-          <button type="button" onClick={onLeave} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">{tr("Back to the list")}</button>
+          <button type="button" onClick={onLeave} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Back to the list")}</button>
         </div>
       )}
 
       {/* LIVE NOW list */}
       <h3 className="font-display mt-6 text-lg">{liveArtists.length > 0 ? tr("LIVE NOW — WHO'S ON AIR") : tr("STATIONS — WHO'S ON AIR")}</h3>
       {liveArtists.length === 0 && (
-        <div className="mt-3 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center">
+        <div className="mt-3 px-4 py-8 text-center">
           <RadioTower size={30} className="mx-auto text-[var(--dim)]" />
           <p className="mt-2 font-semibold">{tr("Nobody's live right now.")}</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">{tr("When a host goes live — here or on their stream — their station lands on this list the second they're on air.")}</p>
@@ -6712,14 +6746,14 @@ function LiveTab({
           const pendingRequests = songRequests.filter((r) => r.hostArtistId === artist.id && r.status === "pending").length;
           const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
           return (
-            <li key={artist.id} className="rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] px-4 py-3">
+            <li key={artist.id} className="px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     {artist.stationName || artist.name} <LiveBadge />
-                    {session && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
-                    {session?.autoDj && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Bot size={10} />  {tr("AUTO DJ")}</span>}
+                    {session && <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                    {session?.autoDj && <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Bot size={10} /> {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
                     {artist.name}
@@ -6728,9 +6762,9 @@ function LiveTab({
                   </p>
                   {session && (
                     <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
-                      {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span>  {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : tr("Live on this platform · ")}
+                      {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : tr("Live on this platform · ")}
                       {session.autoDj && <>{tr("Auto DJ is running this station ·")}{" "}</>}
-                      {upNext}  {tr(upNext === 1 ? "track" : "tracks")}  {tr("in the queue ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow}  {tr("listening now")}</span> · {session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")}  {tr("total")} {pendingRequests > 0 && <> · {pendingRequests}  {tr(pendingRequests === 1 ? "song request" : "song requests")}  {tr("waiting")}</>}
+                      {upNext} {tr(upNext === 1 ? "track" : "tracks")} {tr("in the queue ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow} {tr("listening now")}</span> · {session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")} {tr("total")} {pendingRequests > 0 && <> · {pendingRequests} {tr(pendingRequests === 1 ? "song request" : "song requests")} {tr("waiting")}</>}
                     </p>
                   )}
                   {!session && (
@@ -6745,19 +6779,19 @@ function LiveTab({
                       <button
                         type="button"
                         onClick={() => onTuneIn(session.id)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-3.5 py-2 text-xs font-bold text-white"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#ff5a6e]"
                       >
                         <RadioTower size={14} /> {tunedSessionId === session.id ? tr("Tuned in") : tr("Tune in")}
                       </button>
                       {status.limitReached ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold opacity-60">
+                        <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold opacity-60">
                           <ListPlus size={14} />  {tr("Submissions full")}</span>
                       ) : (
                         <button
                           type="button"
                           aria-expanded={submitForId === session.id}
                           onClick={() => setSubmitForId(submitForId === session.id ? null : session.id)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold"
                         >
                           <ListPlus size={14} />  {tr("Submit a track")}</button>
                       )}
@@ -6769,7 +6803,7 @@ function LiveTab({
                     type="button"
                     aria-expanded={requestForId === artist.id}
                     onClick={() => setRequestForId(requestForId === artist.id ? null : artist.id)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-2 text-xs font-bold text-[var(--on-accent)]"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
                   >
                     <Disc3 size={14} />  {tr("Request a song")}{pendingRequests > 0 ? ` (${pendingRequests})` : ""}
                   </button>
@@ -6797,14 +6831,14 @@ function LiveTab({
             const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
             const pendingCount = offlineSubmissions.filter((s) => s.hostArtistId === artist.id && s.status === "pending").length;
             return (
-              <li key={artist.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <li key={artist.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 font-semibold">
                       {artist.stationName || artist.name}
-                      <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
-                      {status.limitReached && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
+                      <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
+                      {status.limitReached && <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
                     </p>
                     <p className="break-words text-xs text-[var(--dim)]">
                       {artist.name}  {tr("· offline — submissions queue up for their next live show")} {pendingCount > 0 && <> · {pendingCount}  {tr("waiting")}</>}
@@ -6812,14 +6846,14 @@ function LiveTab({
                   </div>
                   <span className="inline-flex flex-wrap gap-1.5">
                     {status.limitReached ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold opacity-60">
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold opacity-60">
                         <ListPlus size={14} />  {tr("Submissions full")}</span>
                     ) : (
                       <button
                         type="button"
                         aria-expanded={submitOfflineForId === artist.id}
                         onClick={() => setSubmitOfflineForId(submitOfflineForId === artist.id ? null : artist.id)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-bold"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold"
                       >
                         <ListPlus size={14} />  {tr("Submit a track")}</button>
                     )}
@@ -6848,12 +6882,12 @@ function LiveTab({
           const pendingOffline = offlineSubmissions.filter((s) => s.hostArtistId === a.id && s.status === "pending").length;
           const status = offlineAccepting ? submissionStatusFor(a, sessions, offlineSubmissions, listenerName) : null;
           return (
-            <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+            <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {a.stationName || a.name} {stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off" && <LiveBadge />}
-                  {offlineAccepting && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                  {offlineAccepting && <span className="shrink-0 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                 </p>
                 <p className="break-words text-xs text-[var(--dim)]">
                   {a.name} · {a.trackCount}  {pluralNoun(a.trackCount, "track ·", "tracks ·")} {a.followerCount}  {pluralNoun(a.followerCount, "follower", "followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
@@ -6927,24 +6961,24 @@ function RequestSongForm({
 
   if (done) {
     return (
-      <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
+      <div className="mt-3 p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
         <p className="mt-1 font-semibold">{tr("Request sent to")} {station}.</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("It's on the host's request board now. Stay tuned in — when the host picks it up, it plays for the whole room.")}</p>
-        <button type="button" onClick={onDone} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">{tr("Done")}</button>
+        <button type="button" onClick={onDone} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Done")}</button>
       </div>
     );
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3 rounded-[var(--radius)] bg-[var(--bg)] p-4">
-      <p className="flex items-center gap-2 text-sm font-semibold"><Disc3 size={15} className="text-[var(--accent)]" />  {tr("Request a song on")} {station}  {tr("— live now")}</p>
+    <form onSubmit={submit} className="mt-3 space-y-3 p-4">
+      <p className="flex items-center gap-2 text-sm font-semibold"><Disc3 size={15} className="text-[var(--accent)]" /> {tr("Request a song on")} {station} {tr("— live now")}</p>
       <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label={tr("How do you want to request?")}>
-        <button type="button" aria-pressed={mode === "track"} onClick={() => setMode("track")} className={`rounded-[var(--radius)] border-2 p-2.5 text-left text-sm ${mode === "track" ? "border-[var(--accent)] bg-[#ff5a1f14]" : "border-[var(--border)]"}`}>
+        <button type="button" aria-pressed={mode === "track"} onClick={() => setMode("track")} className={` p-2.5 text-left text-sm ${mode === "track" ? " bg-[#ff5a1f14]" : ""}`}>
           <span className="font-bold">{tr("Pick a track here")}</span>
           <span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("A song that's already on the platform — the host can play it in the room with one tap.")}</span>
         </button>
-        <button type="button" aria-pressed={mode === "named"} onClick={() => setMode("named")} className={`rounded-[var(--radius)] border-2 p-2.5 text-left text-sm ${mode === "named" ? "border-[var(--accent)] bg-[#ff5a1f14]" : "border-[var(--border)]"}`}>
+        <button type="button" aria-pressed={mode === "named"} onClick={() => setMode("named")} className={` p-2.5 text-left text-sm ${mode === "named" ? " bg-[#ff5a1f14]" : ""}`}>
           <span className="font-bold">{tr("Name any song")}</span>
           <span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Any song you want to hear — type the title and who it's by, and the host sees the ask.")}</span>
         </button>
@@ -6980,7 +7014,7 @@ function RequestSongForm({
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={requestMut.isPending || (mode === "track" && tracks.length === 0)} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+      <button type="submit" disabled={requestMut.isPending || (mode === "track" && tracks.length === 0)} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <Disc3 size={16} /> {requestMut.isPending ? tr("Sending…") : tr("Send the request")}
       </button>
       <p className="text-xs text-[var(--dim)]">{tr("Requests go to the host's request board — different from submitting your own track. The host works the board live; a request is an ask from a listener, not a guaranteed play.")}</p>
@@ -7016,7 +7050,7 @@ function SongRequestBoard({
   }
 
   const row = (r: SongRequest) => (
-    <li key={r.id} className={`flex flex-wrap items-center gap-2 rounded-[var(--radius)] px-2.5 py-2 text-sm ${r.status === "pending" ? "bg-[var(--surface)] text-[#d8d8dc]" : "bg-[var(--surface)] text-[var(--dim)] opacity-75"}`}>
+    <li key={r.id} className={`flex flex-wrap items-center gap-2 px-2.5 py-2 text-sm ${r.status === "pending" ? " text-[#d8d8dc]" : " text-[var(--dim)] opacity-75"}`}>
       <img src={r.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
       <span className="min-w-0 flex-1">
         <span className="block break-words font-semibold text-[var(--text)]">{r.trackTitle ?? r.requestedTitle}</span>
@@ -7025,24 +7059,24 @@ function SongRequestBoard({
           {r.message && <> · “{r.message}”</>}
         </span>
       </span>
-      <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("REQUEST")}</span>
-      {r.status === "played" && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("PLAYED")}</span>}
+      <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("REQUEST")}</span>
+      {r.status === "played" && <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("PLAYED")}</span>}
       {r.status === "dismissed" && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide">{tr("Passed")}</span>}
       {hostMode && r.status === "pending" && (
         <span className="inline-flex shrink-0 flex-wrap gap-1.5">
-          <button type="button" aria-label={tr("Play request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); playMut.mutate(r.id); }} disabled={playMut.isPending} className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="button" aria-label={tr("Play request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); playMut.mutate(r.id); }} disabled={playMut.isPending} className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <Play size={12} /> {r.trackId != null ? tr("Play it now") : tr("Mark played")}
           </button>
           {r.trackId != null && (
-            <button type="button" aria-label={tr("Mark request {a} played without starting it", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); resolveMut.mutate({ id: r.id, decision: "played" }); }} className="rounded-full border border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold">
+            <button type="button" aria-label={tr("Mark request {a} played without starting it", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); resolveMut.mutate({ id: r.id, decision: "played" }); }} className="px-2.5 py-1.5 text-[11px] font-bold">
               {tr("Played already")}</button>
           )}
-          <button type="button" aria-label={tr("Pass on request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); resolveMut.mutate({ id: r.id, decision: "dismissed" }); }} className="rounded-full border border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold">
+          <button type="button" aria-label={tr("Pass on request {a}", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); resolveMut.mutate({ id: r.id, decision: "dismissed" }); }} className="px-2.5 py-1.5 text-[11px] font-bold">
             {tr("Pass")}</button>
         </span>
       )}
       {hostMode && r.status !== "pending" && (
-        <button type="button" aria-label={tr("Put request {a} back on the board", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); resolveMut.mutate({ id: r.id, decision: "pending" }); }} className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1.5 text-[11px] font-bold">
+        <button type="button" aria-label={tr("Put request {a} back on the board", { a: r.trackTitle ?? r.requestedTitle })} onClick={() => { setError(""); resolveMut.mutate({ id: r.id, decision: "pending" }); }} className="shrink-0 px-2.5 py-1.5 text-[11px] font-bold">
           {tr("Back on board")}</button>
       )}
     </li>
@@ -7121,22 +7155,22 @@ function SubmitToLiveForm({
 
   if (done) {
     return (
-      <div className="mt-3 rounded-[var(--radius)] bg-[var(--bg)] p-4 text-center">
+      <div className="mt-3 p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
         <p className="mt-1 font-semibold">{tr("Submitted to")} {stationLabel}.</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{liveNow ? tr("It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.") : tr("It's queued for the host's next live show — and the rule on this platform is the host must play submitted songs. Tune in when they go live and listen for it.")}</p>
-        <button type="button" onClick={onDone} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-sm font-semibold">{tr("Done")}</button>
+        <button type="button" onClick={onDone} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Done")}</button>
       </div>
     );
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3 rounded-[var(--radius)] bg-[var(--bg)] p-4">
+    <form onSubmit={submit} className="mt-3 space-y-3 p-4">
       <p className="text-sm font-semibold">{tr("Submit a track to")} {stationLabel}{liveNow ? tr(" — live now") : tr(" — offline, plays when they go live")}</p>
       {viewerArtistId != null && (viewerTrackCount ?? 0) === 0 && onUpload && (
-        <div className="rounded-[var(--radius)] border border-[var(--accent)] p-3 text-center">
+        <div className="p-3 text-center">
           <p className="text-sm font-semibold">{tr("You don't have a song up yet — upload your first song, then submit it to this station.")}</p>
-          <button type="button" onClick={onUpload} className="mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+          <button type="button" onClick={onUpload} className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Upload size={16} />  {tr("Upload your first song")}</button>
         </div>
       )}
@@ -7153,7 +7187,7 @@ function SubmitToLiveForm({
       </div>
       {limit?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{limit.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={submitMut.isPending || tracks.length === 0 || !!limit?.limitReached} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+      <button type="submit" disabled={submitMut.isPending || tracks.length === 0 || !!limit?.limitReached} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <ListPlus size={16} /> {submitMut.isPending ? tr("Submitting…") : liveNow ? tr("Submit to the live queue") : tr("Submit — plays when they go live")}
       </button>
       <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{liveNow ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(". The fairness rule: a submitted song gets played — refusing may cost the host their station.")}</p>
@@ -7402,7 +7436,7 @@ function LiveChatPanel({
   return (
     <LiveSection
       id="room-chat"
-      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+      className="p-3"
       icon={<MessageCircle size={15} className="shrink-0 text-[var(--accent)]" />}
       title={<>{tr("Live chat —")} {session.stationName || session.hostName}</>}
     >
@@ -7435,7 +7469,7 @@ function LiveChatPanel({
             placeholder={tr("Talk to the station…")}
             className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
           />
-          <button type="submit" disabled={post.isPending} className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={post.isPending} className="inline-flex shrink-0 items-center gap-1 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <Send size={15} />  {tr("Send")}</button>
         </div>
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
@@ -7526,7 +7560,7 @@ function MessagesView({
       <section aria-label={tr("Messages")} className="pt-4">
         <h2 className="font-display text-xl">{tr("MESSAGES")}</h2>
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Messages are artist to artist — log in first. Listening stays free for everybody.")}</p>
-        <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+        <button type="button" onClick={onNeedLogin} className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
           <LogIn size={17} />  {tr("Log in")}</button>
       </section>
     );
@@ -7536,7 +7570,7 @@ function MessagesView({
       <section aria-label={tr("Messages")} className="pt-4">
         <h2 className="font-display text-xl">{tr("MESSAGES")}</h2>
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You need an artist profile to message other artists — create yours first, then every artist's page has a Message button.")}</p>
-        <button type="button" onClick={onGoMyProfile} className="mt-4 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)]">
+        <button type="button" onClick={onGoMyProfile} className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
           <User size={17} />  {tr("Go to your profile")}</button>
       </section>
     );
@@ -7552,7 +7586,7 @@ function MessagesView({
         {inbox.error && (
           <div className="py-8">
             <p className="text-sm text-[var(--dim)]">{tr("Your messages couldn't load.")}</p>
-            <button type="button" className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]" onClick={() => void inbox.refetch()}>
+            <button type="button" className="mt-3 px-4 py-2 font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2" onClick={() => void inbox.refetch()}>
               {tr("Try again")}</button>
           </div>
         )}
@@ -7578,7 +7612,7 @@ function MessagesView({
                   </span>
                 </span>
                 {c.unreadCount > 0 && (
-                  <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#e8112d] px-1 text-[11px] font-bold text-white" aria-label={tr("{a} unread", { a: c.unreadCount })}>
+                  <span className="flex h-5 min-w-5 shrink-0 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]" aria-label={tr("{a} unread", { a: c.unreadCount })}>
                     {c.unreadCount}
                   </span>
                 )}
@@ -7605,7 +7639,7 @@ function MessagesView({
   return (
     <section aria-label={tr("Messages with {a}", { a: counterpartName })} className="pt-4">
       <div className="flex items-center gap-2">
-        <button type="button" onClick={() => onSelectThread(null)} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
+        <button type="button" onClick={() => onSelectThread(null)} className="inline-flex shrink-0 items-center gap-1 px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
           {tr("← Messages")}</button>
         <button type="button" onClick={() => onOpenProfile(threadArtistId)} className="flex min-w-0 items-center gap-2 text-left" aria-label={tr("Open {a}'s profile", { a: counterpartName })}>
           <img src={counterpartAvatar} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
@@ -7617,7 +7651,7 @@ function MessagesView({
       {thread.error && (
         <div className="py-8">
           <p className="text-sm text-[var(--dim)]">{tr("This conversation couldn't load.")}</p>
-          <button type="button" className="mt-3 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 font-semibold text-[var(--on-accent)]" onClick={() => void thread.refetch()}>
+          <button type="button" className="mt-3 px-4 py-2 font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2" onClick={() => void thread.refetch()}>
             {tr("Try again")}</button>
         </div>
       )}
@@ -7629,9 +7663,9 @@ function MessagesView({
           const mine = m.senderArtistId === myArtistId;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-[var(--accent)] text-[var(--on-accent)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)]"}`}>
-                <TranslatedBody kind="dm" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug" tagClassName={mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"} />
-                <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-[var(--on-accent)]/70" : "text-[var(--dim)]"}`}>
+              <div className={`max-w-[80%] px-3 py-2 ${mine ? "rounded-br-md text-[var(--accent)] underline underline-offset-4 decoration-2" : "rounded-bl-md text-[var(--text)]"}`}>
+                <TranslatedBody kind="dm" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug" tagClassName={mine ? "text-[var(--accent)]/70" : "text-[var(--dim)]"} />
+                <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-[var(--accent)]/70" : "text-[var(--dim)]"}`}>
                   {fmtDmTime(m.createdAt)}
                 </p>
               </div>
@@ -7642,7 +7676,7 @@ function MessagesView({
       <div ref={bottomRef} />
 
       <form onSubmit={submit} className="mt-4">
-        <div className="flex gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-2 shadow-2xl">
+        <div className="flex gap-2 p-2 ">
           <input
             aria-label={tr("Message {a}", { a: counterpartName })}
             {...FIELDS.sendDirectMessage.body}
@@ -7651,7 +7685,7 @@ function MessagesView({
             placeholder={tr("Message {a}…", { a: counterpartName })}
             className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
           />
-          <button type="submit" disabled={send.isPending || !body.trim()} className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+          <button type="submit" disabled={send.isPending || !body.trim()} className="inline-flex shrink-0 items-center gap-1 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <Send size={15} />  {tr("Send")}</button>
         </div>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
@@ -7807,33 +7841,33 @@ function LiveRoom({
   };
 
   return (
-    <div className="mt-4 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[#1c0509] p-4">
+    <div className="mt-4 p-4">
       <audio ref={audioRef} preload="auto" className="hidden" />
       <div className="flex flex-wrap items-center gap-2">
         <LiveBadge />
         <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}</h3>
         {session.autoDj && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Bot size={11} />  {tr("AUTO DJ ON — PLAYING ITSELF")}</span>
         )}
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8112d] px-2.5 py-0.5 text-[11px] font-bold text-white">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
           <Headphones size={11} /> {listeningNow}  {tr("LISTENING NOW")}</span>
-        <span className="text-xs text-[#f0d4d8]">{session.tunedInCount}  {pluralNoun(session.tunedInCount, "tune-in total", "tune-ins total")}</span>
-        <button type="button" onClick={onLeave} className="ml-auto rounded-full border border-[#e8112d] px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
+        <span className="text-xs text-[#f0d4d8]">{session.tunedInCount} {pluralNoun(session.tunedInCount, "tune-in total", "tune-ins total")}</span>
+        <button type="button" onClick={onLeave} className="ml-auto px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
       </div>
       {session.title && <p className="mt-1 text-sm font-semibold text-white">“{session.title}”</p>}
 
       <LiveSection
         id="room-now-playing"
-        className="mt-3 rounded-[var(--radius)] bg-[var(--surface)] p-3"
+        className="mt-3 p-3"
         titleClassName="text-[11px] font-bold uppercase tracking-wider text-[#ff4d5e]"
         title={current ? tr("Now playing — live") : tr("On air")}
         icon={
           current && audible ? (
             <span className="flex h-3 shrink-0 items-end gap-[2px]" aria-hidden="true">
-              <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "100%" }} />
-              <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "70%", animationDelay: "0.15s" }} />
-              <span className="eq-bar w-[3px] bg-[#ff4d5e]" style={{ height: "85%", animationDelay: "0.3s" }} />
+              <span className="eq-bar w-[3px] " style={{ height: "100%" }} />
+              <span className="eq-bar w-[3px] " style={{ height: "70%", animationDelay: "0.15s" }} />
+              <span className="eq-bar w-[3px] " style={{ height: "85%", animationDelay: "0.3s" }} />
             </span>
           ) : undefined
         }
@@ -7843,7 +7877,7 @@ function LiveRoom({
               type="button"
               aria-label={audible ? tr("Mute the live station") : tr("Listen to the live station")}
               onClick={toggleLocal}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#e8112d] text-white"
+              className="flex h-11 w-11 shrink-0 items-center justify-center text-[#ff5a6e]"
             >
               {audible ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
             </button>
@@ -7873,7 +7907,7 @@ function LiveRoom({
             aria-label={hostArtist ? tr("Tip {a}", { a: hostArtist.name }) : tr("Tip the host")}
             onClick={() => { if (hostArtist) onTip(hostArtist, currentTrack); }}
             disabled={!hostArtist}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50 sm:flex-none"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50 sm:flex-none"
           >
             <BadgeDollarSign size={17} /> {tr("Tip the host")}
           </button>
@@ -7882,7 +7916,7 @@ function LiveRoom({
             aria-label={currentTrack ? tr("Boost {a} onto a host station", { a: currentTrack.title }) : tr("Boost this song")}
             onClick={() => { if (currentTrack) onBoost(currentTrack, session.hostArtistId); }}
             disabled={!currentTrack}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50 sm:flex-none"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50 sm:flex-none"
           >
             <Zap size={17} /> {tr("Boost this song")}
           </button>
@@ -7897,21 +7931,21 @@ function LiveRoom({
       <div className="mt-3">
         <LiveSection
           id="room-queue"
-          className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+          className="p-3"
           icon={<ListMusic size={15} className="shrink-0 text-[var(--accent)]" />}
           title={tr("The live queue")}
           badge={
-            <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
+            <span className="shrink-0 px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
               {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
               {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}
             </span>
           }
         >
-          {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span>  {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over, so the station never goes quiet.")}</p>}
+          {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over, so the station never goes quiet.")}</p>}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing queued yet — submit a track and get it in line.")}</p>}
           <ul className="mt-2 space-y-1.5">
             {session.queue.map((q) => (
-              <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
+              <li key={q.id} className={`flex flex-wrap items-center gap-2 px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
                 <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                 <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
                 <QueueStateBadges q={q} />
@@ -7926,7 +7960,7 @@ function LiveRoom({
                 type="button"
                 aria-expanded={showSubmit}
                 onClick={() => setShowSubmit((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
               >
                 <ListPlus size={15} />  {tr("Submit a track to this station")}</button>
             )}
@@ -7934,13 +7968,13 @@ function LiveRoom({
               type="button"
               aria-expanded={showRequest}
               onClick={() => setShowRequest((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--accent)]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)]"
             >
               <Disc3 size={15} />  {tr("Request a song")}</button>
             <button
               type="button"
               onClick={onUpload}
-              className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-bold"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-bold"
             >
               <Upload size={15} />  {tr("Upload a song")}</button>
           </div>
@@ -7948,7 +7982,7 @@ function LiveRoom({
           {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
           <LiveSection
             id="room-requests"
-            className="mt-4 border-t border-[var(--border)] pt-3"
+            className="mt-4 border-t pt-3"
             icon={<Disc3 size={15} className="shrink-0 text-[var(--accent)]" />}
             title={tr("Song requests for this station")}
           >
@@ -8082,7 +8116,7 @@ function GoLivePanel({
   if (hosts.length === 0) return null;
 
   return (
-    <div className="mt-8 rounded-[var(--radius)] border-2 border-[#e8112d] bg-[var(--surface)] p-4">
+    <div className="mt-8 p-4">
       <audio ref={probeRef} preload="metadata" className="hidden" />
       {showResults && host && (
         <ShowResultsModal results={showResults} hostName={host.name} onClose={() => setShowResults(null)} />
@@ -8092,14 +8126,14 @@ function GoLivePanel({
         <h3 className="font-display text-lg">{liveState === "off" ? tr("GO LIVE — HOST CONSOLE") : tr("YOU'RE ON AIR — HOST CONSOLE")}</h3>
         {liveState !== "off" && <LiveBadge />}
         {liveState !== "off" && (
-          <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+          <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-2 text-sm font-bold text-[#ff5a6e] disabled:opacity-50">
             <Square size={14} /> {endLiveMut.isPending ? tr("Ending…") : tr("End stream")}
           </button>
         )}
       </div>
       {liveState === "off" ? (
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-          {tr("Your station, your room. Go live")} <span className="font-bold text-white">{tr("right here")}</span>  {tr("and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.")}</p>
+          {tr("Your station, your room. Go live")} <span className="font-bold text-white">{tr("right here")}</span> {tr("and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.")}</p>
       ) : (
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
           {liveState === "onsite"
@@ -8119,7 +8153,7 @@ function GoLivePanel({
           <LiveSection
             id="console-stream-links"
             defaultOpen={false}
-            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+            className="p-3"
             title={tr("Your stream links — shown on your station page")}
           >
             <div className="space-y-2">
@@ -8137,10 +8171,10 @@ function GoLivePanel({
               </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => { setError(""); saveLinks.mutate(); }} disabled={saveLinks.isPending} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:opacity-50">
+              <button type="button" onClick={() => { setError(""); saveLinks.mutate(); }} disabled={saveLinks.isPending} className="px-3 py-2 text-sm font-semibold disabled:opacity-50">
                 {saveLinks.isPending ? tr("Saving…") : tr("Save stream links")}
               </button>
-              {linksSaved && <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--accent)]"><Check size={15} />  {tr("Links saved to your station page")}</span>}
+              {linksSaved && <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--accent)]"><Check size={15} /> {tr("Links saved to your station page")}</span>}
             </div>
           </LiveSection>
 
@@ -8148,7 +8182,7 @@ function GoLivePanel({
             <LiveSection
               id="console-go-live"
               defaultOpen={false}
-              className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+              className="p-3"
               icon={<RadioTower size={15} className="shrink-0 text-[#ff4d5e]" />}
               title={tr("Go live")}
             >
@@ -8156,12 +8190,12 @@ function GoLivePanel({
               <div>
                 <span className="text-sm font-medium" id="golive-mode-label">{tr("Where are you going live?")}</span>
                 <div className="mt-1 grid gap-2 sm:grid-cols-2" role="group" aria-labelledby="golive-mode-label">
-                  <button type="button" aria-pressed={mode === "onsite"} onClick={() => setMode("onsite")} className={`rounded-[var(--radius)] border-2 p-3 text-left ${mode === "onsite" ? "border-[#e8112d] bg-[#e8112d14]" : "border-[var(--border)] bg-[var(--bg)]"}`}>
-                    <span className="flex items-center gap-2 font-bold"><RadioTower size={16} className="text-[#ff4d5e]" />  {tr("Right here on the platform")}</span>
+                  <button type="button" aria-pressed={mode === "onsite"} onClick={() => setMode("onsite")} className={` p-3 text-left ${mode === "onsite" ? " bg-[#e8112d14]" : " "}`}>
+                    <span className="flex items-center gap-2 font-bold"><RadioTower size={16} className="text-[#ff4d5e]" /> {tr("Right here on the platform")}</span>
                     <span className="mt-1 block text-xs text-[var(--dim)]">{tr("You run a live queue of platform tracks. Listeners tune in here, hear what's playing now, and talk in the live chat. Submissions land in your queue.")}</span>
                   </button>
-                  <button type="button" aria-pressed={mode === "external"} onClick={() => setMode("external")} className={`rounded-[var(--radius)] border-2 p-3 text-left ${mode === "external" ? "border-[#e8112d] bg-[#e8112d14]" : "border-[var(--border)] bg-[var(--bg)]"}`}>
-                    <span className="flex items-center gap-2 font-bold"><Video size={16} className="text-[#ff4d5e]" />  {tr("On Twitch / TikTok / YouTube")}</span>
+                  <button type="button" aria-pressed={mode === "external"} onClick={() => setMode("external")} className={` p-3 text-left ${mode === "external" ? " bg-[#e8112d14]" : " "}`}>
+                    <span className="flex items-center gap-2 font-bold"><Video size={16} className="text-[#ff4d5e]" /> {tr("On Twitch / TikTok / YouTube")}</span>
                     <span className="mt-1 block text-xs text-[var(--dim)]">{tr("You stream on your own channel. Your station shows LIVE NOW here and sends listeners to your stream links.")}</span>
                   </button>
                 </div>
@@ -8171,7 +8205,7 @@ function GoLivePanel({
                 <input id="golive-title" {...FIELDS.goLive.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("e.g. Friday night requests — Majik Made Live")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
               </div>
               {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-              <button type="button" onClick={() => { setError(""); goLiveMut.mutate(); }} disabled={goLiveMut.isPending} className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[#e8112d] px-4 py-3 font-display text-base text-white disabled:opacity-50">
+              <button type="button" onClick={() => { setError(""); goLiveMut.mutate(); }} disabled={goLiveMut.isPending} className="inline-flex w-full items-center justify-center gap-2 px-4 py-3 font-display text-base text-[#ff5a6e] disabled:opacity-50">
                 <RadioTower size={18} /> {goLiveMut.isPending ? tr("Going live…") : tr("GO LIVE")}
               </button>
              </div>
@@ -8182,7 +8216,7 @@ function GoLivePanel({
             <LiveSection
               id="console-live-external"
               defaultOpen={false}
-              className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4"
+              className="p-4"
               titleClassName="font-bold text-white"
               title={tr("You're live on your stream")}
               badge={<LiveBadge />}
@@ -8190,14 +8224,14 @@ function GoLivePanel({
               <p className="text-sm text-[#f0d4d8]">{tr("Your station is on the LIVE NOW list, sending listeners to your channels:")}</p>
               <p className="mt-2">{host && <StreamLinkButtons artist={host} showWatchLabel />}</p>
               {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
-              <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="mt-3 inline-flex items-center gap-2 rounded-[var(--radius)] bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="mt-3 inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-[#ff5a6e] disabled:opacity-50">
                 <Square size={15} /> {endLiveMut.isPending ? tr("Ending…") : tr("End stream")}
               </button>
             </LiveSection>
           )}
 
           {liveState === "onsite" && session && (
-            <div className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4">
+            <div className="p-4">
               <p className="flex flex-wrap items-center gap-2 font-bold text-white">{tr("You're live right here")} <LiveBadge /></p>
 
               <LiveSection
@@ -8209,15 +8243,15 @@ function GoLivePanel({
                 titleClassName="text-sm font-bold text-white"
               >
                 <p className="text-sm text-[#f0d4d8]">
-                  {nowPlaying ? <>{tr("Now playing for the room:")} <span className="font-bold text-white">{nowPlaying.trackTitle ?? tr("a track")}</span>  {tr("— listeners tuned in hear it with you.")}</> : tr("Nothing's playing yet — start a track from your queue and the whole room hears it.")}
+                  {nowPlaying ? <>{tr("Now playing for the room:")} <span className="font-bold text-white">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("— listeners tuned in hear it with you.")}</> : tr("Nothing's playing yet — start a track from your queue and the whole room hears it.")}
                   {" "}{session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")}  {tr("so far ·")} {session.chat.length}  {tr(session.chat.length === 1 ? "chat message" : "chat messages")}.
                 </p>
                 {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={() => { setError(""); advanceMut.mutate(); }} disabled={advanceMut.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+                  <button type="button" onClick={() => { setError(""); advanceMut.mutate(); }} disabled={advanceMut.isPending} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                     <SkipForward size={15} /> {nowPlaying ? tr("Next track") : tr("Start the queue")}
                   </button>
-                  <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                  <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[#ff5a6e] disabled:opacity-50">
                     <Square size={14} /> {endLiveMut.isPending ? tr("Ending…") : tr("End stream")}
                   </button>
                 </div>
@@ -8228,16 +8262,16 @@ function GoLivePanel({
               <LiveSection
                 id="console-autodj"
                 defaultOpen={false}
-                className={`mt-3 rounded-[var(--radius)] border-2 p-3 ${session.autoDj ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--surface)]"}`}
+                className={`mt-3 p-3 ${session.autoDj ? " " : " "}`}
                 icon={<Bot size={17} className="shrink-0 text-[var(--accent)]" />}
                 title={tr("AUTO DJ")}
                 titleClassName="font-bold text-white"
-                badge={session.autoDj ? <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("ON — STATION PLAYS ITSELF")}</span> : undefined}
+                badge={session.autoDj ? <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("ON — STATION PLAYS ITSELF")}</span> : undefined}
               >
                 {session.autoDj ? (
                   <>
                     <p className="mt-1 text-sm text-[#e8d9cf]">
-                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span>  {tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over, so your station never goes quiet while you're away. Listeners can still tune in, chat and request songs the whole time.")}</p>
+                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over, so your station never goes quiet while you're away. Listeners can still tune in, chat and request songs the whole time.")}</p>
                     {(() => {
                       const upNext = session.queue
                         .filter((q) => !q.isCurrent && !q.played)
@@ -8248,7 +8282,7 @@ function GoLivePanel({
                         <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Queue's worked through — when this track ends, Auto DJ pulls in more music and keeps going.")}</p>
                       );
                     })()}
-                    <button type="button" onClick={() => { setError(""); autoDjMut.mutate(false); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+                    <button type="button" onClick={() => { setError(""); autoDjMut.mutate(false); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                       <Bot size={15} /> {autoDjMut.isPending ? tr("Handing back…") : tr("Turn Auto DJ off — I'm back")}
                     </button>
                     <p className="mt-2 text-xs text-[#e8d9cf]">{tr("Turning it off hands the queue straight back to you — the station stays live.")}</p>
@@ -8257,7 +8291,7 @@ function GoLivePanel({
                   <>
                     <p className="mt-1 text-sm text-[#cfcfd4]">
                       {tr("Stepping away? Turn Auto DJ on and your station keeps playing on its own — boosted tracks first since those are guaranteed play, then submissions, then your queue — while listeners tune in, chat and request. Turn it off any time to take over live.")}</p>
-                    <button type="button" onClick={() => { setError(""); autoDjMut.mutate(true); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+                    <button type="button" onClick={() => { setError(""); autoDjMut.mutate(true); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                       <Bot size={15} /> {autoDjMut.isPending ? tr("Turning on…") : tr("Turn on Auto DJ")}
                     </button>
                   </>
@@ -8272,7 +8306,7 @@ function GoLivePanel({
                 title={tr("Your live queue")}
                 titleClassName="text-sm font-bold text-white"
                 badge={
-                  <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
+                  <span className="shrink-0 px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
                     {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
                     {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}</span>
                 }
@@ -8282,7 +8316,7 @@ function GoLivePanel({
                 <select id="golive-queue-track" value={queueTrackId} onChange={(e) => setQueueTrackId(Number(e.target.value))} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
                   {tracks.map((t) => (<option key={t.id} value={t.id}>{t.title} — {t.artistName}</option>))}
                 </select>
-                <button type="button" onClick={() => { setError(""); addQueueMut.mutate(); }} disabled={addQueueMut.isPending || tracks.length === 0} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50">
+                <button type="button" onClick={() => { setError(""); addQueueMut.mutate(); }} disabled={addQueueMut.isPending || tracks.length === 0} className="inline-flex shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                   <ListPlus size={15} />  {tr("Add to queue")}</button>
               </div>
               {tracks.length === 0 && <p className="mt-1 text-xs text-[#f0d4d8]">{tr("No tracks on the platform yet — upload tracks first, then queue them live.")}</p>}
@@ -8290,12 +8324,12 @@ function GoLivePanel({
               {session.queue.length > 0 ? (
                 <ul className="mt-3 space-y-1.5">
                   {session.queue.map((q) => (
-                    <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded-[var(--radius)] px-2.5 py-2 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : "bg-[var(--surface)] text-[#d8d8dc]"}`}>
+                    <li key={q.id} className={`flex flex-wrap items-center gap-2 px-2.5 py-2 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : " text-[#d8d8dc]"}`}>
                       <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                       <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
                       <QueueStateBadges q={q} />
                       {!q.isCurrent && (
-                        <button type="button" aria-label={tr("Play {a} now", { a: q.trackTitle ?? "track" })} onClick={() => { setError(""); playItemMut.mutate(q.id); }} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
+                        <button type="button" aria-label={tr("Play {a} now", { a: q.trackTitle ?? "track" })} onClick={() => { setError(""); playItemMut.mutate(q.id); }} className="flex h-8 w-8 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2">
                           <Play size={14} className="ml-0.5" />
                         </button>
                       )}
@@ -8316,12 +8350,12 @@ function GoLivePanel({
           <LiveSection
             id="console-requests"
             defaultOpen={false}
-            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
+            className="p-3"
             icon={<Disc3 size={15} className="shrink-0 text-[var(--accent)]" />}
             title={<>{tr("Song requests —")} {host ? (host.stationName || host.name) : tr("your station")}</>}
             badge={
               host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
-                <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">
+                <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                   {songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length}  {tr("WAITING")}</span>
               ) : undefined
             }
@@ -8357,44 +8391,44 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, onToggleActi
   return (
     <li className="flex flex-col overflow-hidden">
       {img ? <img src={img} alt="" className="aspect-[4/3] w-full object-cover" /> : (
-        <span className="flex aspect-[4/3] w-full items-center justify-center bg-[var(--surface2)] text-[var(--dim)]"><Package size={36} /></span>
+        <span className="flex aspect-[4/3] w-full items-center justify-center text-[var(--dim)]"><Package size={36} /></span>
       )}
       <div className="flex flex-1 flex-col p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {product.kind === "track" ? (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Download size={11} />  {tr("MUSIC DOWNLOAD")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={11} /> {tr("MUSIC DOWNLOAD")}</span>
           ) : (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Package size={11} />  {tr("MERCH")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Package size={11} /> {tr("MERCH")}</span>
           )}
-          {!product.active && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
-          {product.salesCount > 0 && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{product.salesCount}  {tr("SOLD")}</span>}
+          {!product.active && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
+          {product.salesCount > 0 && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{product.salesCount} {tr("SOLD")}</span>}
         </div>
         <p className="mt-2 font-semibold leading-tight">{product.title}</p>
         <p className="text-xs text-[var(--dim)]">{tr("by")} {product.artistName}{product.kind === "track" && product.trackTitle && product.trackTitle !== product.title ? tr(" · track: {a}", { a: product.trackTitle }) : ""}</p>
         {product.description && <p className="mt-1 line-clamp-3 text-sm text-[#cfcfd4]">{product.description}</p>}
         <div className="mt-auto pt-3">
           <p className="flex items-baseline justify-between"><span className="font-display text-2xl text-white">{money(product.priceCents)}</span><span className="text-[11px] text-[var(--dim)]">{tr("artist's own price")}</span></p>
-          <p className="mt-0.5 text-[11px] text-[var(--dim)]">{tr("Artist keeps")} {money(artistKeeps)}  {tr("· Platform")} {money(product.priceCents - artistKeeps)} (10%)</p>
+          <p className="mt-0.5 text-[11px] text-[var(--dim)]">{tr("Artist keeps")} {money(artistKeeps)} {tr("· Platform")} {money(product.priceCents - artistKeeps)} (10%)</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {product.active ? (
-              <button type="button" aria-label={tr("Buy {a}", { a: product.title })} onClick={onBuy} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]"><ShoppingBag size={15} />  {tr("Buy —")} {money(product.priceCents)}</button>
+              <button type="button" aria-label={tr("Buy {a}", { a: product.title })} onClick={onBuy} className="inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><ShoppingBag size={15} /> {tr("Buy —")} {money(product.priceCents)}</button>
             ) : (
-              <button type="button" disabled className="flex-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Paused")}</button>
+              <button type="button" disabled className="flex-1 px-3 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Paused")}</button>
             )}
             {product.kind === "track" && product.trackId != null && (
-              <button type="button" aria-label={tr("Play {a}", { a: product.trackTitle ?? product.title })} onClick={() => onPlayTrack(product.trackId!)} className="flex h-10 w-10 items-center justify-center rounded-[var(--radius)] border border-[var(--border)]"><Play size={16} className="ml-0.5" /></button>
+              <button type="button" aria-label={tr("Play {a}", { a: product.trackTitle ?? product.title })} onClick={() => onPlayTrack(product.trackId!)} className="flex h-10 w-10 items-center justify-center "><Play size={16} className="ml-0.5" /></button>
             )}
           </div>
           {showManage && (
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={onToggleActive} className="rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">{product.active ? tr("Pause listing") : tr("Relist")}</button>
+            <button type="button" disabled={busy} onClick={onToggleActive} className="px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">{product.active ? tr("Pause listing") : tr("Relist")}</button>
             {confirmDelete ? (
               <span className="inline-flex gap-1">
-                <button type="button" disabled={busy} onClick={onDelete} className="rounded bg-[var(--accent)] px-2.5 py-1.5 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">{tr("Remove?")}</button>
-                <button type="button" onClick={onCancelDelete} className="rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold">{tr("Keep")}</button>
+                <button type="button" disabled={busy} onClick={onDelete} className="px-2.5 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{tr("Remove?")}</button>
+                <button type="button" onClick={onCancelDelete} className="px-2.5 py-1.5 text-xs font-semibold">{tr("Keep")}</button>
               </span>
             ) : (
-              <button type="button" aria-label={tr("Remove {a} from the shop", { a: product.title })} onClick={onAskDelete} className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--dim)]"><Trash2 size={13} />  {tr("Remove")}</button>
+              <button type="button" aria-label={tr("Remove {a} from the shop", { a: product.title })} onClick={onAskDelete} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--dim)]"><Trash2 size={13} /> {tr("Remove")}</button>
             )}
           </div>
           )}
@@ -8465,7 +8499,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
 
   const inputCls = "mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
   return (
-    <form onSubmit={submit} className="mt-4 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--surface)] p-4">
+    <form onSubmit={submit} className="mt-4 p-4">
       <h3 className="font-display text-base">{tr("SELL IN THE SHOP — SET YOUR OWN PRICE")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("You price every item yourself —")} <span className="font-semibold text-[var(--text)]">{tr("each track and each merch item carries its own price that you set")}</span>{tr(". Want a track at $0.99 and a hoodie at $35? That's your call, item by item. When it sells you keep")} {artistPercent}{tr("%, platform takes")} {platformPercent}%.</p>
       <div className="mt-3 space-y-3">
@@ -8479,8 +8513,8 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
         <div>
           <p className="text-sm font-medium" id="shop-kind-label">{tr("What are you selling?")}</p>
           <div className="mt-1 grid grid-cols-2 gap-2" role="group" aria-labelledby="shop-kind-label">
-            <button type="button" aria-pressed={kind === "track"} onClick={() => setKind("track")} className={`rounded-[var(--radius)] border px-3 py-2.5 text-left ${kind === "track" ? "border-[var(--accent)] bg-[var(--bg)]" : "border-[var(--border)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Download size={15} className="text-[var(--accent)]" />  {tr("Music download")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Sell one of your tracks — buyer gets the download")}</span></button>
-            <button type="button" aria-pressed={kind === "merch"} onClick={() => setKind("merch")} className={`rounded-[var(--radius)] border px-3 py-2.5 text-left ${kind === "merch" ? "border-[var(--accent)] bg-[var(--bg)]" : "border-[var(--border)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Package size={15} className="text-[var(--accent)]" />  {tr("Merch")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Tees, hoodies, CDs — your item, your photo")}</span></button>
+            <button type="button" aria-pressed={kind === "track"} onClick={() => setKind("track")} className={`min-h-11 px-3 py-2.5 text-left ${kind === "track" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Download size={15} className="text-[var(--accent)]" /> {tr("Music download")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Sell one of your tracks — buyer gets the download")}</span></button>
+            <button type="button" aria-pressed={kind === "merch"} onClick={() => setKind("merch")} className={`min-h-11 px-3 py-2.5 text-left ${kind === "merch" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Package size={15} className="text-[var(--accent)]" /> {tr("Merch")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Tees, hoodies, CDs — your item, your photo")}</span></button>
           </div>
         </div>
         {kind === "track" && (
@@ -8506,10 +8540,10 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
           <input id="shop-sell-price" type="number" min={0.5} max={500} step={0.01} value={priceDollars} onChange={(e) => setPriceDollars(e.target.value)} className={inputCls} />
           <p className="mt-1 text-xs text-[var(--dim)]">{tr("This price is only for this item — set a different price on your next track or merch piece. $0.50 to $500.")}</p>
           {priceValid && (
-            <div aria-label={tr("Your price split")} className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm">
+            <div aria-label={tr("Your price split")} className="mt-2 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{tr("You keep (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
-              <p className="mt-1 flex justify-between border-t border-[var(--border)] pt-1.5"><span>{tr("Buyer pays")}</span><span className="font-bold">{money(priceCents)}</span></p>
+              <p className="mt-1 flex justify-between border-t pt-1.5"><span>{tr("Buyer pays")}</span><span className="font-bold">{money(priceCents)}</span></p>
             </div>
           )}
           {!priceValid && priceDollars.trim() !== "" && <p className="mt-1 text-xs text-[var(--accent)]">{tr("Price must be between $0.50 and $500.")}</p>}
@@ -8518,8 +8552,8 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
       <div className="mt-4 flex gap-2">
-        <button type="submit" disabled={create.isPending || artists.length === 0} className="flex-1 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">{create.isPending ? tr("Listing…") : tr("List it — {a}", { a: priceValid ? money(priceCents) : "your price" })}</button>
-        <button type="button" onClick={onDone} className="rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-semibold">{tr("Cancel")}</button>
+        <button type="submit" disabled={create.isPending || artists.length === 0} className="flex-1 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{create.isPending ? tr("Listing…") : tr("List it — {a}", { a: priceValid ? money(priceCents) : "your price" })}</button>
+        <button type="button" onClick={onDone} className="px-4 py-2 font-semibold">{tr("Cancel")}</button>
       </div>
     </form>
   );
@@ -8557,35 +8591,35 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   const img = product.imageUrl ?? product.coverUrl ?? null;
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Buy {a}", { a: product.title })}>
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{product.kind === "track" ? tr("BUY THIS TRACK") : tr("BUY THIS MERCH")}</h3>
-            <p className="text-sm text-[var(--dim)]">{product.title}  {tr("· by")} {product.artistName}</p>
+            <p className="text-sm text-[var(--dim)]">{product.title} {tr("· by")} {product.artistName}</p>
           </div>
           <button type="button" aria-label={tr("Close buy panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /></button>
         </div>
         {bought ? (
           <div className="py-6 text-center">
             <ShoppingBag size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{tr("It's yours —")} {money(total)}  {tr("for “")}{product.title}”.</p>
-            <div className="mx-auto mt-3 max-w-xs rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-left text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName}  {tr("keeps (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
+            <p className="mt-3 font-semibold">{tr("It's yours —")} {money(total)} {tr("for “")}{product.title}”.</p>
+            <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName} {tr("keeps (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
-              <p className="mt-2 flex justify-between border-t border-[var(--border)] pt-2"><span>{tr("Total")}</span><span className="font-bold">{money(total)}</span></p>
+              <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total")}</span><span className="font-bold">{money(total)}</span></p>
             </div>
             {product.kind === "track" && product.audioUrl ? (
               <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("Your download:")} <a href={product.audioUrl} download className="font-bold text-[var(--accent)]">{tr("download “")}{product.trackTitle ?? product.title}”</a>{tr(". It's also in the sale ledger now — payouts go live when Stripe is connected.")}</p>
             ) : (
-              <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("The sale is in the ledger now with the split locked in.")} {product.artistName}  {tr("handles getting the merch to you — payouts go live when Stripe is connected.")}</p>
+              <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("The sale is in the ledger now with the split locked in.")} {product.artistName} {tr("handles getting the merch to you — payouts go live when Stripe is connected.")}</p>
             )}
-            <button type="button" onClick={onClose} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">{tr("Done")}</button>
+            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Done")}</button>
           </div>
         ) : (
           <form onSubmit={submit} className="mt-4">
             {img && <img src={img} alt="" className="aspect-[16/9] w-full rounded-[var(--radius)] object-cover" />}
             {product.description && <p className="mt-3 text-sm text-[#cfcfd4]">{product.description}</p>}
-            <p className="mt-2 text-xs text-[var(--dim)]">{tr("Priced by")} {product.artistName}  {tr("— artists set their own price on every item in the shop.")}</p>
+            <p className="mt-2 text-xs text-[var(--dim)]">{tr("Priced by")} {product.artistName} {tr("— artists set their own price on every item in the shop.")}</p>
             {product.kind === "merch" && (
               <div className="mt-3">
                 <label htmlFor="buy-qty" className="text-sm font-medium">{tr("Quantity")}</label>
@@ -8598,13 +8632,13 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
               <label htmlFor="buy-name" className="text-sm font-medium">{tr("Your name")}</label>
               <input id="buy-name" {...FIELDS.buyShopProduct.buyerName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
             </div>
-            <div aria-label={tr("Sale split")} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName}  {tr("gets (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
+            <div aria-label={tr("Sale split")} className="mt-3 px-3 py-2.5 text-sm">
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName} {tr("gets (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes")} {platformPercent}{tr("% of any sold music or merchandise — the artist keeps the other")} {artistPercent}%.</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <button type="submit" disabled={buy.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50"><ShoppingBag size={17} /> {buy.isPending ? tr("Buying…") : tr("Buy — {a}", { a: money(total) })}</button>
+            <button type="submit" disabled={buy.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"><ShoppingBag size={17} /> {buy.isPending ? tr("Buying…") : tr("Buy — {a}", { a: money(total) })}</button>
             <p className="mt-2 text-xs text-[var(--dim)]">{tr("No card is charged today — the sale is recorded and pays out when Stripe is connected.")}</p>
           </form>
         )}
@@ -8664,7 +8698,7 @@ function TipPanel({ artist, track, voterKey, onClose }: { artist: Artist; track:
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Tip {a}", { a: artist.name })}>
-      <div className="w-full max-w-md rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
+      <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("TIP")} {artist.name.toUpperCase()}</h3>
@@ -8677,14 +8711,14 @@ function TipPanel({ artist, track, voterKey, onClose }: { artist: Artist; track:
         {sent ? (
           <div className="py-6 text-center">
             <BadgeDollarSign size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{tr("Tip recorded —")} {money(finalCents)}  {tr("for")} {artist.name}.</p>
-            <div className="mx-auto mt-3 max-w-xs rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-left text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name}  {tr("keeps (90%)")}</span><span className="font-bold">{money(artistShareCents)}</span></p>
+            <p className="mt-3 font-semibold">{tr("Tip recorded —")} {money(finalCents)} {tr("for")} {artist.name}.</p>
+            <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("keeps (90%)")}</span><span className="font-bold">{money(artistShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (10%)")}</span><span className="font-bold">{money(platformFeeCents)}</span></p>
-              <p className="mt-2 border-t border-[var(--border)] pt-2 flex justify-between"><span>{tr("Total tip")}</span><span className="font-bold">{money(finalCents)}</span></p>
+              <p className="mt-2 border-t pt-2 flex justify-between"><span>{tr("Total tip")}</span><span className="font-bold">{money(finalCents)}</span></p>
             </div>
             <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's in the platform ledger now with the split locked in. Payouts go live when Stripe is connected.")}</p>
-            <button type="button" onClick={onClose} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
         ) : (
@@ -8699,7 +8733,7 @@ function TipPanel({ artist, track, voterKey, onClose }: { artist: Artist; track:
                     setAmount(cents);
                     setCustom("");
                   }}
-                  className={`rounded-full px-4 py-2 text-sm font-bold ${!custom.trim() && amount === cents ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--text)]"}`}
+                  className={` px-4 py-2 text-sm font-bold ${!custom.trim() && amount === cents ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--text)]"}`}
                 >
                   {money(cents)}
                 </button>
@@ -8717,13 +8751,13 @@ function TipPanel({ artist, track, voterKey, onClose }: { artist: Artist; track:
               <label htmlFor="tip-message" className="text-sm font-medium">{tr("Message (optional)")}</label>
               <input id="tip-message" {...FIELDS.sendTip.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Keep pushing…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
-            <div aria-label={tr("Tip split")} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name}  {tr("gets (90%)")}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
+            <div aria-label={tr("Tip split")} className="mt-3 px-3 py-2.5 text-sm">
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("gets (90%)")}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (10%)")}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(platformFeeCents) : "—"}</span></p>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes 10% of each tip — the artist keeps the other 90%.")}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <button type="submit" disabled={send.isPending} className="mt-4 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <button type="submit" disabled={send.isPending} className="mt-4 w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
             </button>
           </form>
@@ -8817,7 +8851,7 @@ function BoostPanel({
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Boost {a} onto a host station", { a: track.title })}>
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("BOOST THIS TRACK")}</h3>
@@ -8830,14 +8864,14 @@ function BoostPanel({
         {sent ? (
           <div className="py-6 text-center">
             <Zap size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{tr("Boosted —")} {money(amount)} {tierName}  {tr("boost on")} {host?.stationName || host?.name}.</p>
-            <div className="mx-auto mt-3 max-w-xs rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-left text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name}  {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
+            <p className="mt-3 font-semibold">{tr("Boosted —")} {money(amount)} {tierName} {tr("boost on")} {host?.stationName || host?.name}.</p>
+            <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
-              <p className="mt-2 flex justify-between border-t border-[var(--border)] pt-2"><span>{tr("Total boost")}</span><span className="font-bold">{money(amount)}</span></p>
+              <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total boost")}</span><span className="font-bold">{money(amount)}</span></p>
             </div>
             <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. The boost is in the ledger now; payouts go live when Stripe is connected.")}</p>
-            <button type="button" onClick={onClose} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
         ) : hosts.length === 0 ? (
@@ -8845,7 +8879,7 @@ function BoostPanel({
             <Radio size={36} className="mx-auto text-[var(--accent)]" />
             <p className="mt-3 font-semibold">{tr("No host stations yet.")}</p>
             <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{tr("Boosts land on a host's station, so a host has to sign up first. Check the Host tab — $2.99/month and the station is live.")}</p>
-            <button type="button" onClick={onClose} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Got it")}</button>
           </div>
         ) : (
@@ -8864,7 +8898,7 @@ function BoostPanel({
             <div className="mt-4">
               <p className="text-sm font-medium" id="boost-tier-label">
                 {tr("Pick your tier —")} {host?.usesCustomBoostPricing ? tr("{a}'s prices · {b}", { a: host.name, b: priceRangeLabel }) : priceRangeLabel}
-                {host?.usesCustomBoostPricing && <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("HOST'S OWN PRICES")}</span>}
+                {host?.usesCustomBoostPricing && <span className="ml-2 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("HOST'S OWN PRICES")}</span>}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-labelledby="boost-tier-label">
                 {activeTiers.map((tier) => (
@@ -8873,7 +8907,7 @@ function BoostPanel({
                     type="button"
                     aria-pressed={amount === tier.amountCents}
                     onClick={() => setAmount(tier.amountCents)}
-                    className={`rounded-[var(--radius)] border px-3 py-2.5 text-left ${amount === tier.amountCents ? "border-[var(--accent)] bg-[var(--bg)]" : "border-[var(--border)]"}`}
+                    className={`min-h-11 px-3 py-2.5 text-left ${amount === tier.amountCents ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
                   >
                     <span className="flex items-baseline justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">{tier.name}</span>
@@ -8892,13 +8926,13 @@ function BoostPanel({
               <label htmlFor="boost-message" className="text-sm font-medium">{tr("Message (optional)")}</label>
               <input id="boost-message" {...FIELDS.sendBoost.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Run this one up…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
-            <div aria-label={tr("Boost split")} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name}  {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
+            <div aria-label={tr("Boost split")} className="mt-3 px-3 py-2.5 text-sm">
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Every boost splits the same way — the host keeps")} {hostPercent}{tr("%. Featured on the station plus guaranteed play.")}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               <Zap size={17} /> {send.isPending ? tr("Boosting…") : tr("Boost — {a} {b}", { a: money(amount), b: tierName })}
             </button>
           </form>
@@ -8943,7 +8977,7 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Report {a}", { a: track.title })}>
-      <div className="w-full max-w-md rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
+      <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("REPORT THIS TRACK")}</h3>
@@ -8958,14 +8992,14 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
             <Flag size={36} className="mx-auto text-[var(--accent)]" />
             <p className="mt-3 font-semibold">{tr("Report sent.")}</p>
             <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{tr("It's in the review queue now. The platform owner checks it and pulls the track if it breaks the rules.")}</p>
-            <button type="button" onClick={onClose} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-5 py-2 font-bold text-[var(--on-accent)]">
+            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
         ) : (
           <form onSubmit={submit} className="mt-4">
             <div className="space-y-2" role="radiogroup" aria-label={tr("Why are you reporting this track?")}>
               {REPORT_REASONS.map((r) => (
-                <label key={r.value} className={`flex cursor-pointer items-center gap-2 rounded-[var(--radius)] border px-3 py-2 text-sm ${reason === r.value ? "border-[var(--accent)] bg-[var(--bg)] font-semibold" : "border-[var(--border)]"}`}>
+                <label key={r.value} className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${reason === r.value ? " font-semibold" : ""}`}>
                   <input type="radio" name="report-reason" value={r.value} checked={reason === r.value} onChange={() => setReason(r.value)} className="h-4 w-4 accent-[#ff5a1f]" />
                   {tr(r.label)}
                 </label>
@@ -8980,7 +9014,7 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
               <textarea id="report-details" {...FIELDS.reportTrack.details} value={details} onChange={(e) => setDetails(e.target.value)} rows={2} placeholder={tr("Whose song is it? Anything that helps the review.")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               <Flag size={16} /> {send.isPending ? tr("Sending…") : tr("Send report")}
             </button>
           </form>
@@ -9180,7 +9214,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                   type="button"
                   aria-label={tr("Play {a} to review it", { a: report.trackTitle })}
                   onClick={() => onPlayTrack(report.trackId)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface2)] text-[var(--text)]"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center text-[var(--text)]"
                 >
                   <Play size={16} className="ml-0.5" />
                 </button>
@@ -9188,13 +9222,13 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {confirmRemoveId === report.id ? (
-                <button type="button" disabled={resolve.isPending} onClick={() => resolve.mutate({ reportId: report.id, decision: "removed" })} className="rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+                <button type="button" disabled={resolve.isPending} onClick={() => resolve.mutate({ reportId: report.id, decision: "removed" })} className="px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                   {tr("Tap again to remove this track for good")}</button>
               ) : (
-                <button type="button" onClick={() => setConfirmRemoveId(report.id)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)]">
+                <button type="button" onClick={() => setConfirmRemoveId(report.id)} className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                   <Trash2 size={14} />  {tr("Remove track")}</button>
               )}
-              <button type="button" disabled={resolve.isPending} onClick={() => resolve.mutate({ reportId: report.id, decision: "dismissed" })} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold disabled:opacity-50">
+              <button type="button" disabled={resolve.isPending} onClick={() => resolve.mutate({ reportId: report.id, decision: "dismissed" })} className="px-3 py-2 text-xs font-semibold disabled:opacity-50">
                 {tr("Dismiss — track stays up")}</button>
             </div>
           </li>
@@ -9212,7 +9246,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                     <span className="font-semibold">{report.trackTitle ?? tr("Track removed")}</span>
                     {report.artistName && <span className="text-[var(--dim)]"> · {report.artistName}</span>}
                   </p>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${report.status === "removed" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                  <span className={`shrink-0 px-2 py-0.5 text-[11px] font-bold ${report.status === "removed" ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--dim)]"}`}>
                     {report.status === "removed" ? tr("TRACK REMOVED") : tr("DISMISSED")}
                   </span>
                 </div>
@@ -9244,13 +9278,13 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
             {report.details && <p className="mt-1 text-sm text-[#cfcfd4]">“{report.details}”</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               {confirmCommunityRemoveId === report.id ? (
-                <button type="button" disabled={resolveCommunity.isPending} onClick={() => resolveCommunity.mutate({ reportId: report.id, decision: "removed" })} className="rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+                <button type="button" disabled={resolveCommunity.isPending} onClick={() => resolveCommunity.mutate({ reportId: report.id, decision: "removed" })} className="px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                   {tr("Tap again to remove this message for good")}</button>
               ) : (
-                <button type="button" onClick={() => setConfirmCommunityRemoveId(report.id)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)]">
+                <button type="button" onClick={() => setConfirmCommunityRemoveId(report.id)} className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                   <Trash2 size={14} />  {tr("Remove message")}</button>
               )}
-              <button type="button" disabled={resolveCommunity.isPending} onClick={() => resolveCommunity.mutate({ reportId: report.id, decision: "dismissed" })} className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold disabled:opacity-50">
+              <button type="button" disabled={resolveCommunity.isPending} onClick={() => resolveCommunity.mutate({ reportId: report.id, decision: "dismissed" })} className="px-3 py-2 text-xs font-semibold disabled:opacity-50">
                 {tr("Dismiss — message stays up")}</button>
             </div>
           </li>
@@ -9265,7 +9299,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                   <span className="font-semibold">{report.authorName ?? tr("Unknown artist")}</span>
                   <span className="text-[var(--dim)]"> · {tr("Community Room")}</span>
                 </p>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${report.status === "removed" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                <span className={`shrink-0 px-2 py-0.5 text-[11px] font-bold ${report.status === "removed" ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--dim)]"}`}>
                   {report.status === "removed" ? tr("MESSAGE REMOVED") : tr("DISMISSED")}
                 </span>
               </div>
@@ -9305,7 +9339,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
               <label htmlFor="grant-station" className="text-sm font-medium">{tr("Station name")}</label>
               <input id="grant-station" {...FIELDS.grantFreeHostMonth.stationName} value={grantStationName} onChange={(e) => setGrantStationName(e.target.value)} placeholder={tr("e.g. Majik Made Live")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
-            <button type="submit" disabled={grant.isPending} className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <button type="submit" disabled={grant.isPending} className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               <Gift size={16} /> {grant.isPending ? tr("Granting…") : tr("Grant one free month")}
             </button>
           </form>
@@ -9318,7 +9352,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                 <li key={g.id} className="px-4 py-3">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="text-sm"><span className="font-semibold">{g.artistName}</span></p>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${g.status === "active" ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+                    <span className={`shrink-0 px-2 py-0.5 text-[11px] font-bold ${g.status === "active" ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--dim)]"}`}>
                       {g.status === "active" ? tr("FREE MONTH") : g.status === "revoked" ? tr("REVOKED") : tr("ENDED")}
                     </span>
                   </div>
@@ -9329,10 +9363,10 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                   </p>
                   {g.status === "active" && (
                     confirmRevokeId === g.id ? (
-                      <button type="button" disabled={revoke.isPending} onClick={() => revoke.mutate(g.id)} className="mt-3 rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+                      <button type="button" disabled={revoke.isPending} onClick={() => revoke.mutate(g.id)} className="mt-3 px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                         {tr("Tap again to revoke this free month")}</button>
                     ) : (
-                      <button type="button" onClick={() => setConfirmRevokeId(g.id)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold">
+                      <button type="button" onClick={() => setConfirmRevokeId(g.id)} className="mt-3 px-3 py-2 text-xs font-semibold">
                         {tr("Revoke free month")}</button>
                     )
                   )}
@@ -9357,7 +9391,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                 <span className="font-semibold">{founderSpotlight.artistName}</span>
                 <span className="text-[var(--dim)]"> · {founderSpotlight.trackTitle}</span>
               </p>
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] text-[var(--dim)]"}`}>
+              <span className={`shrink-0 px-2 py-0.5 text-[11px] font-bold ${new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--dim)]"}`}>
                 {new Date(founderSpotlight.startsAt).getTime() <= Date.now() ? tr("LIVE NOW") : tr("SCHEDULED")}
               </span>
             </div>
@@ -9367,10 +9401,10 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                 : tr("Goes live {a} at {b} — hidden until then", { a: new Date(founderSpotlight.startsAt).toLocaleDateString(currentLocale(), { weekday: "long", month: "long", day: "numeric", year: "numeric" }), b: new Date(founderSpotlight.startsAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" }) })}
             </p>
             {confirmClearSpotlight ? (
-              <button type="button" disabled={clearSpotlight.isPending} onClick={() => clearSpotlight.mutate()} className="mt-3 rounded bg-[var(--accent)] px-3 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50">
+              <button type="button" disabled={clearSpotlight.isPending} onClick={() => clearSpotlight.mutate()} className="mt-3 px-3 py-2 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                 {tr("Tap again to clear this spotlight")}</button>
             ) : (
-              <button type="button" onClick={() => setConfirmClearSpotlight(true)} className="mt-3 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-xs font-semibold">
+              <button type="button" onClick={() => setConfirmClearSpotlight(true)} className="mt-3 px-3 py-2 text-xs font-semibold">
                 {tr("Clear spotlight")}</button>
             )}
           </div>
@@ -9418,7 +9452,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
               />
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Defaults to next Friday at noon. Set it in the past to go live right away.")}</p>
             </div>
-            <button type="submit" disabled={setSpotlight.isPending} className="inline-flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-bold text-[var(--on-accent)] disabled:opacity-50">
+            <button type="submit" disabled={setSpotlight.isPending} className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               <Flame size={16} /> {setSpotlight.isPending ? tr("Setting…") : founderSpotlight ? tr("Replace spotlight") : tr("Set spotlight")}
             </button>
           </form>
@@ -9467,16 +9501,16 @@ function BattleSideCard({
   const toGo = Math.max(0, voteGoal - side.votes);
   const isChamp = role === "champion";
   return (
-    <div className={`border-t-2 pt-3 ${isChamp ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+    <div className={`border-t-2 pt-3 ${isChamp ? "" : ""}`}>
       <div className="flex items-center gap-2">
         {isChamp ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[var(--accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[var(--accent)]"><Crown size={11} /> {tr("CHAMPION")}</span>
         ) : (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[var(--dim)]"><Swords size={11} /> {tr("CHALLENGER")}</span>
         )}
         {isChamp && streak >= 2 && <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)]"><Flame size={12} /> {streak}{tr("-win streak")}</span>}
         {isChamp && streak === 1 && <span className="text-[11px] font-semibold text-[var(--dim)]">{tr("Won the last battle")}</span>}
-        {myVote && <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-white"><Check size={11} />  {tr("YOUR VOTE")}</span>}
+        {myVote && <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-white"><Check size={11} /> {tr("YOUR VOTE")}</span>}
       </div>
       <div className="relative mt-3">
         <img src={side.coverUrl ?? defaultCover} alt={tr("Cover art for {a}", { a: side.trackTitle })} className="aspect-square w-full rounded-[var(--radius)] object-cover" />
@@ -9484,26 +9518,26 @@ function BattleSideCard({
           type="button"
           aria-label={isCurrent && isPlaying ? tr("Pause {a}", { a: side.trackTitle }) : tr("Play {a}", { a: side.trackTitle })}
           onClick={onPlay}
-          className="absolute bottom-2 right-2 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] shadow-lg"
+          className="absolute bottom-2 right-2 flex min-h-11 items-center gap-1 bg-black/70 px-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
         >
-          {isCurrent && isPlaying ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
+          {isCurrent && isPlaying ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />} {isCurrent && isPlaying ? tr("Pause") : tr("Play")}
         </button>
       </div>
       <p className="mt-3 truncate font-display text-base leading-tight">{side.trackTitle}</p>
-      <p className="truncate text-sm text-[var(--dim)]">{side.trackArtistName} · {side.plays.toLocaleString(currentLocale())}  {pluralNoun(side.plays, "play", "plays")}</p>
+      <p className="truncate text-sm text-[var(--dim)]">{side.trackArtistName} · {side.plays.toLocaleString(currentLocale())} {pluralNoun(side.plays, "play", "plays")}</p>
       <div className="mt-3 flex items-baseline gap-2">
         <span className="font-display text-3xl leading-none">{side.votes.toLocaleString(currentLocale())}</span>
-        <span className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">{pluralNoun(side.votes, "vote ·", "votes ·")} {toGo.toLocaleString(currentLocale())}  {tr("to go")}</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">{pluralNoun(side.votes, "vote ·", "votes ·")} {toGo.toLocaleString(currentLocale())} {tr("to go")}</span>
       </div>
       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={side.votes} aria-valuemin={0} aria-valuemax={voteGoal} aria-label={countLabel(voteGoal, "{a} has {b} of {c} vote needed to win", "{a} has {b} of {c} votes needed to win", { a: side.trackTitle, b: side.votes, c: voteGoal })}>
-        <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
+        <div className="h-full " style={{ width: `${pct}%` }} />
       </div>
       <button
         type="button"
         disabled={voting || votedAny || !battleLive}
         onClick={onVote}
         aria-label={tr("Vote for {a} by {b}", { a: side.trackTitle, b: side.trackArtistName })}
-        className="mt-2 min-h-11 w-full px-2 py-2.5 text-left font-display text-sm text-[var(--accent)] disabled:opacity-40"
+        className="mt-2 min-h-11 w-full px-2 py-2.5 text-left font-display text-sm text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:no-underline disabled:opacity-40"
       >
         {!battleLive ? tr("WAITING FOR A CHALLENGER") : myVote ? tr("VOTED") : votedAny ? tr("VOTE CAST") : tr("TAP TO VOTE — {a}", { a: side.trackTitle.toUpperCase() })}
       </button>
@@ -9609,12 +9643,12 @@ function BattleMatchup({
   };
 
   return (
-    <div className="border-t border-[var(--border)] pt-4">
+    <div className="border-t pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg">{tr(battle.genre).toUpperCase()}</h3>
         <span className="text-[11px] font-bold text-[var(--dim)]">{tr("ROUND")} {battle.round}</span>
         {battle.status === "active" ? (
-          <span className="text-[11px] font-bold text-[var(--accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())}  {pluralNoun(battle.totalVotes, "VOTE IN", "VOTES IN")}</span>
+          <span className="text-[11px] font-bold text-[var(--accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())} {pluralNoun(battle.totalVotes, "VOTE IN", "VOTES IN")}</span>
         ) : (
           <span className="text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
         )}
@@ -9622,14 +9656,14 @@ function BattleMatchup({
 
       {battle.status === "active" && (
         <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
-          <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote.")}</p>
+          <MousePointerClick size={18} className="shrink-0" /> {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote.")}</p>
       )}
 
       {decidedInfo && (
         <div className="mt-3 flex items-start gap-2" role="status">
           <Trophy size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" />
           <p className="text-sm text-[#e8d9cf]">
-            <span className="font-bold text-white">{decidedInfo.winnerTitle}  {tr("takes it —")} {decidedInfo.winnerVotes.toLocaleString(currentLocale())}  {tr("to")} {decidedInfo.loserVotes.toLocaleString(currentLocale())}.</span>{" "}
+            <span className="font-bold text-white">{decidedInfo.winnerTitle} {tr("takes it —")} {decidedInfo.winnerVotes.toLocaleString(currentLocale())} {tr("to")} {decidedInfo.loserVotes.toLocaleString(currentLocale())}.</span>{" "}
              {tr("First to")} {voteGoal.toLocaleString(currentLocale())}  {tr("wins, and the winner stays champion. The next song in this category is already stepping up below.")}</p>
           <button type="button" aria-label={tr("Dismiss battle result")} onClick={() => setDecidedInfo(null)} className="ml-auto shrink-0 text-[var(--dim)]"><X size={16} /></button>
         </div>
@@ -9699,20 +9733,21 @@ function BattleMatchup({
           />
           <div className="flex items-center py-6">
             <p className="text-sm text-[var(--dim)]">
-              <span className="font-bold text-[var(--text)]">{champ.trackTitle}</span>  {tr("holds the")} {tr(battle.genre)}  {tr("crown for now — this category needs one more song before the next battle starts. When another")} {tr(battle.genre)}  {tr("track lands on the platform, it steps up as the challenger automatically.")}</p>
+              <span className="font-bold text-[var(--text)]">{champ.trackTitle}</span> {tr("holds the")} {tr(battle.genre)} {tr("crown for now — this category needs one more song before the next battle starts. When another")} {tr(battle.genre)} {tr("track lands on the platform, it steps up as the challenger automatically.")}</p>
           </div>
         </div>
       ) : (
         <p className="mt-4 text-sm text-[var(--dim)]">{tr("No songs in this category yet.")}</p>
       )}
       {champ && chall && myVote && (
-        <p className="mt-3 text-xs text-[var(--dim)]">{tr("You voted for")} {myVote.trackId === champ.trackId ? champ.trackTitle : chall.trackTitle}  {tr("in this matchup. When it ends, the winner stays champion and you can vote again on the next song.")}</p>
+        <p className="mt-3 text-xs text-[var(--dim)]">{tr("You voted for")} {myVote.trackId === champ.trackId ? champ.trackTitle : chall.trackTitle} {tr("in this matchup. When it ends, the winner stays champion and you can vote again on the next song.")}</p>
       )}
     </div>
   );
 }
 
 function BattlesTab({
+  signedIn,
   viewerArtistId,
   battles,
   results,
@@ -9726,6 +9761,7 @@ function BattlesTab({
   onGoListen,
   onOpenArtist,
 }: {
+  signedIn: boolean;
   viewerArtistId: number | null;
   battles: Battle[];
   results: BattleResult[];
@@ -9760,14 +9796,14 @@ function BattlesTab({
     <section aria-label={tr("Battle of the Songs")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("BATTLE OF THE SONGS")}</h2>
-        <span className="text-xs font-bold text-[var(--accent)]">{tr("FIRST TO")} {voteGoal.toLocaleString(currentLocale())}  {pluralNoun(voteGoal, "VOTE WINS", "VOTES WINS")}</span>
+        <span className="text-xs font-bold text-[var(--accent)]">{tr("FIRST TO")} {voteGoal.toLocaleString(currentLocale())} {pluralNoun(voteGoal, "VOTE WINS", "VOTES WINS")}</span>
       </div>
       <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
-        <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote. No name needed.")}</p>
+        <MousePointerClick size={18} className="shrink-0" /> {signedIn ? tr("TAP TO VOTE under the song you ride for — the Play button on the cover just plays it. You're signed in, so your vote earns toward your badges.") : tr("TAP TO VOTE under the song you ride for — the Play button on the cover just plays it. No name needed.")}</p>
       <p className="mt-2 text-sm text-[#cfcfd4]"><span className="font-bold text-white">{tr("Want your song in a battle?")}</span> {tr("Put your song in a category: Profile → your song → Change category → pick your category → battles on. New song? The category list is right on the upload form.")}</p>
       <HowItWorks lead={tr("Every category has a champion defending the crown against a challenger — tap a song to vote.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — just tap the song, no name needed — and the first song to")} {voteGoal.toLocaleString(currentLocale())}  {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span>  {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
+        {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
       </HowItWorks>
 
       <div className="mt-4 grid grid-cols-3 gap-2.5">
@@ -9784,7 +9820,7 @@ function BattlesTab({
         ))}
       </div>
 
-      <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" />  {tr("WINNERS CIRCLE")}</h3>
+      <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" /> {tr("WINNERS CIRCLE")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("Every category's champion, holding their crown right now. Open crowns are waiting for a song to claim them.")}</p>
       <ul className="mt-3 grid gap-x-8 sm:grid-cols-2">
         {GENRES.map((genre) => {
@@ -9792,7 +9828,7 @@ function BattlesTab({
           const champ = battle?.champion ?? null;
           const champTrack = champ ? tracks.find((t) => t.id === champ.trackId) : undefined;
           return (
-            <li key={genre} className="border-t border-[var(--border)] py-2.5">
+            <li key={genre} className="border-t py-2.5">
               <p className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(genre)}</p>
               {champ ? (
                 <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-sm">
@@ -9840,7 +9876,7 @@ function BattlesTab({
         </div>
       )}
 
-      <h3 className="font-display mt-10 flex items-center gap-2 text-base"><BarChart3 size={18} className="text-[var(--accent)]" />  {tr("CATEGORY CHARTS")}</h3>
+      <h3 className="font-display mt-10 flex items-center gap-2 text-base"><BarChart3 size={18} className="text-[var(--accent)]" /> {tr("CATEGORY CHARTS")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("Top songs in every category, by plays.")}</p>
       <div className="mt-4 grid gap-x-8 gap-y-6 sm:grid-cols-2">
         {categoryCharts.map(({ genre, top }) => (
@@ -9863,13 +9899,13 @@ function BattlesTab({
         ))}
       </div>
 
-      <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Trophy size={18} className="text-[var(--accent)]" />  {tr("BATTLE HISTORY")}</h3>
+      <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Trophy size={18} className="text-[var(--accent)]" /> {tr("BATTLE HISTORY")}</h3>
       {results.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No battle has been decided yet — the first song to")} {voteGoal.toLocaleString(currentLocale())}  {tr("votes in any category makes history here.")}</p>
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No battle has been decided yet — the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes in any category makes history here.")}</p>
       ) : (
         <ol className="mt-3 space-y-2">
           {results.map((r) => (
-            <li key={r.id} className="border-t border-[var(--border)] py-3">
+            <li key={r.id} className="border-t py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 {r.outcome === "withdrawn" ? (
                   <p className="text-sm">
