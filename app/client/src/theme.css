@@ -51,7 +51,7 @@
 html {
   background: var(--bg);
   scroll-padding-top: 9.5rem;
-  scroll-padding-bottom: 8.5rem;
+  scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* The page scroller is the generated-space root, not the window:
@@ -60,7 +60,7 @@ html {
    header, and focused/bottom content must clear the fixed player. */
 [data-generated-space-root] {
   scroll-padding-top: 9.5rem;
-  scroll-padding-bottom: 8.5rem;
+  scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 body {
