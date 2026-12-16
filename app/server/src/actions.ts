@@ -5002,7 +5002,7 @@ export const Actions = {
   }),
 
   rateTrack: defineAction({
-    description: "Rates a song FIRE or COLD for this week (Monday to Sunday, Chicago time) — only while it is playing as the current song in a live station queue. One rating per listener per song per week — tapping the other side changes it, tapping the same side again takes it back. Guests rate by their browser id, signed-in listeners by their account; no name needed.",
+    description: "Rates a song FIRE or COLD for this week (Monday to Sunday, Central time) — only while it is playing as the current song in a live station queue. One rating per listener per song per week — tapping the other side changes it, tapping the same side again takes it back. Guests rate by their browser id, signed-in listeners by their account; no name needed.",
     request: z.object({
       trackId: z.number().int().positive(),
       rating: z.enum(["fire", "cold"]),

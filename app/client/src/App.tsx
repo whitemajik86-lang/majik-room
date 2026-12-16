@@ -365,6 +365,23 @@ function HowItWorks({
   );
 }
 
+// Plain tap-to-open section — keeps big lists (winners, charts, history)
+ // off the screen until asked for. No boxes, heading in words (White,
+ // 2026-12-16: charts thinned only, rest of site untouched).
+function ThinSection({ title, icon, id, children }: { title: string; icon?: ReactNode; id?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div id={id} className="mt-8 scroll-mt-44">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 items-center gap-2 py-1 text-left">
+        {icon}
+        <span className="font-display text-base">{title}</span>
+        <ChevronDown size={16} className={`shrink-0 text-[var(--accent)] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
+
 // One inline display-name prompt, shown the first time a guest (no
 // listener name set yet) taps save / playlist / queue / follow / comment.
 // Saving remembers the name (the existing listenerName storage, via the
@@ -10279,7 +10296,7 @@ function BattleMatchup({
           </div>
         </div>
       ) : (
-        <p className="mt-4 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === battle.genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("No champion yet — crown is open. {a} songs chart in this category and {b} have battles on — a battle starts when 2 songs here have battles on.", { a: inCat.length, b: opted }) : tr("No songs in this category yet."); })()}</p>
+        <p className="mt-4 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === battle.genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("No songs in this category yet."); })()}</p>
       )}
       {champ && chall && myVote && (
         <p className="mt-3 text-xs text-[var(--dim)]">{tr("You voted for")} {myVote.trackId === champ.trackId ? champ.trackTitle : chall.trackTitle} {tr("in this matchup. When it ends, the winner stays champion and you can vote again on the next song.")}</p>
@@ -10289,7 +10306,6 @@ function BattleMatchup({
 }
 
 function BattlesTab({
-  signedIn,
   viewerArtistId,
   battles,
   weeklyCharts,
@@ -10351,34 +10367,16 @@ function BattlesTab({
         <span className="word-gaps text-xs font-bold text-[var(--accent)]">{countLabel(voteGoal, "FIRST TO {a} VOTE WINS", "FIRST TO {a} VOTES WINS", { a: voteGoal.toLocaleString(currentLocale()) })}</span>
       </div>
       <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
-        <MousePointerClick size={18} className="shrink-0" /> {signedIn ? tr("TAP TO VOTE under the song you ride for — the Play button on the cover just plays it. You're signed in, so your vote earns toward your badges.") : tr("TAP TO VOTE under the song you ride for — the Play button on the cover just plays it. No name needed.")}</p>
-      <p className="mt-2">
-        <button type="button" onClick={() => document.getElementById("category-charts")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-          <BarChart3 size={15} /> {tr("Jump to Category Charts")}
-        </button>
-      </p>
-      <p className="mt-2 text-sm text-[#cfcfd4]"><span className="font-bold text-white">{tr("Want your song in a battle?")}</span> {tr("Put your song in a category: Profile → your song → Change category → pick your category → battles on. New song? The category list is right on the upload form.")}</p>
-      <HowItWorks lead={tr("Every category has a champion defending the crown against a challenger — tap TAP TO VOTE to vote.")}>
+        <MousePointerClick size={18} className="shrink-0" /> {tr("TAP TO VOTE under the song you ride for.")}</p>
+      <HowItWorks lead={tr("Want your song in a battle? Profile → your song → Change category → battles on.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
       </HowItWorks>
 
-      <div className="mt-4 grid grid-cols-3 gap-2.5">
-        {[
-          { label: tr("Battles live"), value: String(stats.activeBattleCount), sub: tr("Matchups taking votes right now") },
-          { label: tr("Votes cast"), value: stats.battleVoteCount.toLocaleString(currentLocale()), sub: tr("Across every battle, all time") },
-          { label: tr("Battles decided"), value: String(stats.battlesDecidedCount), sub: tr("First to {a} takes the crown", { a: voteGoal.toLocaleString(currentLocale()) }) },
-        ].map((stat) => (
-          <p key={stat.label}>
-            <span className="block text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{stat.label}</span>{" "}
-            <span className="font-display mt-1 block text-xl leading-none sm:text-2xl">{stat.value}</span>{" "}
-            <span className="mt-1 block text-[11px] leading-snug text-[var(--dim)]">{stat.sub}</span>
-          </p>
-        ))}
-      </div>
+      <p className="mt-3 text-sm text-[var(--dim)]">{tr("{a} battles live · {b} votes cast · {c} decided", { a: stats.activeBattleCount, b: stats.battleVoteCount.toLocaleString(currentLocale()), c: stats.battlesDecidedCount })}</p>
 
       <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE OR COLD — THIS WEEK")}</h3>
-      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate songs FIRE or COLD while they play in a live station queue — that's the only place it counts. One rating per listener per song each week, and you can change it. You can't rate your own songs. Week runs Monday to Sunday, Chicago time.")}</p>
+      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate FIRE or COLD while a song plays in a live queue. Monday to Sunday, Central time.")}</p>
       {weeklyCharts.hottestOfWeek && (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
           <Flame size={15} className="shrink-0 text-[var(--accent)]" />
@@ -10397,7 +10395,7 @@ function BattlesTab({
             <span className="text-[var(--dim)]">{tr("by")}</span>
             <button type="button" onClick={() => onOpenArtist(weeklyCharts.coldestBoost!.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{weeklyCharts.coldestBoost.artistName}</button>
           </p>
-          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Last week's coldest song is boosted free in every host's queue for 24 hours — no charge, just love. We see you, we hear you, keep going. Artists, show love: play it, comment, follow. Always show love.")}</p>
+          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Boosted free in every host's queue for 24 hours. Artists, show love. Always show love.")}</p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3">
             {(() => { const t = tracks.find((x) => x.id === weeklyCharts.coldestBoost!.trackId); return t ? (
               <button type="button" onClick={() => onPlay(t)} aria-label={currentId === t.id && playing ? tr("Pause {a}", { a: t.title }) : tr("Play {a} by {b}", { a: t.title, b: t.artistName })} className="inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -10417,7 +10415,7 @@ function BattlesTab({
         <div>
           <h4 className="font-display flex items-center gap-2 text-sm"><Flame size={16} className="text-[var(--accent)]" /> {tr("HOTTEST THIS WEEK")}</h4>
           {weeklyCharts.hottest.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--dim)]">{tr("No fire ratings yet this week — catch a song live in a station queue and tap FIRE.")}</p>
+            <p className="mt-2 text-sm text-[var(--dim)]">{tr("No fire ratings yet this week.")}</p>
           ) : (
             <ol className="mt-2 space-y-1">
               {weeklyCharts.hottest.map((e, i) => (
@@ -10430,7 +10428,7 @@ function BattlesTab({
                     </button>
                   ) : null; })()}
                   <button type="button" onClick={() => onOpenArtist(e.artistId)} aria-label={tr("Open {a}'s profile", { a: e.artistName })} className="min-h-11 break-words py-1 text-left text-sm font-semibold text-[var(--accent)]">{e.artistName}</button>
-                  <span className="text-xs text-[var(--dim)]">{tr("{a} fire · {b} cold", { a: e.fire, b: e.cold })}</span>
+                  <span className="text-xs text-[var(--dim)]">{countLabel(e.fire, "{a} fire", "{a} fire", { a: e.fire })}</span>
                 </li>
               ))}
             </ol>
@@ -10453,19 +10451,18 @@ function BattlesTab({
                       </button>
                     ) : null; })()}
                     <button type="button" onClick={() => onOpenArtist(e.artistId)} aria-label={tr("Open {a}'s profile", { a: e.artistName })} className="min-h-11 break-words py-1 text-left text-sm font-semibold text-[var(--accent)]">{e.artistName}</button>
-                    <span className="text-xs text-[var(--dim)]">{tr("{a} fire · {b} cold", { a: e.fire, b: e.cold })}</span>
+                    <span className="text-xs text-[var(--dim)]">{countLabel(e.cold, "{a} cold", "{a} cold", { a: e.cold })}</span>
                   </li>
                 ))}
               </ol>
-              <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Coldest this week — and in this house, that still gets praise and glory. When the week ends, the coldest song is boosted free in every host's queue for 24 hours. Artists, show love. Always show love.")}</p>
+              <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Coldest still gets praise and glory here — boosted in every host queue for 24 hours when the week ends. Always show love.")}</p>
             </>
           )}
         </div>
       </div>
 
-      <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" /> {tr("WINNERS CIRCLE")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Every category's champion, holding their crown right now. Open crowns are waiting for a song to claim them.")}</p>
-      <ul className="mt-3 grid gap-x-8 sm:grid-cols-2">
+      <ThinSection title={tr("WINNERS CIRCLE")} icon={<Crown size={18} className="text-[var(--accent)]" />}>
+      <ul className="grid gap-x-8 sm:grid-cols-2">
         {GENRES.map((genre) => {
           const battle = ordered.find((b) => b.genre === genre);
           const champ = battle?.champion ?? null;
@@ -10495,12 +10492,13 @@ function BattlesTab({
                   )}
                 </p>
               ) : (
-                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("No champion yet — crown is open. {a} songs chart in this category and {b} have battles on — a battle starts when 2 songs here have battles on.", { a: inCat.length, b: opted }) : tr("No champion yet — crown is open"); })()}</p>
+                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("Crown open"); })()}</p>
               )}
             </li>
           );
         })}
       </ul>
+      </ThinSection>
 
       <div className="mt-6 space-y-8">
         {ordered.map((b) => (
@@ -10521,14 +10519,13 @@ function BattlesTab({
       {ordered.length === 0 && (
         <div className="mt-6 py-8 text-center">
           <Swords size={28} className="mx-auto text-[var(--dim)]" />
-          <p className="mt-3 text-sm text-[var(--dim)]">{tr("No battles yet — a category's battle starts as soon as it has songs on the platform. Two songs in a category and the fight is on.")}</p>
+          <p className="mt-3 text-sm text-[var(--dim)]">{tr("No battles yet.")}</p>
           <button type="button" onClick={onGoListen} className="mt-2 min-h-11 px-4 py-2 text-sm font-bold text-[var(--accent)]">{tr("Go to Home")}</button>
         </div>
       )}
 
-      <h3 id="category-charts" className="font-display mt-10 flex scroll-mt-44 items-center gap-2 text-base"><BarChart3 size={18} className="text-[var(--accent)]" /> {tr("CATEGORY CHARTS")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Top songs in every category, by plays.")}</p>
-      <div className="mt-4 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+      <ThinSection id="category-charts" title={tr("CATEGORY CHARTS")} icon={<BarChart3 size={18} className="text-[var(--accent)]" />}>
+      <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
         {categoryCharts.map(({ genre, top }) => (
           <div key={genre}>
             <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">{tr(genre)}</h4>
@@ -10552,8 +10549,9 @@ function BattlesTab({
           </div>
         ))}
       </div>
+      </ThinSection>
 
-      <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Trophy size={18} className="text-[var(--accent)]" /> {tr("BATTLE HISTORY")}</h3>
+      <ThinSection title={tr("BATTLE HISTORY")} icon={<Trophy size={18} className="text-[var(--accent)]" />}>
       {results.length === 0 ? (
         <p className="mt-3 text-sm text-[var(--dim)]">{tr("No battle has been decided yet — the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes in any category makes history here.")}</p>
       ) : (
@@ -10592,6 +10590,7 @@ function BattlesTab({
           ))}
         </ol>
       )}
+      </ThinSection>
     </section>
   );
 }
