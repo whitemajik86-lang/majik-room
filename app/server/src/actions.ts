@@ -2534,6 +2534,59 @@ async function loadLiveSessionForHost(ctx: Ctx, hostArtistId: number) {
   return rows.find((s) => s.status === "live") ?? null;
 }
 
+// Fairness rule across shows: a submitted song that didn't get played
+// before the host ended the show goes back to WAITING (offline
+// 'pending') for the next live show — it never just vanishes. Played
+// submissions are settled: their offline row is removed so 'queued'
+// rows can't pile up or be mistaken for still-waiting later. (Before
+// this, ending a show stranded unplayed submissions at status
+// 'queued' with no live session — invisible in every waiting list,
+// 2026-12-15 detailed check.) Callers end the session row first, then
+// settle its queue here.
+async function settleSessionSubmissions(db: Db, session: typeof schema.liveSessions.$inferSelect): Promise<void> {
+  const queue = await db
+    .select()
+    .from(schema.liveQueueItems)
+    .where(eq(schema.liveQueueItems.sessionId, session.id))
+    .orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
+  const submissions = queue.filter((q) => q.isSubmission === 1);
+  if (submissions.length === 0) return;
+  // Offline rows this host had moved into a live queue ('queued').
+  // Each queue item consumes at most one matching row (same track +
+  // submitter), so duplicate submissions of one track settle one by one.
+  const queuedRows = await db
+    .select()
+    .from(schema.offlineSubmissions)
+    .where(and(eq(schema.offlineSubmissions.hostArtistId, session.hostArtistId), eq(schema.offlineSubmissions.status, "queued")))
+    .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
+  const existingTrackIds = new Set(
+    (await db.select({ id: schema.tracks.id }).from(schema.tracks).where(inArray(schema.tracks.id, submissions.map((q) => q.trackId)))).map((t) => t.id),
+  );
+  for (const item of submissions) {
+    const matchIdx = queuedRows.findIndex((r) => r.trackId === item.trackId && r.submittedBy === item.submittedBy);
+    const match = matchIdx >= 0 ? queuedRows.splice(matchIdx, 1)[0] : undefined;
+    if (item.played === 1) {
+      // Played = promise kept. Drop the offline row so it can never
+      // resurface as waiting.
+      if (match) await db.delete(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.id, match.id));
+    } else if (!existingTrackIds.has(item.trackId)) {
+      // Track is gone — nothing left to play; drop the row too.
+      if (match) await db.delete(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.id, match.id));
+    } else if (match) {
+      await db.update(schema.offlineSubmissions).set({ status: "pending" }).where(eq(schema.offlineSubmissions.id, match.id));
+    } else {
+      // Submitted during the live show itself — park it as waiting
+      // for the next one.
+      await db.insert(schema.offlineSubmissions).values({
+        hostArtistId: session.hostArtistId,
+        trackId: item.trackId,
+        submittedBy: item.submittedBy,
+        status: "pending",
+      });
+    }
+  }
+}
+
 // Show results recap: counted from the session's real rows — chat,
 // requests and queue items are session-scoped; tips, boosts and
 // reactions are counted inside the show window (start to end). Money
@@ -3981,6 +4034,9 @@ export const Actions = {
             .update(schema.liveSessions)
             .set({ status: "ended", endedAt: new Date(), currentQueueItemId: null, currentStartedAt: null })
             .where(eq(schema.liveSessions.id, s.id));
+          // Unplayed submissions go back to waiting — for an onsite
+          // restart they rejoin the new queue below as pending.
+          await settleSessionSubmissions(db, s);
         }
       }
       let sessionId: number | null = null;
@@ -4045,6 +4101,10 @@ export const Actions = {
             .update(schema.liveSessions)
             .set({ status: "ended", endedAt, currentQueueItemId: null, currentStartedAt: null })
             .where(eq(schema.liveSessions.id, s.id));
+          // Unplayed submissions return to the waiting list for the
+          // next show (fairness rule) instead of stranding as
+          // invisible 'queued' rows.
+          await settleSessionSubmissions(db, s);
         }
       }
       await db

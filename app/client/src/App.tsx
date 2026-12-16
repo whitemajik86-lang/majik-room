@@ -2130,6 +2130,17 @@ function liveQueueCounts(queue: { isCurrent: boolean; played: boolean; isSubmiss
   };
 }
 
+// ONE derived live state for every indicator — station card, Live
+// list, host console, badges. The server already derives artist.isLive
+// as flag-OR-session; deriving the same way here means a cached
+// payload can never show ON AIR in one place and offer Go Live in
+// another (2026-12-15 detailed check). 'onsite' = live session here,
+// 'external' = flag set, streaming on their own channel, 'off'.
+function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsite" | "external" | "off" {
+  if (session) return "onsite";
+  return artist.isLive ? "external" : "off";
+}
+
 // One clear state per queue item, never contradictory badges:
 // waiting submission = WAITING — MUST PLAY, playing = PLAYING NOW,
 // done = PLAYED ✓ only (the must-play promise is kept, badge retired).
@@ -3746,7 +3757,7 @@ function CommunityRoom({
 
       {/* Composer: artists post, guests get the door */}
       {myArtistId != null ? (
-        <form onSubmit={submit} className="mt-3 flex gap-2 bg-[var(--surface)] pb-1 pt-2">
+        <form onSubmit={submit} className="mt-3 flex scroll-mb-44 gap-2 bg-[var(--surface)] pb-1 pt-2">
           <input
             aria-label={tr("Community room message")}
             {...FIELDS.postCommunityMessage.body}
@@ -3760,11 +3771,11 @@ function CommunityRoom({
           </button>
         </form>
       ) : viewer ? (
-        <button type="button" onClick={onNeedProfile} className="mt-3 w-full rounded-[var(--radius)] border border-[var(--border)] px-3 py-2.5 text-sm font-semibold">
+        <button type="button" onClick={onNeedProfile} className="mt-3 min-h-11 w-full scroll-mb-44 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2.5 text-sm font-semibold">
           {tr("Create your artist profile to talk in the room")}
         </button>
       ) : (
-        <button type="button" onClick={onGoSignup} className="mt-3 w-full rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+        <button type="button" onClick={onGoSignup} className="mt-3 min-h-11 w-full scroll-mb-44 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
           {tr("Join free to talk in the room")}
         </button>
       )}
@@ -4597,6 +4608,10 @@ function ProfileView({
           <h3 className="font-display text-lg">{tr("YOUR STATS")}</h3>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("Only you see these — nobody else's browser even gets the numbers.")}</p>
           <MoneySummary artist={artist} data={data} onOpenTab={setActiveTab} />
+          <p className="mt-3 text-sm text-[#cfcfd4]">
+            {countLabel(artist.trackCount, "Your {a} song is hosted here free — uploading never costs anything.", "All {a} of your songs are hosted here free — uploading never costs anything.")}{" "}
+            {tr("The $2.99/month Host plan is separate: it only pays for running your own live station, never for putting songs up.")}
+          </p>
           <p className="mt-3 text-sm text-[#cfcfd4]">
             <span className="font-bold text-white">{tr("Your stats:")}</span>{" "}
             {artist.trackCount}  {pluralNoun(artist.trackCount, "track ·", "tracks ·")} {artist.totalPlays.toLocaleString(currentLocale())}  {pluralNoun(artist.totalPlays, "play ·", "plays ·")} {artist.followerCount}  {pluralNoun(artist.followerCount, "follower ·", "followers ·")} {money(artist.tipsCents)}  {tr("kept from tips")} {artist.tipsGrossCents > 0 && (
@@ -5717,7 +5732,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
               <li key={s.id} className="px-4 py-3">
-                <p className="text-sm"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></p>
+                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span></p>
                 <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")} · {new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</p>
               </li>
             ))}
@@ -6472,9 +6487,9 @@ function LiveTab({
   onBoost: (track: Track, hostArtistId: number) => void;
 }) {
   const viewerTrackCount = viewerArtistId == null ? 0 : tracks.filter((t) => t.artistId === viewerArtistId).length;
-  const liveArtists = artists.filter((a) => a.isLive);
+  const liveArtists = artists.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off");
   const hosts = artists.filter((a) => a.isHost);
-  const offlineAcceptingHosts = hosts.filter((a) => !a.isLive && a.acceptOfflineSubmissions);
+  const offlineAcceptingHosts = hosts.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off" && a.acceptOfflineSubmissions);
   const tunedSession = sessions.find((s) => s.id === tunedSessionId) ?? null;
   const tunedHost = tunedSession ? (artists.find((a) => a.id === tunedSession.hostArtistId) ?? null) : null;
   const tunedStatus = tunedHost ? submissionStatusFor(tunedHost, sessions, offlineSubmissions, listenerName) : null;
@@ -6505,10 +6520,10 @@ function LiveTab({
             <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR STATION")}</p>
             <p className="flex flex-wrap items-center gap-2 font-semibold">
               {myStation.stationName || myStation.name}
-              {(myStation.isLive || mySession) && <LiveBadge />}
+              {stationLiveState(myStation, mySession) !== "off" && <LiveBadge />}
             </p>
             <p className="break-words text-xs text-[var(--dim)]">
-              {myStation.isLive || mySession
+              {stationLiveState(myStation, mySession) !== "off"
                 ? mySession
                   ? tr("You're live right here — manage your station from the host console.")
                   : tr("You're live on your stream — manage your station from the host console.")
@@ -6520,7 +6535,7 @@ function LiveTab({
             onClick={scrollToHostConsole}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#e8112d] px-4 py-2.5 text-sm font-bold text-white"
           >
-            <RadioTower size={16} /> {myStation.isLive || mySession ? tr("Manage station") : tr("Go live")}
+            <RadioTower size={16} /> {stationLiveState(myStation, mySession) !== "off" ? tr("Manage station") : tr("Go live")}
           </button>
           {myLiveWaitingSubmissions.length > 0 && (
             <div className="w-full border-t border-[var(--border)] pt-2">
@@ -6731,7 +6746,7 @@ function LiveTab({
       {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations yet — hosts get a station page with their stream links here.")}</p>}
       <ul className="mt-3 space-y-2">
         {hosts.map((a) => {
-          const offlineAccepting = !a.isLive && a.acceptOfflineSubmissions;
+          const offlineAccepting = stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off" && a.acceptOfflineSubmissions;
           const pendingOffline = offlineSubmissions.filter((s) => s.hostArtistId === a.id && s.status === "pending").length;
           const status = offlineAccepting ? submissionStatusFor(a, sessions, offlineSubmissions, listenerName) : null;
           return (
@@ -6739,7 +6754,7 @@ function LiveTab({
               <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
-                  {a.stationName || a.name} {a.isLive && <LiveBadge />}
+                  {a.stationName || a.name} {stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off" && <LiveBadge />}
                   {offlineAccepting && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                 </p>
                 <p className="break-words text-xs text-[var(--dim)]">
@@ -7880,6 +7895,9 @@ function GoLivePanel({
 
   const session = host ? sessions.find((s) => s.hostArtistId === host.id) ?? null : null;
   const nowPlaying = session?.queue.find((q) => q.isCurrent) ?? null;
+  // One derived state drives the whole console: on air (here or on
+  // their stream) shows controls + End stream, never a Go Live form.
+  const liveState = host ? stationLiveState(host, session) : "off";
 
   // When the selected station changes, load its saved stream links into the form.
   useEffect(() => {
@@ -7973,11 +7991,23 @@ function GoLivePanel({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <RadioTower size={20} className="text-[#ff4d5e]" />
-        <h3 className="font-display text-lg">{tr("GO LIVE — HOST CONSOLE")}</h3>
-        {(host?.isLive || session) && <LiveBadge />}
+        <h3 className="font-display text-lg">{liveState === "off" ? tr("GO LIVE — HOST CONSOLE") : tr("YOU'RE ON AIR — HOST CONSOLE")}</h3>
+        {liveState !== "off" && <LiveBadge />}
+        {liveState !== "off" && (
+          <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#e8112d] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+            <Square size={14} /> {endLiveMut.isPending ? tr("Ending…") : tr("End stream")}
+          </button>
+        )}
       </div>
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Your station, your room. Go live")} <span className="font-bold text-white">{tr("right here")}</span>  {tr("and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.")}</p>
+      {liveState === "off" ? (
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
+          {tr("Your station, your room. Go live")} <span className="font-bold text-white">{tr("right here")}</span>  {tr("and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.")}</p>
+      ) : (
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
+          {liveState === "onsite"
+            ? tr("You're live right here on the platform — work your queue and chat below, or end the stream when you're done. Submissions you don't get to stay waiting for your next show.")
+            : tr("You're live on your own stream — your station is on the LIVE NOW list sending listeners to your channels. End the stream here when you're done.")}</p>
+      )}
 
       <div className="mt-4 space-y-4">
           <div>
@@ -8016,7 +8046,7 @@ function GoLivePanel({
             </div>
           </LiveSection>
 
-          {!host?.isLive && !session && (
+          {liveState === "off" && (
             <LiveSection
               id="console-go-live"
               defaultOpen={false}
@@ -8050,7 +8080,7 @@ function GoLivePanel({
             </LiveSection>
           )}
 
-          {host?.isLive && !session && (
+          {liveState === "external" && (
             <LiveSection
               id="console-live-external"
               defaultOpen={false}
@@ -8068,7 +8098,7 @@ function GoLivePanel({
             </LiveSection>
           )}
 
-          {(host?.isLive || session) && session && (
+          {liveState === "onsite" && session && (
             <div className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4">
               <p className="flex flex-wrap items-center gap-2 font-bold text-white">{tr("You're live right here")} <LiveBadge /></p>
 

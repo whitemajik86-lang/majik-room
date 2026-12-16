@@ -1635,5 +1635,11 @@ const dict: Record<string, string> = {
  "VOTE IN": "STIMME DRIN",
  "VOTE WINS": "STIMME GEWINNT",
  "{a} vote in": "{a} Stimme drin",
+ "YOU'RE ON AIR — HOST CONSOLE": "DU BIST ON AIR — HOST-KONSOLE",
+ "You're live right here on the platform — work your queue and chat below, or end the stream when you're done. Submissions you don't get to stay waiting for your next show.": "Du bist live hier auf der Plattform — arbeite unten deine Warteschlange und den Chat ab oder beende den Stream, wenn du fertig bist. Eingereichte Songs, zu denen du nicht kommst, warten auf deine nächste Show.",
+ "You're live on your own stream — your station is on the LIVE NOW list sending listeners to your channels. End the stream here when you're done.": "Du bist live auf deinem eigenen Stream — deine Station steht auf der LIVE-NOW-Liste und schickt Hörer zu deinen Kanälen. Beende den Stream hier, wenn du fertig bist.",
+ "Your {a} song is hosted here free — uploading never costs anything.": "Dein {a} Song ist hier kostenlos gehostet — Hochladen kostet nie etwas.",
+ "All {a} of your songs are hosted here free — uploading never costs anything.": "Alle deine {a} Songs sind hier kostenlos gehostet — Hochladen kostet nie etwas.",
+ "The $2.99/month Host plan is separate: it only pays for running your own live station, never for putting songs up.": "Der Host-Plan für 2,99 $/Monat ist separat: Er bezahlt nur deine eigene Live-Station, niemals das Hochladen von Songs.",
 };
 export default dict;
