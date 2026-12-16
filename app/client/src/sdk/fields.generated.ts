@@ -595,6 +595,22 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "maxLength": 80
     }
   },
+  "rateTrack": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "rating": {
+      "name": "rating"
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
+    }
+  },
   "followArtist": {
     "artistId": {
       "name": "artistId",

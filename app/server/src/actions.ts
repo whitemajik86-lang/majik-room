@@ -276,6 +276,10 @@ const artistOut = z.object({
   isHost: z.boolean(),
   badges: z.array(badgeOut),
   crowns: z.array(crownOut),
+  // Last week's hottest song by this artist, badged all this week.
+  hottestOfWeek: z.object({ trackId: z.number(), trackTitle: z.string() }).nullable(),
+  // All-time weekly hottest wins — the history in the trophy case.
+  hottestWins: z.number(),
   battleWins: z.number(),
   stationName: z.string(),
   twitchUrl: z.string(),
@@ -380,6 +384,14 @@ const trackOut = z.object({
   boostTotalCents: z.number(),
   commentCount: z.number(),
   reactions: reactionCountsOut,
+  // Fire / Cold ratings this week (Mon-Sun, America/Chicago) and the
+  // caller's own rating, so every surface shows the same counts and
+  // the same selected state. One rating per listener per song a week.
+  weeklyFire: z.number(),
+  weeklyCold: z.number(),
+  myWeeklyRating: z.enum(["fire", "cold"]).nullable(),
+  // True while this song holds last week's HOTTEST OF THE WEEK badge.
+  isHottestOfWeek: z.boolean(),
   createdAt: z.string(),
 });
 
@@ -471,6 +483,7 @@ const liveQueueItemOut = z.object({
   isCurrent: z.boolean(),
   submittedBy: z.string(),
   isSubmission: z.boolean(),
+  isColdestBoost: z.boolean(),
   boostTotalCents: z.number(),
   // When the item entered the queue — the daily per-listener submission
   // cap counts submissions sent today, so the client needs the instant.
@@ -487,6 +500,7 @@ const offlineSubmissionOut = z.object({
   trackTitle: z.string().nullable(),
   trackArtistName: z.string().nullable(),
   submittedBy: z.string(),
+  isColdestBoost: z.boolean(),
   status: z.string(),
   createdAt: z.string(),
 });
@@ -773,6 +787,20 @@ const genreChartOut = z.object({
   totalReactions: z.number(),
 });
 
+const weeklyRatingChartOut = z.object({
+  trackId: z.number(),
+  title: z.string(),
+  artistId: z.number(),
+  artistName: z.string(),
+  coverUrl: z.string().nullable(),
+  audioUrl: z.string().nullable(),
+  genre: z.string(),
+  plays: z.number(),
+  fire: z.number(),
+  cold: z.number(),
+  net: z.number(),
+});
+
 const chartsOut = z.object({
   topTracksByPlays: z.array(trackChartOut),
   topTracksByLikes: z.array(trackChartOut),
@@ -864,6 +892,33 @@ const platformResponse = z.object({
   songRequests: z.array(songRequestOut),
   battles: z.array(battleOut),
   battleResults: z.array(battleResultOut),
+  // Fire / Cold weekly charts (current week, Mon-Sun Chicago) plus
+  // last week's coldest song while its free 24-hour all-hosts boost
+  // is running, and last week's hottest badge holder.
+  weeklyCharts: z.object({
+    weekKey: z.string(),
+    hottest: z.array(weeklyRatingChartOut),
+    coldest: z.array(weeklyRatingChartOut),
+    coldestBoost: z
+      .object({
+        trackId: z.number(),
+        title: z.string(),
+        artistId: z.number(),
+        artistName: z.string(),
+        coverUrl: z.string().nullable(),
+        audioUrl: z.string().nullable(),
+        endsAt: z.string(),
+      })
+      .nullable(),
+    hottestOfWeek: z
+      .object({
+        trackId: z.number(),
+        title: z.string(),
+        artistId: z.number(),
+        artistName: z.string(),
+      })
+      .nullable(),
+  }),
   battleVoteGoal: z.number(),
   listenerProfiles: z.array(listenerChartOut),
   hostPlan: z.object({
@@ -1262,6 +1317,252 @@ function callerIdentity(ctx: Ctx, voterKey?: string | null): string | null {
   return key ? `anon:${key}` : null;
 }
 
+// ---- Fire / Cold weekly ratings (White, 2026-12-16) ----
+// While a song plays, listeners tap FIRE or COLD. One rating per
+// listener per song per week, changeable. The week runs Monday to
+// Sunday, America/Chicago time; week_key is that Monday's date there.
+// When a week ends: its coldest song is boosted free in ALL hosts'
+// queues for 24 hours ("COLDEST OF THE WEEK — SHOW LOVE", must-play,
+// no charge — always show love), and its hottest song carries the
+// plain-text HOTTEST OF THE WEEK badge for the week that follows.
+const RATING_TIME_ZONE = "America/Chicago";
+
+function chicagoDateParts(now: Date): { year: number; month: number; day: number; weekday: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: RATING_TIME_ZONE,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    weekday: "short",
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
+  const weekdays: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return {
+    year: Number(get("year")),
+    month: Number(get("month")),
+    day: Number(get("day")),
+    weekday: weekdays[get("weekday")] ?? 1,
+  };
+}
+
+function weekKeyFromParts(year: number, month: number, day: number): string {
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return `${year}-${mm}-${dd}`;
+}
+
+// Monday of the week `now` falls in, as a Chicago calendar date.
+function chicagoWeekKey(now: Date = new Date()): string {
+  const { year, month, day, weekday } = chicagoDateParts(now);
+  const sinceMonday = (weekday + 6) % 7;
+  const monday = new Date(Date.UTC(year, month - 1, day - sinceMonday));
+  return weekKeyFromParts(monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate());
+}
+
+function shiftWeekKey(weekKey: string, weeks: number): string {
+  const [y, m, d] = weekKey.split("-").map(Number);
+  const date = new Date(Date.UTC(y!, m! - 1, d! + weeks * 7));
+  return weekKeyFromParts(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+}
+
+// The UTC instant of midnight in Chicago on a calendar date (DST-safe:
+// guess UTC midnight, read what Chicago clock that lands on, adjust).
+function chicagoMidnightUtc(weekKey: string): Date {
+  const [y, m, d] = weekKey.split("-").map(Number);
+  let guess = Date.UTC(y!, m! - 1, d!);
+  for (let i = 0; i < 3; i++) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: RATING_TIME_ZONE,
+      year: "numeric", month: "numeric", day: "numeric",
+      hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
+    }).formatToParts(new Date(guess));
+    const get = (type: string) => Number(parts.find((x) => x.type === type)?.value ?? "0");
+    const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+    const diff = Date.UTC(y!, m! - 1, d!) - asUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return new Date(guess);
+}
+
+type WeeklyRatingCounts = { fire: number; cold: number };
+
+function ratingCountsByTrack(rows: { trackId: number; rating: string }[]): Map<number, WeeklyRatingCounts> {
+  const map = new Map<number, WeeklyRatingCounts>();
+  for (const r of rows) {
+    const entry = map.get(r.trackId) ?? { fire: 0, cold: 0 };
+    if (r.rating === "fire") entry.fire += 1;
+    else if (r.rating === "cold") entry.cold += 1;
+    map.set(r.trackId, entry);
+  }
+  return map;
+}
+
+// Hottest = most FIRE (tie: higher net, then most plays).
+// Coldest = most COLD (tie: lower net, then most plays — the song
+// people actually heard and still called cold gets the love).
+function pickWeeklyWinner(
+  counts: Map<number, WeeklyRatingCounts>,
+  publicTracks: { id: number; plays: number }[],
+  kind: "hottest" | "coldest",
+): number | null {
+  const playsById = new Map(publicTracks.map((t) => [t.id, t.plays]));
+  const candidates = [...counts.entries()]
+    .filter(([trackId, c]) => playsById.has(trackId) && (kind === "hottest" ? c.fire > 0 : c.cold > 0))
+    .sort(([aId, a], [bId, b]) => {
+      if (kind === "hottest") {
+        return b.fire - a.fire || (b.fire - b.cold) - (a.fire - a.cold) || (playsById.get(bId) ?? 0) - (playsById.get(aId) ?? 0) || aId - bId;
+      }
+      return b.cold - a.cold || (a.fire - a.cold) - (b.fire - b.cold) || (playsById.get(bId) ?? 0) - (playsById.get(aId) ?? 0) || aId - bId;
+    });
+  return candidates[0]?.[0] ?? null;
+}
+
+// Puts the coldest song at the front of one host's queue, must-play
+// and labeled, free. Live host: front of the unplayed line (or the
+// current item gets the label if it's already playing). Offline
+// host: waiting submission for their next show, same label. Already
+// queued/waiting/played this window = never duplicated.
+async function enqueueColdestBoostForHost(
+  db: Db,
+  hostArtistId: number,
+  trackId: number,
+  windowStart: Date,
+): Promise<boolean> {
+  const sessions = await db
+    .select()
+    .from(schema.liveSessions)
+    .where(eq(schema.liveSessions.hostArtistId, hostArtistId))
+    .orderBy(desc(schema.liveSessions.id));
+  const sessionIds = new Set(sessions.map((x) => x.id));
+  const allItems = await db.select().from(schema.liveQueueItems);
+  const hostItems = allItems.filter((i) => sessionIds.has(i.sessionId) && i.trackId === trackId && i.isColdestBoost === 1 && i.createdAt >= windowStart);
+  if (hostItems.some((i) => i.played === 1)) return false;
+  const live = sessions.find((x) => x.status === "live") ?? null;
+  if (live) {
+    const items = allItems.filter((i) => i.sessionId === live.id);
+    const current = items.find((i) => i.id === live.currentQueueItemId) ?? null;
+    if (current && current.trackId === trackId) {
+      if (current.isColdestBoost !== 1) {
+        await db.update(schema.liveQueueItems).set({ isColdestBoost: 1, isSubmission: 1 }).where(eq(schema.liveQueueItems.id, current.id));
+        return true;
+      }
+      return false;
+    }
+    const unplayed = items.filter((i) => i.played !== 1 && i.id !== live.currentQueueItemId);
+    const frontOrder = (unplayed.length > 0 ? Math.min(...unplayed.map((i) => i.sortOrder)) : items.length) - 1;
+    const existing = unplayed.find((i) => i.trackId === trackId);
+    if (existing) {
+      if (existing.isColdestBoost === 1 && existing.sortOrder === frontOrder) return false;
+      await db
+        .update(schema.liveQueueItems)
+        .set({ sortOrder: frontOrder, isSubmission: 1, isColdestBoost: 1, submittedBy: "The Majik Room" })
+        .where(eq(schema.liveQueueItems.id, existing.id));
+      return true;
+    }
+    await db.insert(schema.liveQueueItems).values({
+      sessionId: live.id,
+      trackId,
+      sortOrder: frontOrder,
+      played: 0,
+      submittedBy: "The Majik Room",
+      isSubmission: 1,
+      isColdestBoost: 1,
+    });
+    return true;
+  }
+  const waiting = await db
+    .select()
+    .from(schema.offlineSubmissions)
+    .where(and(eq(schema.offlineSubmissions.hostArtistId, hostArtistId), eq(schema.offlineSubmissions.trackId, trackId)));
+  const open = waiting.find((w) => w.status === "pending" || w.status === "queued");
+  if (open) {
+    if (open.isColdestBoost === 1) return false;
+    await db.update(schema.offlineSubmissions).set({ isColdestBoost: 1 }).where(eq(schema.offlineSubmissions.id, open.id));
+    return true;
+  }
+  await db.insert(schema.offlineSubmissions).values({
+    hostArtistId,
+    trackId,
+    submittedBy: "The Majik Room",
+    isColdestBoost: 1,
+    status: "pending",
+  });
+  return true;
+}
+
+// Week rollover determination, run by the server timer: last week's
+// coldest song gets its free 24-hour boost in every host queue, and
+// last week's hottest earns the badge for this week. Each runs once
+// per rated week (unique week_key); while the boost window is open,
+// hosts who join or go live still get the song queued. Returns true
+// when anything changed (so the caller can drop the platform cache).
+export async function ensureWeeklyWinners(ctx: Ctx, now: Date = new Date()): Promise<boolean> {
+  const db = ctx.db<typeof schema>();
+  const currentWeek = chicagoWeekKey(now);
+  const ratedWeek = shiftWeekKey(currentWeek, -1);
+  let changed = false;
+
+  const ratingRows = await db
+    .select()
+    .from(schema.trackRatings)
+    .where(eq(schema.trackRatings.weekKey, ratedWeek));
+  if (ratingRows.length === 0) return false;
+  const trackRows = await db.select().from(schema.tracks);
+  const publicTracks = trackRows.filter((t) => t.profileOnly !== 1);
+  const counts = ratingCountsByTrack(ratingRows);
+
+  // Hottest badge for this week.
+  const hottestId = pickWeeklyWinner(counts, publicTracks, "hottest");
+  if (hottestId != null) {
+    const existing = await db
+      .select()
+      .from(schema.weeklyHottestWinners)
+      .where(eq(schema.weeklyHottestWinners.weekKey, ratedWeek))
+      .limit(1);
+    if (existing.length === 0) {
+      await db.insert(schema.weeklyHottestWinners).values({
+        weekKey: ratedWeek,
+        trackId: hottestId,
+        badgeStartsAt: chicagoMidnightUtc(currentWeek),
+        badgeEndsAt: chicagoMidnightUtc(shiftWeekKey(currentWeek, 1)),
+      });
+      changed = true;
+    }
+  }
+
+  // Coldest boost: 24 hours from determination (the timer runs every
+  // few seconds, so in practice Monday midnight Chicago to Tuesday).
+  const coldestId = pickWeeklyWinner(counts, publicTracks, "coldest");
+  if (coldestId == null) return changed;
+  let boostRows = await db
+    .select()
+    .from(schema.weeklyColdestBoosts)
+    .where(eq(schema.weeklyColdestBoosts.weekKey, ratedWeek))
+    .limit(1);
+  if (boostRows.length === 0) {
+    const [row] = await db
+      .insert(schema.weeklyColdestBoosts)
+      .values({
+        weekKey: ratedWeek,
+        trackId: coldestId,
+        startsAt: now,
+        endsAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+      })
+      .returning();
+    if (row) boostRows = [row];
+    changed = true;
+  }
+  const boost = boostRows[0];
+  if (!boost || now >= boost.endsAt) return changed;
+  const artistRows = await db.select().from(schema.artists);
+  const hosts = artistRows.filter((a) => a.isHost === 1 || a.isFounder === 1);
+  for (const host of hosts) {
+    if (await enqueueColdestBoostForHost(db, host.id, boost.trackId, boost.startsAt)) changed = true;
+  }
+  return changed;
+}
+
 // Names a logged-in caller owns for rows written before owner keys
 // existed: their account display name and their artist profile name,
 // lowercased. A legacy listener row carries only a typed name, so it
@@ -1466,6 +1767,36 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       counts.total += 1;
     }
   }
+  // Fire / Cold this week + last week's winners (coldest boost window,
+  // hottest badge). Counts ride on every track so the player, live
+  // room, song rows and weekly charts can never disagree.
+  const ratingWeekKey = chicagoWeekKey();
+  const weeklyRatingRows = await db
+    .select()
+    .from(schema.trackRatings)
+    .where(eq(schema.trackRatings.weekKey, ratingWeekKey));
+  const weeklyCounts = ratingCountsByTrack(weeklyRatingRows);
+  const myWeeklyRatings = new Map<number, "fire" | "cold">();
+  if (identity) {
+    for (const r of weeklyRatingRows) {
+      if (r.ownerKey === identity) myWeeklyRatings.set(r.trackId, r.rating);
+    }
+  }
+  const nowMs = Date.now();
+  const coldestBoostRows = await db
+    .select()
+    .from(schema.weeklyColdestBoosts)
+    .orderBy(desc(schema.weeklyColdestBoosts.id));
+  const activeColdestBoost = coldestBoostRows.find(
+    (b) => b.startsAt.getTime() <= nowMs && nowMs < b.endsAt.getTime(),
+  ) ?? null;
+  const hottestWinnerRows = await db
+    .select()
+    .from(schema.weeklyHottestWinners)
+    .orderBy(desc(schema.weeklyHottestWinners.id));
+  const activeHottest = hottestWinnerRows.find(
+    (w) => w.badgeStartsAt.getTime() <= nowMs && nowMs < w.badgeEndsAt.getTime(),
+  ) ?? null;
   const commentCountByTrack = new Map<number, number>();
   for (const c of allComments) {
     commentCountByTrack.set(c.trackId, (commentCountByTrack.get(c.trackId) ?? 0) + 1);
@@ -1492,6 +1823,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       isHost: a.isHost === 1 || a.isFounder === 1,
       badges: [],
       crowns: [],
+      hottestOfWeek: null,
+      hottestWins: 0,
       battleWins: 0,
       stationName: a.stationName ?? "",
       twitchUrl: a.twitchUrl ?? "",
@@ -1551,9 +1884,73 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       boostTotalCents: allBoosts.filter((b) => b.trackId === t.id).reduce((sum, b) => sum + b.amountCents, 0),
       commentCount: commentCountByTrack.get(t.id) ?? 0,
       reactions: reactionsByTrack.get(t.id) ?? { fire: 0, love: 0, hype: 0, respect: 0, total: 0 },
+      weeklyFire: weeklyCounts.get(t.id)?.fire ?? 0,
+      weeklyCold: weeklyCounts.get(t.id)?.cold ?? 0,
+      myWeeklyRating: myWeeklyRatings.get(t.id) ?? null,
+      isHottestOfWeek: activeHottest?.trackId === t.id,
       createdAt: t.createdAt.toISOString(),
     });
   }
+  // Hottest-of-the-week badge on the artist + win history count.
+  for (const a of artists) {
+    const wins = hottestWinnerRows.filter((w) => trackArtistId.get(w.trackId) === a.id);
+    a.hottestWins = wins.length;
+    if (activeHottest && trackArtistId.get(activeHottest.trackId) === a.id) {
+      a.hottestOfWeek = {
+        trackId: activeHottest.trackId,
+        trackTitle: trackTitle.get(activeHottest.trackId) ?? "",
+      };
+    }
+  }
+  // Weekly Fire / Cold charts: public songs only, top 5 each way.
+  const weeklyChartEntry = (t: z.infer<typeof trackOut>): z.infer<typeof weeklyRatingChartOut> => ({
+    trackId: t.id,
+    title: t.title,
+    artistId: t.artistId,
+    artistName: t.artistName,
+    coverUrl: t.coverUrl,
+    audioUrl: t.audioUrl,
+    genre: t.genre,
+    plays: t.plays,
+    fire: t.weeklyFire,
+    cold: t.weeklyCold,
+    net: t.weeklyFire - t.weeklyCold,
+  });
+  const weeklyRated = tracks.filter((t) => !t.profileOnly && (t.weeklyFire > 0 || t.weeklyCold > 0));
+  const weeklyCharts: z.infer<typeof platformResponse>["weeklyCharts"] = {
+    weekKey: ratingWeekKey,
+    hottest: weeklyRated
+      .filter((t) => t.weeklyFire > 0)
+      .sort((a, b) => b.weeklyFire - a.weeklyFire || (b.weeklyFire - b.weeklyCold) - (a.weeklyFire - a.weeklyCold) || b.plays - a.plays || a.id - b.id)
+      .slice(0, 5)
+      .map(weeklyChartEntry),
+    coldest: weeklyRated
+      .filter((t) => t.weeklyCold > 0)
+      .sort((a, b) => b.weeklyCold - a.weeklyCold || (a.weeklyFire - a.weeklyCold) - (b.weeklyFire - b.weeklyCold) || b.plays - a.plays || a.id - b.id)
+      .slice(0, 5)
+      .map(weeklyChartEntry),
+    coldestBoost: (() => {
+      if (!activeColdestBoost) return null;
+      const t = tracks.find((x) => x.id === activeColdestBoost.trackId);
+      if (!t) return null;
+      return {
+        trackId: t.id,
+        title: t.title,
+        artistId: t.artistId,
+        artistName: t.artistName,
+        coverUrl: t.coverUrl,
+        audioUrl: t.audioUrl,
+        endsAt: activeColdestBoost.endsAt.toISOString(),
+      };
+    })(),
+    hottestOfWeek: (() => {
+      if (!activeHottest) return null;
+      const t = tracks.find((x) => x.id === activeHottest.trackId);
+      if (!t) return null;
+      return { trackId: t.id, title: t.title, artistId: t.artistId, artistName: t.artistName };
+    })(),
+  };
+
   // The public list: every public track, plus the viewer's own tracks
   // (public and profile-only). The feed and charts below are computed
   // from this list, so a profile-only track never shows in a public
@@ -1774,6 +2171,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         isCurrent: s.currentQueueItemId === q.id,
         submittedBy: q.submittedBy ?? "",
         isSubmission: q.isSubmission === 1,
+        isColdestBoost: q.isColdestBoost === 1,
         boostTotalCents: stationBoostByTrack.get(q.trackId) ?? 0,
         createdAt: q.createdAt.toISOString(),
       });
@@ -2137,6 +2535,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     if (a.crowns.length >= 2) {
       badges.push({ key: "multi-crown", label: "Multi-Crown Holder", detail: `Holding ${a.crowns.length} battle crowns at once`, kind: "trophy", icon: "crown" });
     }
+    // Hottest of the Week history — every weekly win stays in the case.
+    if (a.hottestWins >= 1) badges.push({ key: "hottest-of-week", label: `Hottest of the Week ×${a.hottestWins}`, detail: `${a.hottestWins} week${a.hottestWins === 1 ? "" : "s"} with the hottest-rated song in the room`, kind: "trophy", icon: "flame" });
     // Battle trophies & streaks.
     if (wins >= 1) badges.push({ key: "battle-winner", label: `Battle Winner ×${wins}`, detail: `${wins} Battle of the Songs win${wins === 1 ? "" : "s"} — first to 50 votes takes it`, kind: "trophy", icon: "swords" });
     const bestStreak = a.crowns.reduce((m, c) => Math.max(m, c.streak), 0);
@@ -2423,6 +2823,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         trackTitle: track ? track.title : null,
         trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
         submittedBy: s.submittedBy ?? "",
+        isColdestBoost: s.isColdestBoost === 1,
         // A 'queued' row whose host has no live session is stranded, not
         // in a queue: report it as waiting ('pending') so every waiting
         // list shows it. (2026-12-15: two real submissions stayed
@@ -2613,6 +3014,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     songRequests,
     battles,
     battleResults,
+    weeklyCharts,
     battleVoteGoal: BATTLE_VOTE_GOAL,
     listenerProfiles,
     hostPlan: {
@@ -2780,6 +3182,7 @@ async function deleteTrackCascade(ctx: Ctx, track: TrackRow): Promise<void> {
   await db.delete(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.trackId, track.id));
   await db.delete(schema.songRequests).where(eq(schema.songRequests.trackId, track.id));
   await db.delete(schema.trackReactions).where(eq(schema.trackReactions.trackId, track.id));
+  await db.delete(schema.trackRatings).where(eq(schema.trackRatings.trackId, track.id));
   await db.delete(schema.playlistTracks).where(eq(schema.playlistTracks.trackId, track.id));
   await db.delete(schema.librarySaves).where(eq(schema.librarySaves.trackId, track.id));
   await db.delete(schema.listenerQueue).where(eq(schema.listenerQueue.trackId, track.id));
@@ -4579,6 +4982,94 @@ export const Actions = {
     },
   }),
 
+  rateTrack: defineAction({
+    description: "Rates a song FIRE or COLD for this week (Monday to Sunday, Chicago time) — only while it is playing as the current song in a live station queue. One rating per listener per song per week — tapping the other side changes it, tapping the same side again takes it back. Guests rate by their browser id, signed-in listeners by their account; no name needed.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      rating: z.enum(["fire", "cold"]),
+      voterKey: z.string().trim().max(80).optional(),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      rating: z.enum(["fire", "cold"]).nullable(),
+      weeklyFire: z.number(),
+      weeklyCold: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      if (track.length === 0) throw new Error("That track doesn't exist anymore.");
+      const identity = callerIdentity(ctx, args.voterKey);
+      if (!identity) throw new Error("Your browser didn't send its listener id — refresh and tap again.");
+      // White's rule: you can't rate your own songs.
+      if (ctx.user?.artistId != null && ctx.user.artistId === track[0]!.artistId) {
+        throw new Error("Your song — ratings come from the room.");
+      }
+      // White's rule (2026-12-16): a rating only counts while the
+      // song is playing in a live station queue — the current queue
+      // item of a live session. Browsing/profile/player taps never
+      // count; the tabs only show in the live room.
+      const liveSessions = await db
+        .select()
+        .from(schema.liveSessions)
+        .where(eq(schema.liveSessions.status, "live"));
+      let playingInQueue = false;
+      for (const session of liveSessions) {
+        if (session.currentQueueItemId == null) continue;
+        const items = await db
+          .select()
+          .from(schema.liveQueueItems)
+          .where(eq(schema.liveQueueItems.id, session.currentQueueItemId))
+          .limit(1);
+        if (items[0]?.trackId === args.trackId) { playingInQueue = true; break; }
+      }
+      if (!playingInQueue) {
+        throw new Error("Ratings count while the song is playing in a live station queue — catch it live and tap FIRE or COLD.");
+      }
+      const weekKey = chicagoWeekKey();
+      const existing = await db
+        .select()
+        .from(schema.trackRatings)
+        .where(
+          and(
+            eq(schema.trackRatings.trackId, args.trackId),
+            eq(schema.trackRatings.ownerKey, identity),
+            eq(schema.trackRatings.weekKey, weekKey),
+          ),
+        )
+        .limit(1);
+      const mine = existing[0] ?? null;
+      let rating: "fire" | "cold" | null = args.rating;
+      if (mine && mine.rating === args.rating) {
+        await db.delete(schema.trackRatings).where(eq(schema.trackRatings.id, mine.id));
+        rating = null;
+      } else if (mine) {
+        await db
+          .update(schema.trackRatings)
+          .set({ rating: args.rating, updatedAt: new Date() })
+          .where(eq(schema.trackRatings.id, mine.id));
+      } else {
+        await db.insert(schema.trackRatings).values({
+          trackId: args.trackId,
+          rating: args.rating,
+          ownerKey: identity,
+          weekKey,
+        });
+      }
+      const rows = await db
+        .select()
+        .from(schema.trackRatings)
+        .where(and(eq(schema.trackRatings.trackId, args.trackId), eq(schema.trackRatings.weekKey, weekKey)));
+      ctx.invalidateQueries();
+      return {
+        ok: true,
+        rating,
+        weeklyFire: rows.filter((r) => r.rating === "fire").length,
+        weeklyCold: rows.filter((r) => r.rating === "cold").length,
+      };
+    },
+  }),
+
   followArtist: defineAction({
     description: "Follows an artist — the follower's name is recorded and the artist's follower count goes up. Following the same artist twice with the same name does not double-count.",
     request: z.object({
@@ -4918,7 +5409,7 @@ export const Actions = {
             if (existingTrackIds.has(sub.trackId)) {
               await db
                 .insert(schema.liveQueueItems)
-                .values({ sessionId: row.id, trackId: sub.trackId, sortOrder: order++, played: 0, submittedBy: sub.submittedBy, isSubmission: 1 });
+                .values({ sessionId: row.id, trackId: sub.trackId, sortOrder: order++, played: 0, submittedBy: sub.submittedBy, isSubmission: 1, isColdestBoost: sub.isColdestBoost });
             }
             await db.update(schema.offlineSubmissions).set({ status: "queued" }).where(eq(schema.offlineSubmissions.id, sub.id));
           }
@@ -5871,6 +6362,13 @@ export const Actions = {
       // count toward their listener badges; anonymous votes carry none.
       const identity = callerIdentity(ctx, args.voterKey);
       if (!identity) throw new Error("Vote again — your browser didn't send an id with it.");
+      // White's rule: nobody votes on their own song. Signed-in identity is
+      // authoritative — a guest voterKey can't bypass it. (A truly signed-out
+      // browser carries no artist identity to check against.)
+      const chosenTrack = isChampion ? championTrack : challengerTrack;
+      if (ctx.user?.artistId != null && chosenTrack.artistId === ctx.user.artistId) {
+        throw new Error("Your song — votes come from the room.");
+      }
       const displayName = ctx.user ? ctx.user.displayName : "";
       const roundVotes = await db.select().from(schema.battleVotes).where(eq(schema.battleVotes.battleId, battle.id));
       const dupe = roundVotes.find((v) => {
@@ -6900,6 +7398,7 @@ export const Actions = {
       }
       if (trackIds.length > 0) {
         await db.delete(schema.trackReactions).where(inArray(schema.trackReactions.trackId, trackIds));
+        await db.delete(schema.trackRatings).where(inArray(schema.trackRatings.trackId, trackIds));
         await db.delete(schema.playlistTracks).where(inArray(schema.playlistTracks.trackId, trackIds));
         await db.delete(schema.librarySaves).where(inArray(schema.librarySaves.trackId, trackIds));
         await db.delete(schema.listenerQueue).where(inArray(schema.listenerQueue.trackId, trackIds));

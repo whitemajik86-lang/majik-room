@@ -286,6 +286,10 @@ export const liveQueueItems = sqliteTable("live_queue_items", {
   playCount: integer("play_count").notNull().default(0),
   submittedBy: text("submitted_by").notNull().default(""),
   isSubmission: integer("is_submission").notNull().default(0),
+  // 1 = the weekly coldest song's free 24-hour boost (White,
+  // 2026-12-16): front of every host queue, must-play, labeled
+  // "COLDEST OF THE WEEK — SHOW LOVE". No charge, just love.
+  isColdestBoost: integer("is_coldest_boost").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -302,6 +306,8 @@ export const offlineSubmissions = sqliteTable("offline_submissions", {
   hostArtistId: integer("host_artist_id").notNull(),
   trackId: integer("track_id").notNull(),
   submittedBy: text("submitted_by").notNull().default(""),
+  // Same weekly coldest boost, waiting for an offline host's next show.
+  isColdestBoost: integer("is_coldest_boost").notNull().default(0),
   status: text("status", { enum: ["pending", "queued"] }).notNull().default("pending"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -644,3 +650,68 @@ export const communityPin = sqliteTable("community_pin", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// Fire / Cold song ratings (White, 2026-12-16): while a song plays,
+// listeners tap FIRE or COLD. One rating per listener per song per
+// week — week_key is that week's Monday in America/Chicago
+// (YYYY-MM-DD) — and tapping the other side changes it. The unique
+// index is the no-double-count guarantee, guest or signed in.
+export const trackRatings = sqliteTable(
+  "track_ratings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    trackId: integer("track_id").notNull(),
+    rating: text("rating", { enum: ["fire", "cold"] }).notNull(),
+    ownerKey: text("owner_key").notNull(),
+    weekKey: text("week_key").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("track_ratings_track_owner_week_unique").on(table.trackId, table.ownerKey, table.weekKey),
+  ],
+);
+
+// The weekly coldest song's 24-hour boost (White, 2026-12-16): when a
+// week ends, its coldest-rated song is boosted free in ALL hosts'
+// queues for 24 hours. One row per rated week (week_key = that
+// week's Monday, America/Chicago) — the unique index makes the
+// rollover determination run exactly once.
+export const weeklyColdestBoosts = sqliteTable(
+  "weekly_coldest_boosts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    weekKey: text("week_key").notNull(),
+    trackId: integer("track_id").notNull(),
+    startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+    endsAt: integer("ends_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("weekly_coldest_boosts_week_unique").on(table.weekKey)],
+);
+
+// The weekly hottest song's badge (White, 2026-12-16): when a week
+// ends, its hottest-rated song (most FIRE) earns the plain-text
+// "HOTTEST OF THE WEEK" badge for the week that follows — on the song
+// and on the artist's profile, no box. Rows are kept, so wins stack
+// up as history in the trophy case. One row per rated week.
+export const weeklyHottestWinners = sqliteTable(
+  "weekly_hottest_winners",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    weekKey: text("week_key").notNull(),
+    trackId: integer("track_id").notNull(),
+    badgeStartsAt: integer("badge_starts_at", { mode: "timestamp_ms" }).notNull(),
+    badgeEndsAt: integer("badge_ends_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("weekly_hottest_winners_week_unique").on(table.weekKey)],
+);

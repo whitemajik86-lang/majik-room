@@ -47,7 +47,7 @@ import { z } from "zod";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema";
-import { Actions, advanceDueAutoDjSessions, handleStripeEvent } from "./actions";
+import { Actions, advanceDueAutoDjSessions, ensureWeeklyWinners, handleStripeEvent } from "./actions";
 import { paymentsEnabled, verifyStripeWebhook } from "./stripe";
 import { BlobStore } from "./blobs";
 import { runMigrations } from "./migrate";
@@ -568,7 +568,10 @@ async function main(): Promise<void> {
           user: null,
         };
         const advanced = await advanceDueAutoDjSessions(ctx);
-        if (advanced > 0) invalidatePlatformCache();
+        // Week rollover: last week's coldest song gets its free
+        // 24-hour boost in every host queue, hottest gets its badge.
+        const weeklyChanged = await ensureWeeklyWinners(ctx);
+        if (advanced > 0 || weeklyChanged) invalidatePlatformCache();
       } catch (err) {
         console.error("[majik-room] auto-dj timer failed:", err instanceof Error ? err.message : err);
       } finally {

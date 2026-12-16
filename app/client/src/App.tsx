@@ -52,6 +52,7 @@ Search,
 Send,
 Share2,
 ShieldAlert,
+Snowflake,
 ShoppingBag,
 SkipBack,
 SkipForward,
@@ -111,6 +112,7 @@ type Playlist = Platform["playlists"][number];
 type LibrarySave = Platform["librarySaves"][number];
 type QueueItem = Platform["queueItems"][number];
 type Charts = Platform["charts"];
+type WeeklyCharts = Platform["weeklyCharts"];
 type TrackChart = Charts["topTracksByPlays"][number];
 type ArtistChart = Charts["topArtistsByPlays"][number];
 type HostChart = Charts["topHostsByBoostEarnings"][number];
@@ -1916,6 +1918,11 @@ export function App() {
             signedIn={viewer != null}
             viewerArtistId={viewer?.artistId ?? null}
             battles={data.battles}
+            weeklyCharts={data.weeklyCharts}
+            artists={data.artists}
+            listenerName={listenerName}
+            onListenerNameChange={saveListenerName}
+            onOpenTrack={openTrack}
             results={data.battleResults}
             voteGoal={data.battleVoteGoal}
             stats={data.stats}
@@ -1968,6 +1975,7 @@ export function App() {
             songRequests={data.songRequests}
             tracks={tracks}
             listenerName={listenerName}
+            voterKey={voterKey}
             onListenerNameChange={saveListenerName}
             tunedSessionId={tunedSessionId}
             onTuneIn={tuneIn}
@@ -2277,7 +2285,7 @@ function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsit
 // One clear state per queue item, never contradictory badges:
 // waiting submission = WAITING — MUST PLAY, playing = PLAYING NOW,
 // done = PLAYED ✓ only (the must-play promise is kept, badge retired).
-function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isSubmission: boolean; submittedBy: string; boostTotalCents: number } }) {
+function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isSubmission: boolean; isColdestBoost?: boolean; submittedBy: string; boostTotalCents: number } }) {
   return (
     <>
       {q.isCurrent && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold text-[#ff5a6e]">{tr("PLAYING NOW")}</span>}
@@ -2292,6 +2300,7 @@ function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isS
           {tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
         </span>
       )}
+      {q.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]"><Snowflake size={11} className="mr-1 inline" />{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
       {q.boostTotalCents > 0 && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
     </>
   );
@@ -2578,6 +2587,55 @@ function ReactionBar({ track, listenerName, voterKey, onListenerNameChange }: { 
   );
 }
 
+// FIRE / COLD weekly rating tabs — only while the song is playing in
+// a live station queue (White's rule, 2026-12-16). The server enforces
+// it; this bar only renders in the live room's Now Playing. One rating
+// per listener per song per week, changeable, counts from the payload
+// so every screen agrees. Plain words, no boxes.
+function FireColdBar({ track, voterKey, viewerArtistId }: { track: Track; voterKey: string; viewerArtistId: number | null }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const rate = useMutation({
+    mutationFn: (rating: "fire" | "cold") => api.rateTrack({ trackId: track.id, rating, voterKey }),
+    onSuccess: () => setError(""),
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That rating didn't go through — try again.")),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
+  const mine = track.myWeeklyRating;
+  // White's rule: you can't rate your own songs.
+  if (viewerArtistId != null && viewerArtistId === track.artistId) {
+    return <p className="mt-3 text-sm text-[var(--dim)]">{tr("Your song — ratings come from the room.")} {tr("FIRE")} {track.weeklyFire} · {tr("COLD")} {track.weeklyCold}</p>;
+  }
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1" role="group" aria-label={tr("Rate {a} fire or cold this week", { a: track.title })}>
+        <span className="text-sm font-bold">{tr("Rate this song:")}</span>
+        <button
+          type="button"
+          aria-label={tr("Rate {a} fire this week", { a: track.title })}
+          aria-pressed={mine === "fire"}
+          onClick={() => rate.mutate("fire")}
+          disabled={rate.isPending}
+          className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold disabled:opacity-50 ${mine === "fire" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--text)]"}`}
+        >
+          <Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE")} {track.weeklyFire}{mine === "fire" ? ` · ${tr("you")}` : ""}
+        </button>
+        <button
+          type="button"
+          aria-label={tr("Rate {a} cold this week", { a: track.title })}
+          aria-pressed={mine === "cold"}
+          onClick={() => rate.mutate("cold")}
+          disabled={rate.isPending}
+          className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold disabled:opacity-50 ${mine === "cold" ? "text-[#8fd0ff] underline underline-offset-4 decoration-2" : "text-[var(--text)]"}`}
+        >
+          <Snowflake size={18} className="text-[#8fd0ff]" /> {tr("COLD")} {track.weeklyCold}{mine === "cold" ? ` · ${tr("you")}` : ""}
+        </button>
+      </div>
+      {error && <p role="alert" className="mt-1 text-xs font-semibold text-[#ff5a6e]">{error}</p>}
+    </div>
+  );
+}
+
 function TrackComments({ track, comments, listenerName, onListenerNameChange, canModerate }: { track: Track; comments: TrackComment[]; listenerName: string; onListenerNameChange: (n: string) => void; canModerate?: boolean }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(listenerName);
@@ -2852,6 +2910,8 @@ function TrackRow({
               <span className="ml-2 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
             )}
             {championGenre && (<> {" "}<span className="word-gaps ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr("{a} CHAMPION", { a: tr(championGenre).toUpperCase() })}</span></>
+            )}
+            {track.isHottestOfWeek && (<> {" "}<span className="word-gaps ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]"><Flame size={10} /> {tr("HOTTEST OF THE WEEK")}</span></>
             )}
           </p>
           <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
@@ -4689,8 +4749,9 @@ function ProfileView({
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "h-20 w-20" : ""}`} />
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight">{artist.name}</h3>
-                  {(artist.crowns.length > 0 || artist.isFounder || artist.isHost) && (
+                  {(artist.crowns.length > 0 || artist.isFounder || artist.isHost || artist.hottestOfWeek) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      {artist.hottestOfWeek && <><span className="word-gaps inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]"><Flame size={11} className="shrink-0" /> {tr("HOTTEST OF THE WEEK")}</span>{" "}</>}
                       {artist.crowns.length > 0 && <><span className="word-gaps inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]"><Crown size={11} className="shrink-0" /> {tr("{a} CHAMPION", { a: artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ") })}</span>{" "}</>}
                       {artist.isFounder && <>{" "}<span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("FOUNDER")}</span></>}
                       {artist.isHost && <>{" "}<span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span></>}
@@ -6200,7 +6261,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
               <li key={s.id} className="px-4 py-3">
-                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span></p>
+                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>{s.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}</p>
                 <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")} · {new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</p>
               </li>
             ))}
@@ -6964,6 +7025,7 @@ function LiveTab({
   songRequests,
   tracks,
   listenerName,
+  voterKey,
   onListenerNameChange,
   tunedSessionId,
   onTuneIn,
@@ -6981,6 +7043,7 @@ function LiveTab({
   songRequests: SongRequest[];
   tracks: Track[];
   listenerName: string;
+  voterKey: string;
   onListenerNameChange: (n: string) => void;
   tunedSessionId: number | null;
   onTuneIn: (id: number) => void;
@@ -7016,7 +7079,7 @@ function LiveTab({
         <span className="text-sm text-[var(--dim)]">{liveArtists.length} {tr(liveArtists.length === 1 ? "station" : "stations")}</span>
       </div>
       {tunedSession && (
-        <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onTip={onTip} onBoost={onBoost} />
+        <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onTip={onTip} onBoost={onBoost} />
       )}
       {tunedSessionId != null && !tunedSession && (
         <div className="mt-4 p-4 text-center">
@@ -7143,6 +7206,7 @@ function LiveTab({
                 <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
                 <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
                 <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
+                {sub.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
               </li>
             ))}
           </ul>
@@ -8059,6 +8123,7 @@ function LiveRoom({
   songRequests,
   tracks,
   listenerName,
+  voterKey,
   onListenerNameChange,
   onLeave,
   submissionLimit,
@@ -8073,6 +8138,7 @@ function LiveRoom({
   songRequests: SongRequest[];
   tracks: Track[];
   listenerName: string;
+  voterKey: string;
   onListenerNameChange: (n: string) => void;
   onLeave: () => void;
   submissionLimit?: SubmissionStatus | null;
@@ -8276,6 +8342,7 @@ function LiveRoom({
           </button>
         </div>
         )}
+        {currentTrack && <FireColdBar track={currentTrack} voterKey={voterKey} viewerArtistId={viewerArtistId} />}
       </LiveSection>
 
       {/* Chat sits directly under Now Playing; queue, submissions and
@@ -9931,6 +9998,7 @@ function BattleSideCard({
   myVote,
   votedAny,
   voting,
+  ownSong = false,
   battleLive = true,
   isCurrent,
   isPlaying,
@@ -9946,6 +10014,7 @@ function BattleSideCard({
   myVote: boolean;
   votedAny: boolean;
   voting: boolean;
+  ownSong?: boolean;
   battleLive?: boolean;
   isCurrent: boolean;
   isPlaying: boolean;
@@ -9991,12 +10060,12 @@ function BattleSideCard({
       </div>
       <button
         type="button"
-        disabled={voting || votedAny || !battleLive}
+        disabled={voting || votedAny || !battleLive || ownSong}
         onClick={onVote}
         aria-label={tr("Vote for {a} by {b}", { a: side.trackTitle, b: side.trackArtistName })}
         className="mt-2 min-h-11 w-full px-2 py-2.5 text-left font-display text-sm text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:no-underline disabled:opacity-40"
       >
-        {!battleLive ? tr("WAITING FOR A CHALLENGER") : myVote ? tr("VOTED") : votedAny ? tr("VOTE CAST") : tr("TAP TO VOTE — {a}", { a: side.trackTitle.toUpperCase() })}
+        {ownSong ? tr("Your song — votes come from the room.") : !battleLive ? tr("WAITING FOR A CHALLENGER") : myVote ? tr("VOTED") : votedAny ? tr("VOTE CAST") : tr("TAP TO VOTE — {a}", { a: side.trackTitle.toUpperCase() })}
       </button>
       {onRemove && (
         <button
@@ -10126,6 +10195,7 @@ function BattleMatchup({
             myVote={myVote?.trackId === champ.trackId}
             votedAny={!!myVote}
             voting={vote.isPending}
+            ownSong={ownsSide(champ)}
             isCurrent={currentId === champ.trackId}
             isPlaying={playing}
             onPlay={() => playSide(champ.trackId)}
@@ -10144,6 +10214,7 @@ function BattleMatchup({
             myVote={myVote?.trackId === chall.trackId}
             votedAny={!!myVote}
             voting={vote.isPending}
+            ownSong={ownsSide(chall)}
             isCurrent={currentId === chall.trackId}
             isPlaying={playing}
             onPlay={() => playSide(chall.trackId)}
@@ -10162,6 +10233,7 @@ function BattleMatchup({
             myVote={false}
             votedAny={false}
             voting={false}
+            ownSong={ownsSide(champ)}
             battleLive={false}
             isCurrent={currentId === champ.trackId}
             isPlaying={playing}
@@ -10189,6 +10261,11 @@ function BattlesTab({
   signedIn,
   viewerArtistId,
   battles,
+  weeklyCharts,
+  artists,
+  listenerName,
+  onListenerNameChange,
+  onOpenTrack,
   results,
   voteGoal,
   stats,
@@ -10203,6 +10280,11 @@ function BattlesTab({
   signedIn: boolean;
   viewerArtistId: number | null;
   battles: Battle[];
+  weeklyCharts: WeeklyCharts;
+  artists: Artist[];
+  listenerName: string;
+  onListenerNameChange: (n: string) => void;
+  onOpenTrack: (trackId: number) => void;
   results: BattleResult[];
   voteGoal: number;
   stats: Platform["stats"];
@@ -10262,6 +10344,92 @@ function BattlesTab({
             <span className="mt-1 block text-[11px] leading-snug text-[var(--dim)]">{stat.sub}</span>
           </p>
         ))}
+      </div>
+
+      <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE OR COLD — THIS WEEK")}</h3>
+      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate songs FIRE or COLD while they play in a live station queue — that's the only place it counts. One rating per listener per song each week, and you can change it. You can't rate your own songs. Week runs Monday to Sunday, Chicago time.")}</p>
+      {weeklyCharts.hottestOfWeek && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
+          <Flame size={15} className="shrink-0 text-[var(--accent)]" />
+          <span className="word-gaps font-bold text-[var(--accent)]">{tr("HOTTEST OF THE WEEK")}</span>
+          <span className="font-bold">{weeklyCharts.hottestOfWeek.title}</span>
+          <span className="text-[var(--dim)]">{tr("by")}</span>
+          <button type="button" onClick={() => onOpenArtist(weeklyCharts.hottestOfWeek!.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{weeklyCharts.hottestOfWeek.artistName}</button>
+        </p>
+      )}
+      {weeklyCharts.coldestBoost && (
+        <div className="mt-3">
+          <p className="flex flex-wrap items-center gap-x-2 text-sm">
+            <Snowflake size={15} className="shrink-0 text-[#8fd0ff]" />
+            <span className="word-gaps font-bold text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>
+            <span className="font-bold">{weeklyCharts.coldestBoost.title}</span>
+            <span className="text-[var(--dim)]">{tr("by")}</span>
+            <button type="button" onClick={() => onOpenArtist(weeklyCharts.coldestBoost!.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{weeklyCharts.coldestBoost.artistName}</button>
+          </p>
+          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Last week's coldest song is boosted free in every host's queue for 24 hours — no charge, just love. We see you, we hear you, keep going. Artists, show love: play it, comment, follow. Always show love.")}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3">
+            {(() => { const t = tracks.find((x) => x.id === weeklyCharts.coldestBoost!.trackId); return t ? (
+              <button type="button" onClick={() => onPlay(t)} aria-label={currentId === t.id && playing ? tr("Pause {a}", { a: t.title }) : tr("Play {a} by {b}", { a: t.title, b: t.artistName })} className="inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                {currentId === t.id && playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />} {currentId === t.id && playing ? tr("Pause") : tr("Play")}
+              </button>
+            ) : null; })()}
+            <button type="button" onClick={() => onOpenTrack(weeklyCharts.coldestBoost!.trackId)} className="inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)]">
+              <MessageCircle size={15} /> {tr("Show love — comment")}
+            </button>
+            {(() => { const a = artists.find((x) => x.id === weeklyCharts.coldestBoost!.artistId); return a && viewerArtistId !== a.id ? (
+              <FollowButton artist={a} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} compact />
+            ) : null; })()}
+          </p>
+        </div>
+      )}
+      <div className="mt-4 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+        <div>
+          <h4 className="font-display flex items-center gap-2 text-sm"><Flame size={16} className="text-[var(--accent)]" /> {tr("HOTTEST THIS WEEK")}</h4>
+          {weeklyCharts.hottest.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--dim)]">{tr("No fire ratings yet this week — catch a song live in a station queue and tap FIRE.")}</p>
+          ) : (
+            <ol className="mt-2 space-y-1">
+              {weeklyCharts.hottest.map((e, i) => (
+                <li key={e.trackId} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t py-1 text-sm">
+                  <span className="font-display text-base text-[var(--accent)]">#{i + 1}</span>
+                  <span className="min-w-0 break-words py-1 font-semibold">{e.title}</span>
+                  {(() => { const t = tracks.find((x) => x.id === e.trackId); return t ? (
+                    <button type="button" onClick={() => onPlay(t)} aria-label={currentId === t.id && playing ? tr("Pause {a}", { a: e.title }) : tr("Play {a} by {b}", { a: e.title, b: e.artistName })} className="inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                      {currentId === t.id && playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />} {currentId === t.id && playing ? tr("Pause") : tr("Play")}
+                    </button>
+                  ) : null; })()}
+                  <button type="button" onClick={() => onOpenArtist(e.artistId)} aria-label={tr("Open {a}'s profile", { a: e.artistName })} className="min-h-11 break-words py-1 text-left text-sm font-semibold text-[var(--accent)]">{e.artistName}</button>
+                  <span className="text-xs text-[var(--dim)]">{tr("{a} fire · {b} cold", { a: e.fire, b: e.cold })}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+        <div>
+          <h4 className="font-display flex items-center gap-2 text-sm"><Snowflake size={16} className="text-[#8fd0ff]" /> {tr("COLDEST THIS WEEK")}</h4>
+          {weeklyCharts.coldest.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--dim)]">{tr("No cold ratings yet this week.")}</p>
+          ) : (
+            <>
+              <ol className="mt-2 space-y-1">
+                {weeklyCharts.coldest.map((e, i) => (
+                  <li key={e.trackId} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t py-1 text-sm">
+                    <span className="font-display text-base text-[#8fd0ff]">#{i + 1}</span>
+                    <span className="min-w-0 break-words py-1 font-semibold">{e.title}</span>
+                    {(() => { const t = tracks.find((x) => x.id === e.trackId); return t ? (
+                      <button type="button" onClick={() => onPlay(t)} aria-label={currentId === t.id && playing ? tr("Pause {a}", { a: e.title }) : tr("Play {a} by {b}", { a: e.title, b: e.artistName })} className="inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                        {currentId === t.id && playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />} {currentId === t.id && playing ? tr("Pause") : tr("Play")}
+                      </button>
+                    ) : null; })()}
+                    <button type="button" onClick={() => onOpenArtist(e.artistId)} aria-label={tr("Open {a}'s profile", { a: e.artistName })} className="min-h-11 break-words py-1 text-left text-sm font-semibold text-[var(--accent)]">{e.artistName}</button>
+                    <span className="text-xs text-[var(--dim)]">{tr("{a} fire · {b} cold", { a: e.fire, b: e.cold })}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Coldest this week — and in this house, that still gets praise and glory. When the week ends, the coldest song is boosted free in every host's queue for 24 hours. Artists, show love. Always show love.")}</p>
+            </>
+          )}
+        </div>
       </div>
 
       <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" /> {tr("WINNERS CIRCLE")}</h3>
