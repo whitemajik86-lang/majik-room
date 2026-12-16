@@ -277,6 +277,7 @@ const dict: Record<string, string> = {
  "Delete comment by {a} on {b}": "Excluir comentário de {a} em {b}",
  "Delete playlist {a}": "Excluir playlist {a}",
  "Delete {a}": "Excluir {a}",
+ "Delete": "Excluir",
  "Delete?": "Excluir?",
  "Description": "Descrição",
  "Description (optional)": "Descrição (opcional)",

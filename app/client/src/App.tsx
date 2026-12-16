@@ -5247,18 +5247,20 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
       {tracks.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing uploaded yet.")}</p>}
       <ul className="mt-3 divide-y divide-[var(--border)] px-4">
         {tracks.map((track) => (
-          <li key={track.id} className="py-2">
-            <div className="flex items-center gap-2">
-              <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 rounded object-cover" />
+          <li key={track.id} className="py-3">
+            <div className="flex items-start gap-3">
+              <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{track.title}</p>
-                <p className="text-xs text-[var(--dim)]">{track.artistName} · {tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span> · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play", "plays")}</p>
+                <p className="break-words text-sm font-semibold leading-snug">{track.title}</p>
+                <p className="break-words text-xs leading-snug text-[var(--dim)]">{track.artistName} · {tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span> · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play", "plays")}</p>
               </div>
-              <button type="button" onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="min-h-11 shrink-0 px-1 py-2 text-xs font-bold text-[var(--accent)]">
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 pl-[52px]">
+              <button type="button" onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="min-h-11 py-2 text-xs font-bold text-[var(--accent)]">
                 {tr("Change category")}
               </button>
-              <button type="button" aria-label={tr("Edit {a}", { a: track.title })} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="p-2 text-[var(--dim)]">
-                <Pencil size={17} />
+              <button type="button" aria-label={tr("Edit {a}", { a: track.title })} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="inline-flex min-h-11 items-center gap-1 py-2 text-xs font-semibold text-[var(--dim)]">
+                <Pencil size={14} /> {tr("Edit")}
               </button>
               <button
                 type="button"
@@ -5267,24 +5269,24 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
                 title={track.profileOnly ? tr("Profile only — tap to make it public") : tr("Public — tap to keep on your profile only")}
                 onClick={() => setVisibility.mutate({ trackId: track.id, profileOnly: !track.profileOnly })}
                 disabled={setVisibility.isPending}
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap py-2 text-xs font-bold text-[var(--dim)] disabled:opacity-50"
               >
-                {track.profileOnly ? <EyeOff size={13} /> : <Eye size={13} />}
+                {track.profileOnly ? <EyeOff size={14} /> : <Eye size={14} />}
                 {track.profileOnly ? tr("Profile only") : tr("Public")}
               </button>
               {confirmDeleteId === track.id ? (
-                <button type="button" onClick={() => remove.mutate(track.id)} className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">
+                <button type="button" onClick={() => remove.mutate(track.id)} className="min-h-11 py-2 text-xs font-bold text-[var(--accent)]">
                   {tr("Tap again to delete")}</button>
               ) : (
-                <button type="button" aria-label={tr("Delete {a}", { a: track.title })} onClick={() => setConfirmDeleteId(track.id)} className="p-2 text-[var(--dim)]">
-                  <Trash2 size={17} />
+                <button type="button" aria-label={tr("Delete {a}", { a: track.title })} onClick={() => setConfirmDeleteId(track.id)} className="inline-flex min-h-11 items-center gap-1 py-2 text-xs font-semibold text-[var(--dim)]">
+                  <Trash2 size={14} /> {tr("Delete")}
                 </button>
               )}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-12">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-[52px]">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]"><Swords size={12} />  {tr("Battles")}</span>
               {confirmBattleOffId === track.id ? (
-                <button type="button" onClick={() => battleToggle.mutate({ trackId: track.id, battleOptIn: false })} className="rounded bg-[var(--accent)] px-2 py-1 text-xs font-bold text-[var(--on-accent)]">
+                <button type="button" onClick={() => battleToggle.mutate({ trackId: track.id, battleOptIn: false })} className="min-h-11 py-2 text-xs font-bold text-[var(--accent)]">
                   {tr("Tap again to pull out of battles")}</button>
               ) : (
                 <button
@@ -5297,9 +5299,9 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
                     else battleToggle.mutate({ trackId: track.id, battleOptIn: !track.battleOptIn });
                   }}
                   disabled={battleToggle.isPending}
-                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] font-bold text-[var(--dim)] disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap py-2 text-xs font-bold text-[var(--dim)] disabled:opacity-50"
                 >
-                  <Swords size={13} />
+                  <Swords size={14} />
                   {track.battleOptIn ? tr("In battles") : tr("Not in battles")}
                 </button>
               )}
