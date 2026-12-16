@@ -202,7 +202,7 @@ const EMBERS = Array.from({ length: 22 }, (_, i) => ({
   opacity: 0.4 + ((i * 17) % 50) / 100,
 }));
 
-const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Other"];
+const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"];
 const TIP_PRESETS = [100, 300, 500, 1000, 2000];
 
 function money(cents: number): string {
@@ -3197,16 +3197,6 @@ function ListenerBadgeShelf({ badges, emptyText }: { badges: Badge[]; emptyText?
         </li>
       ))}
     </ul>
-  );
-}
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{label}</p>
-      <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{value}</p>
-      {sub && <p className="mt-1 text-[11px] leading-snug text-[var(--dim)]">{sub}</p>}
-    </div>
   );
 }
 
@@ -9369,16 +9359,16 @@ function BattleSideCard({
   const toGo = Math.max(0, voteGoal - side.votes);
   const isChamp = role === "champion";
   return (
-    <div className={`rounded-[var(--radius)] border-2 p-3 ${isChamp ? "border-[var(--accent)] bg-[#1a0f08]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+    <div className={`border-t-2 pt-3 ${isChamp ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
       <div className="flex items-center gap-2">
         {isChamp ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[var(--accent)]"><Crown size={11} />  {tr("CHAMPION")}</span>
         ) : (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[var(--dim)]"><Swords size={11} />  {tr("CHALLENGER")}</span>
         )}
         {isChamp && streak >= 2 && <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)]"><Flame size={12} /> {streak}{tr("-win streak")}</span>}
         {isChamp && streak === 1 && <span className="text-[11px] font-semibold text-[var(--dim)]">{tr("Won the last battle")}</span>}
-        {myVote && <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-bold text-white"><Check size={11} />  {tr("YOUR VOTE")}</span>}
+        {myVote && <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-white"><Check size={11} />  {tr("YOUR VOTE")}</span>}
       </div>
       <div className="relative mt-3">
         <img src={side.coverUrl ?? defaultCover} alt={tr("Cover art for {a}", { a: side.trackTitle })} className="aspect-square w-full rounded-[var(--radius)] object-cover" />
@@ -9405,7 +9395,7 @@ function BattleSideCard({
         disabled={voting || votedAny || !battleLive}
         onClick={onVote}
         aria-label={tr("Vote for {a} by {b}", { a: side.trackTitle, b: side.trackArtistName })}
-        className="mt-3 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 font-display text-sm text-[var(--on-accent)] disabled:opacity-40"
+        className="mt-2 min-h-11 w-full px-2 py-2.5 text-left font-display text-sm text-[var(--accent)] disabled:opacity-40"
       >
         {!battleLive ? tr("WAITING FOR A CHALLENGER") : myVote ? tr("VOTED") : votedAny ? tr("VOTE CAST") : tr("TAP TO VOTE — {a}", { a: side.trackTitle.toUpperCase() })}
       </button>
@@ -9416,7 +9406,7 @@ function BattleSideCard({
             onClick={onRemove}
             disabled={removing}
             aria-label={tr("Confirm removing {a} from the battle", { a: side.trackTitle })}
-            className="mt-2 w-full rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-xs font-bold text-[var(--on-accent)] disabled:opacity-50"
+            className="min-h-11 w-full px-2 py-2 text-left text-xs font-bold text-[var(--accent)] disabled:opacity-50"
           >
             {tr("Tap again to remove")}</button>
         ) : (
@@ -9424,7 +9414,7 @@ function BattleSideCard({
             type="button"
             onClick={onAskRemove}
             aria-label={tr("Remove {a} from the battle", { a: side.trackTitle })}
-            className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 text-xs font-bold text-[var(--dim)]"
+            className="min-h-11 w-full px-2 py-2 text-left text-xs font-bold text-[var(--dim)]"
           >
             {tr("Remove from battle")}</button>
         )
@@ -9511,24 +9501,24 @@ function BattleMatchup({
   };
 
   return (
-    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="border-t border-[var(--border)] pt-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-display text-lg">{battle.genre.toUpperCase()}</h3>
-        <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("ROUND")} {battle.round}</span>
+        <h3 className="font-display text-lg">{tr(battle.genre).toUpperCase()}</h3>
+        <span className="text-[11px] font-bold text-[var(--dim)]">{tr("ROUND")} {battle.round}</span>
         {battle.status === "active" ? (
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())}  {pluralNoun(battle.totalVotes, "VOTE IN", "VOTES IN")}</span>
+          <span className="text-[11px] font-bold text-[var(--accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())}  {pluralNoun(battle.totalVotes, "VOTE IN", "VOTES IN")}</span>
         ) : (
-          <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
+          <span className="text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
         )}
       </div>
 
       {battle.status === "active" && (
-        <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+        <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
           <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote.")}</p>
       )}
 
       {decidedInfo && (
-        <div className="mt-3 flex items-start gap-2 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] px-3 py-2.5" role="status">
+        <div className="mt-3 flex items-start gap-2" role="status">
           <Trophy size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" />
           <p className="text-sm text-[#e8d9cf]">
             <span className="font-bold text-white">{decidedInfo.winnerTitle}  {tr("takes it —")} {decidedInfo.winnerVotes.toLocaleString(currentLocale())}  {tr("to")} {decidedInfo.loserVotes.toLocaleString(currentLocale())}.</span>{" "}
@@ -9559,7 +9549,7 @@ function BattleMatchup({
             removing={removeFromBattle.isPending}
           />
           <div className="flex items-center justify-center">
-            <span className="font-display flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-lg text-[var(--on-accent)]">{tr("VS")}</span>
+            <span className="font-display text-lg text-[var(--accent)]">{tr("VS")}</span>
           </div>
           <BattleSideCard
             side={chall}
@@ -9599,7 +9589,7 @@ function BattleMatchup({
             onRemove={ownsSide(champ) ? () => removeFromBattle.mutate(champ.trackId) : undefined}
             removing={removeFromBattle.isPending}
           />
-          <div className="flex items-center rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-6">
+          <div className="flex items-center py-6">
             <p className="text-sm text-[var(--dim)]">
               <span className="font-bold text-[var(--text)]">{champ.trackTitle}</span>  {tr("holds the")} {tr(battle.genre)}  {tr("crown for now — this category needs one more song before the next battle starts. When another")} {tr(battle.genre)}  {tr("track lands on the platform, it steps up as the challenger automatically.")}</p>
           </div>
@@ -9645,14 +9635,25 @@ function BattlesTab({
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
   });
   const champions = ordered.filter((b) => b.champion != null);
+  // Category charts — same as the other charts: public songs ranked by
+  // plays, top 5 in every category. Every category is listed, new ones
+  // included; a category with no songs yet says so plainly until its
+  // first song lands. No boxes around words (White, 2026-12-15).
+  const categoryCharts = GENRES.map((genre) => ({
+    genre,
+    top: tracks
+      .filter((t) => !t.profileOnly && (t.genre || "Other") === genre)
+      .sort((a, b) => b.plays - a.plays || a.id - b.id)
+      .slice(0, 5),
+  }));
 
   return (
     <section aria-label={tr("Battle of the Songs")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("BATTLE OF THE SONGS")}</h2>
-        <span className="rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{tr("FIRST TO")} {voteGoal.toLocaleString(currentLocale())}  {pluralNoun(voteGoal, "VOTE WINS", "VOTES WINS")}</span>
+        <span className="text-xs font-bold text-[var(--accent)]">{tr("FIRST TO")} {voteGoal.toLocaleString(currentLocale())}  {pluralNoun(voteGoal, "VOTE WINS", "VOTES WINS")}</span>
       </div>
-      <p className="mt-3 flex items-center gap-2 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2.5 text-sm font-bold text-[var(--on-accent)]">
+      <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
         <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote. No name needed.")}</p>
       <HowItWorks lead={tr("Every category has a champion defending the crown against a challenger — tap a song to vote.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
@@ -9660,9 +9661,17 @@ function BattlesTab({
       </HowItWorks>
 
       <div className="mt-4 grid grid-cols-3 gap-2.5">
-        <StatCard label={tr("Battles live")} value={String(stats.activeBattleCount)} sub={tr("Matchups taking votes right now")} />
-        <StatCard label={tr("Votes cast")} value={stats.battleVoteCount.toLocaleString(currentLocale())} sub={tr("Across every battle, all time")} />
-        <StatCard label={tr("Battles decided")} value={String(stats.battlesDecidedCount)} sub={tr("First to {a} takes the crown", { a: voteGoal.toLocaleString(currentLocale()) })} />
+        {[
+          { label: tr("Battles live"), value: String(stats.activeBattleCount), sub: tr("Matchups taking votes right now") },
+          { label: tr("Votes cast"), value: stats.battleVoteCount.toLocaleString(currentLocale()), sub: tr("Across every battle, all time") },
+          { label: tr("Battles decided"), value: String(stats.battlesDecidedCount), sub: tr("First to {a} takes the crown", { a: voteGoal.toLocaleString(currentLocale()) }) },
+        ].map((stat) => (
+          <div key={stat.label}>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{stat.label}</p>
+            <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{stat.value}</p>
+            <p className="mt-1 text-[11px] leading-snug text-[var(--dim)]">{stat.sub}</p>
+          </div>
+        ))}
       </div>
 
       {champions.length > 0 && (
@@ -9670,18 +9679,18 @@ function BattlesTab({
           <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" />  {tr("CURRENT CHAMPIONS")}</h3>
           <ul className="mt-3 flex flex-wrap gap-2">
             {champions.map((b) => (
-              <li key={b.id} className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-3 pr-2 text-sm">
+              <li key={b.id} className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                 <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(b.genre)}</span>
                 <span className="font-semibold">{b.champion?.trackTitle}</span>
                 <span className="text-xs text-[var(--dim)]">{tr("by")} {b.champion?.trackArtistName}</span>
-                {b.championStreak >= 2 && <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Flame size={10} /> {b.championStreak}  {tr("WINS")}</span>}
+                {b.championStreak >= 2 && <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--accent)]"><Flame size={10} /> {b.championStreak}  {tr("WINS")}</span>}
               </li>
             ))}
           </ul>
         </>
       )}
 
-      <div className="mt-6 space-y-4">
+      <div className="mt-6 space-y-8">
         {ordered.map((b) => (
           <BattleMatchup
             key={b.id}
@@ -9698,12 +9707,35 @@ function BattlesTab({
       </div>
 
       {ordered.length === 0 && (
-        <div className="mt-6 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center">
+        <div className="mt-6 py-8 text-center">
           <Swords size={28} className="mx-auto text-[var(--dim)]" />
           <p className="mt-3 text-sm text-[var(--dim)]">{tr("No battles yet — a category's battle starts as soon as it has songs on the platform. Two songs in a category and the fight is on.")}</p>
-          <button type="button" onClick={onGoListen} className="mt-4 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2 text-sm font-bold text-[var(--on-accent)]">{tr("Go to Home")}</button>
+          <button type="button" onClick={onGoListen} className="mt-2 min-h-11 px-4 py-2 text-sm font-bold text-[var(--accent)]">{tr("Go to Home")}</button>
         </div>
       )}
+
+      <h3 className="font-display mt-10 flex items-center gap-2 text-base"><BarChart3 size={18} className="text-[var(--accent)]" />  {tr("CATEGORY CHARTS")}</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Top songs in every category, by plays.")}</p>
+      <div className="mt-4 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+        {categoryCharts.map(({ genre, top }) => (
+          <div key={genre}>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--dim)]">{tr(genre)}</h4>
+            {top.length === 0 ? (
+              <p className="mt-2 text-sm text-[var(--dim)]">{tr("No songs in this category yet.")}</p>
+            ) : (
+              <ol className="mt-2 space-y-1">
+                {top.map((t, i) => (
+                  <li key={t.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1 text-sm">
+                    <span className="font-display text-base text-[var(--accent)]">#{i + 1}</span>
+                    <button type="button" onClick={() => onPlay(t)} aria-label={tr("Play {a} by {b}", { a: t.title, b: t.artistName })} className="min-h-11 min-w-0 break-words py-1 text-left font-semibold">{t.title}</button>
+                    <span className="text-xs text-[var(--dim)]">{t.artistName} · {countLabel(t.plays, "{a} play", "{a} plays", { a: t.plays.toLocaleString(currentLocale()) })}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        ))}
+      </div>
 
       <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Trophy size={18} className="text-[var(--accent)]" />  {tr("BATTLE HISTORY")}</h3>
       {results.length === 0 ? (
@@ -9711,7 +9743,7 @@ function BattlesTab({
       ) : (
         <ol className="mt-3 space-y-2">
           {results.map((r) => (
-            <li key={r.id} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+            <li key={r.id} className="border-t border-[var(--border)] py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 {r.outcome === "withdrawn" ? (
                   <p className="text-sm">
