@@ -205,6 +205,34 @@ const EMBERS = Array.from({ length: 22 }, (_, i) => ({
 const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"];
 const TIP_PRESETS = [100, 300, 500, 1000, 2000];
 
+// Battle category picker (White, 2026-12-15: "I cant see even a list of
+// nothing") — the category IS the battle category, so all 22 show as a
+// visible tappable plain-text list, never a buried dropdown. No boxes
+// around words: selected = orange, bold, underlined.
+function CategoryPicker({ value, onChange }: { value: string; onChange: (g: string) => void }) {
+  return (
+    <div>
+      <p className="text-sm font-bold">{tr("Category / Genre — this is your battle category")}</p>
+      <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Tap the category this song fights in. It also puts the song on that category's chart.")}</p>
+      <div role="radiogroup" aria-label={tr("Category / Genre — this is your battle category")} className="mt-2 grid grid-cols-2 gap-x-4">
+        {GENRES.map((g) => (
+          <button
+            key={g}
+            type="button"
+            role="radio"
+            aria-checked={value === g}
+            onClick={() => onChange(g)}
+            className={`min-h-11 py-2 text-left text-sm ${value === g ? "font-bold text-[var(--accent)] underline decoration-2 underline-offset-4" : "text-[var(--dim)]"}`}
+          >
+            {value === g ? "✓ " : ""}{tr(g)}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1 text-sm">{tr("This song's category:")} <span className="font-bold text-[var(--accent)]">{tr(value)}</span></p>
+    </div>
+  );
+}
+
 function money(cents: number): string {
   return (cents / 100).toLocaleString(currentLocale(), { style: "currency", currency: "USD" });
 }
@@ -1822,6 +1850,7 @@ export function App() {
             currentId={currentId}
             playing={playing}
             onGoListen={() => goTab("listen")}
+            onOpenArtist={(artistId) => openProfile(artistId)}
           />
         )}
 
@@ -2592,6 +2621,7 @@ function TrackRow({
   canModerate,
   highlighted,
   isOwnTrack,
+  onChangeCategory,
 }: {
   track: Track;
   championGenre?: string;
@@ -2617,6 +2647,8 @@ function TrackRow({
   highlighted?: boolean;
   // Owner viewing their own track — no tipping/boosting yourself.
   isOwnTrack?: boolean;
+  // Owner only: jump to Studio edit for this song's battle category.
+  onChangeCategory?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [libHint, setLibHint] = useState("");
@@ -2689,7 +2721,7 @@ function TrackRow({
             {track.artistName}
           </button>
           <p className="text-[11px] text-[var(--dim)]">
-            {tr(track.genre)} · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play ·", "plays ·")} {track.likes.toLocaleString(currentLocale())}  {pluralNoun(track.likes, "like ·", "likes ·")} {track.commentCount}  {pluralNoun(track.commentCount, "comment ·", "comments ·")} {track.reactions.total}  {pluralNoun(track.reactions.total, "reaction", "reactions")}</p>
+            {isOwnTrack ? <>{tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span></> : tr(track.genre)} · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play ·", "plays ·")} {track.likes.toLocaleString(currentLocale())}  {pluralNoun(track.likes, "like ·", "likes ·")} {track.commentCount}  {pluralNoun(track.commentCount, "comment ·", "comments ·")} {track.reactions.total}  {pluralNoun(track.reactions.total, "reaction", "reactions")}</p>
         </div>
         <button
           type="button"
@@ -2743,6 +2775,11 @@ function TrackRow({
           {linkCopied ? <Check size={16} /> : <Share2 size={16} className="text-[var(--accent)]" />}
           {linkCopied && tr("Link copied")}
         </button>
+        {isOwnTrack && onChangeCategory && (
+          <button type="button" onClick={onChangeCategory} className="inline-flex h-10 shrink-0 items-center px-2 text-xs font-bold text-[var(--accent)]">
+            {tr("Change category")}
+          </button>
+        )}
         <ReactionBar track={track} listenerName={listenerName} />
         <button
           type="button"
@@ -4635,6 +4672,7 @@ function ProfileView({
                   highlighted={track.id === highlightTrackId}
                   championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
                   isOwnTrack={isOwnProfile}
+                  onChangeCategory={isOwnProfile ? () => setActiveTab("studio") : undefined}
                   canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
                 />
               ))}
@@ -5132,14 +5170,11 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
             <label htmlFor="upload-title" className="text-sm font-medium">{tr("Track title")}</label>
             <input id="upload-title" {...FIELDS.uploadTrack.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("e.g. Im The Man")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
-          <div>
-            <label htmlFor="upload-genre" className="text-sm font-medium">{tr("Genre")}</label>
-            <select id="upload-genre" value={genre} onChange={(e) => setGenre(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-              {GENRES.map((g) => (
-                <option key={g} value={g}>{tr(g)}</option>
-              ))}
-            </select>
-          </div>
+          <CategoryPicker value={genre} onChange={setGenre} />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+            <span><span className="font-bold">{tr("Enter this song in {a} battles", { a: tr(genre) })}</span> <span className="text-[var(--dim)]">{tr("Battle of the Songs is opt-in — leave this off and the song never fights for a crown. You can turn it on later from Manage Tracks.")}</span></span>
+          </label>
           <div>
             <label htmlFor="upload-description" className="text-sm font-medium">{tr("Description (optional)")}</label>
             <textarea id="upload-description" {...FIELDS.uploadTrack.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
@@ -5156,10 +5191,6 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
              {tr("Explicit lyrics")}</label>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
-            <span><span className="font-bold">{tr("Enter this song in battles")}</span> <span className="text-[var(--dim)]">{tr("Battle of the Songs is opt-in — leave this off and the song never fights for a crown. You can turn it on later from Manage Tracks.")}</span></span>
-          </label>
           <label className="flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
             <input type="checkbox" aria-label={tr("I confirm I own this music or have the rights to upload it")} checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
             <span><span className="font-bold">{tr("I own this music or have the rights to upload it.")}</span> <span className="text-[var(--dim)]">{tr("No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.")}</span></span>
@@ -5221,8 +5252,11 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
               <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 rounded object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{track.title}</p>
-                <p className="text-xs text-[var(--dim)]">{track.artistName} · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play", "plays")}</p>
+                <p className="text-xs text-[var(--dim)]">{track.artistName} · {tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span> · {track.plays.toLocaleString(currentLocale())}  {pluralNoun(track.plays, "play", "plays")}</p>
               </div>
+              <button type="button" onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="min-h-11 shrink-0 px-1 py-2 text-xs font-bold text-[var(--accent)]">
+                {tr("Change category")}
+              </button>
               <button type="button" aria-label={tr("Edit {a}", { a: track.title })} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="p-2 text-[var(--dim)]">
                 <Pencil size={17} />
               </button>
@@ -6193,10 +6227,15 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
   const [genre, setGenre] = useState(track.genre);
   const [description, setDescription] = useState(track.description);
   const [explicit, setExplicit] = useState(track.explicit);
+  const [battleOptIn, setBattleOptIn] = useState(track.battleOptIn);
   const [error, setError] = useState("");
 
   const update = useMutation({
-    mutationFn: () => api.updateTrack({ id: track.id, title: title.trim(), genre, description: description.trim(), explicit }),
+    mutationFn: async () => {
+      const result = await api.updateTrack({ id: track.id, title: title.trim(), genre, description: description.trim(), explicit });
+      if (battleOptIn !== track.battleOptIn) await api.setTrackBattleOptIn({ trackId: track.id, battleOptIn });
+      return result;
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
       onDone();
@@ -6220,14 +6259,11 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
           <label htmlFor={`track-title-${track.id}`} className="text-sm font-medium">{tr("Title")}</label>
           <input id={`track-title-${track.id}`} {...FIELDS.updateTrack.title} value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
         </div>
-        <div>
-          <label htmlFor={`track-genre-${track.id}`} className="text-sm font-medium">{tr("Genre")}</label>
-          <select id={`track-genre-${track.id}`} value={genre} onChange={(e) => setGenre(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-            {GENRES.map((g) => (
-              <option key={g} value={g}>{tr(g)}</option>
-            ))}
-          </select>
-        </div>
+        <CategoryPicker value={genre} onChange={setGenre} />
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+          <span><span className="font-bold">{tr("Enter this song in {a} battles", { a: tr(genre) })}</span> <span className="text-[var(--dim)]">{tr("Changing the category moves this song's battle and chart spot to the new category when you save.")}</span></span>
+        </label>
         <div>
           <label htmlFor={`track-desc-${track.id}`} className="text-sm font-medium">{tr("Description")}</label>
           <textarea id={`track-desc-${track.id}`} {...FIELDS.updateTrack.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
@@ -9686,6 +9722,7 @@ function BattlesTab({
   currentId,
   playing,
   onGoListen,
+  onOpenArtist,
 }: {
   viewerArtistId: number | null;
   battles: Battle[];
@@ -9698,13 +9735,13 @@ function BattlesTab({
   currentId: number | null;
   playing: boolean;
   onGoListen: () => void;
+  onOpenArtist: (artistId: number) => void;
 }) {
   const ordered = [...battles].sort((a, b) => {
     const ia = GENRES.indexOf(a.genre);
     const ib = GENRES.indexOf(b.genre);
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
   });
-  const champions = ordered.filter((b) => b.champion != null);
   // Category charts — same as the other charts: public songs ranked by
   // plays, top 5 in every category. Every category is listed, new ones
   // included; a category with no songs yet says so plainly until its
@@ -9725,6 +9762,7 @@ function BattlesTab({
       </div>
       <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
         <MousePointerClick size={18} className="shrink-0" />  {tr("TAP A SONG TO VOTE — tap the champion or the challenger, that's your vote. No name needed.")}</p>
+      <p className="mt-2 text-sm text-[#cfcfd4]"><span className="font-bold text-white">{tr("Want your song in a battle?")}</span> {tr("Put your song in a category: Profile → your song → Change category → pick your category → battles on. New song? The category list is right on the upload form.")}</p>
       <HowItWorks lead={tr("Every category has a champion defending the crown against a challenger — tap a song to vote.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — just tap the song, no name needed — and the first song to")} {voteGoal.toLocaleString(currentLocale())}  {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span>  {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
@@ -9744,21 +9782,37 @@ function BattlesTab({
         ))}
       </div>
 
-      {champions.length > 0 && (
-        <>
-          <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" />  {tr("CURRENT CHAMPIONS")}</h3>
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {champions.map((b) => (
-              <li key={b.id} className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(b.genre)}</span>
-                <span className="font-semibold">{b.champion?.trackTitle}</span>
-                <span className="text-xs text-[var(--dim)]">{tr("by")} {b.champion?.trackArtistName}</span>
-                {b.championStreak >= 2 && <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--accent)]"><Flame size={10} /> {b.championStreak}  {tr("WINS")}</span>}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <h3 className="font-display mt-6 flex items-center gap-2 text-base"><Crown size={18} className="text-[var(--accent)]" />  {tr("WINNERS CIRCLE")}</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Every category's champion, holding their crown right now. Open crowns are waiting for a song to claim them.")}</p>
+      <ul className="mt-3 grid gap-x-8 sm:grid-cols-2">
+        {GENRES.map((genre) => {
+          const battle = ordered.find((b) => b.genre === genre);
+          const champ = battle?.champion ?? null;
+          const champTrack = champ ? tracks.find((t) => t.id === champ.trackId) : undefined;
+          return (
+            <li key={genre} className="border-t border-[var(--border)] py-2.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(genre)}</p>
+              {champ ? (
+                <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <Crown size={14} className="shrink-0 self-center text-[var(--accent)]" />
+                  <button type="button" onClick={() => { if (champTrack) onPlay(champTrack); }} aria-label={tr("Play {a} by {b}", { a: champ.trackTitle, b: champ.trackArtistName })} className="min-h-11 break-words py-1 text-left font-bold">{champ.trackTitle}</button>
+                  <span className="text-xs text-[var(--dim)]">{tr("by")}</span>
+                  {champTrack ? (
+                    <button type="button" onClick={() => onOpenArtist(champTrack.artistId)} className="min-h-11 py-1 text-left text-sm font-semibold text-[var(--accent)]">{champ.trackArtistName}</button>
+                  ) : (
+                    <span className="text-sm font-semibold">{champ.trackArtistName}</span>
+                  )}
+                  {battle && battle.championStreak >= 1 && (
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--accent)]"><Flame size={10} /> {countLabel(battle.championStreak, "{a} straight win", "{a} straight wins", { a: battle.championStreak.toLocaleString(currentLocale()) })}</span>
+                  )}
+                </p>
+              ) : (
+                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{tr("No champion yet — crown is open")}</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
 
       <div className="mt-6 space-y-8">
         {ordered.map((b) => (
