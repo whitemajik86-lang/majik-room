@@ -271,7 +271,7 @@ function ShareLinkButton({ path, title, text, label }: { path: string; title: st
     <button
       type="button"
       onClick={() => void share()}
-      className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+      className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
     >
       {copied ? <Check size={16} className="text-[var(--accent)]" /> : <Share2 size={16} className="text-[var(--accent)]" />}
       {copied ? tr("Link copied") : label}
@@ -2095,6 +2095,29 @@ function LiveBadge() {
   );
 }
 
+// One clear state per queue item, never contradictory badges:
+// waiting submission = WAITING — MUST PLAY, playing = PLAYING NOW,
+// done = PLAYED ✓ only (the must-play promise is kept, badge retired).
+function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isSubmission: boolean; submittedBy: string; boostTotalCents: number } }) {
+  return (
+    <>
+      {q.isCurrent && <span className="shrink-0 whitespace-nowrap rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white">{tr("PLAYING NOW")}</span>}
+      {!q.isCurrent && q.played && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PLAYED ✓")}</span>}
+      {!q.isCurrent && !q.played && q.isSubmission && (
+        <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+          {tr("WAITING — MUST PLAY")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
+        </span>
+      )}
+      {q.isCurrent && q.isSubmission && (
+        <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+          {tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
+        </span>
+      )}
+      {q.boostTotalCents > 0 && <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
+    </>
+  );
+}
+
 // Home tab, per White's order (2026-12-14): sign-up/login up top, then the
 // rules of the platform — simple n sweet. No artist directory on the front
 // page; everything an artist does lives on their profile, and discovery
@@ -2448,7 +2471,7 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
   if (isFollowing) {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => unfollow.mutate()} disabled={unfollow.isPending} aria-label={tr("Unfollow {a}", { a: artist.name })} className={`inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] font-bold text-[var(--on-accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-sm"}`}>
+        <button type="button" onClick={() => unfollow.mutate()} disabled={unfollow.isPending} aria-label={tr("Unfollow {a}", { a: artist.name })} className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] bg-[var(--accent)] font-bold text-[var(--on-accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}>
           <UserCheck size={15} />  {tr("Following ·")} {artist.followerCount}
         </button>
         <span className="text-xs text-[var(--dim)]">{tr("Tap to unfollow")}</span>
@@ -2467,7 +2490,7 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
             if (myName) { follow.mutate(myName); } else { setShowNameForm((v) => !v); }
           }}
           disabled={follow.isPending}
-          className={`inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--accent)] font-bold text-[var(--accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-sm"}`}
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] border border-[var(--accent)] font-bold text-[var(--accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
         >
           <UserPlus size={15} />  {tr("Follow ·")} {artist.followerCount}
         </button>
@@ -2596,7 +2619,7 @@ function TrackRow({
               <span className="ml-2 rounded-full border border-[var(--accent)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
             )}
             {championGenre && (
-              <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}  {tr("CHAMPION")}</span>
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[#1a0f08] px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}{" "}{tr("CHAMPION")}</span>
             )}
           </p>
           <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
@@ -2635,10 +2658,10 @@ function TrackRow({
         </button>
         {!isOwnTrack && (
           <>
-            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
               <BadgeDollarSign size={16} /> {tr("Tip")}
             </button>
-            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--accent)] px-3.5 text-xs font-bold text-[var(--accent)]">
               <Zap size={16} /> {tr("Boost")}
             </button>
           </>
@@ -3065,7 +3088,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
         <div key={c.genre} className="mb-2 flex items-center gap-3 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[#1a0f08] px-3 py-2.5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><Crown size={20} /></span>
           <div className="min-w-0 flex-1">
-            <p className="font-display text-sm text-white">{tr(c.genre).toUpperCase()}  {tr("BATTLE CHAMPION")}</p>
+            <p className="font-display text-sm text-white">{tr(c.genre).toUpperCase()}{" "}{tr("BATTLE CHAMPION")}</p>
             <p className="break-words text-xs text-[#e8d9cf]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""}  {tr("· crown sits on this profile while they defend it")}</p>
           </div>
           <Trophy size={18} className="shrink-0 text-[var(--accent)]" />
@@ -3083,7 +3106,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
                 <Crown size={13} />
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-bold">{tr(c.genre)} {tr("BATTLE CHAMPION")}</span>
+                <span className="block truncate text-xs font-bold">{tr(c.genre)}{" "}{tr("BATTLE CHAMPION")}</span>
                 <span className="block text-[11px] leading-snug text-[var(--dim)]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""}</span>
               </span>
             </li>
@@ -4321,7 +4344,7 @@ function ProfileView({
                   <h3 className="font-display break-words text-lg leading-tight">{artist.name}</h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}  {tr("CHAMPION")}</span>}
+                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]"><Crown size={11} /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}{" "}{tr("CHAMPION")}</span>}
                       {artist.isFounder && <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-accent)]">{tr("FOUNDER")}</span>}
                       {artist.isHost && <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span>}
                     </div>
@@ -4338,7 +4361,7 @@ function ProfileView({
                   label={tr("Share profile")}
                 />
                 {!isOwnProfile && (
-                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex items-center gap-1 rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
+                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] bg-[var(--accent)] px-3 py-2 text-sm font-bold text-[var(--on-accent)]">
                     <BadgeDollarSign size={16} />  {tr("Tip")} {artist.name.split(" ")[0]}
                   </button>
                 )}
@@ -4346,7 +4369,7 @@ function ProfileView({
                   <button
                     type="button"
                     onClick={() => { if (viewer) onMessage(artist.id); else onNeedLogin(); }}
-                    className="inline-flex items-center gap-1 rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--radius)] border border-[var(--border)] px-3 py-2 text-sm font-semibold"
                   >
                     <MessageCircle size={16} className="text-[var(--accent)]" />  {tr("Message")}</button>
                 )}
@@ -6451,10 +6474,10 @@ function LiveTab({
             <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR STATION")}</p>
             <p className="flex flex-wrap items-center gap-2 font-semibold">
               {myStation.stationName || myStation.name}
-              {myStation.isLive && <LiveBadge />}
+              {(myStation.isLive || mySession) && <LiveBadge />}
             </p>
             <p className="break-words text-xs text-[var(--dim)]">
-              {myStation.isLive
+              {myStation.isLive || mySession
                 ? mySession
                   ? tr("You're live right here — manage your station from the host console.")
                   : tr("You're live on your stream — manage your station from the host console.")
@@ -6466,7 +6489,7 @@ function LiveTab({
             onClick={scrollToHostConsole}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#e8112d] px-4 py-2.5 text-sm font-bold text-white"
           >
-            <RadioTower size={16} /> {myStation.isLive ? tr("Manage station") : tr("Go live")}
+            <RadioTower size={16} /> {myStation.isLive || mySession ? tr("Manage station") : tr("Go live")}
           </button>
           {myWaitingSubmissions.length > 0 && (
             <div className="w-full border-t border-[var(--border)] pt-2">
@@ -6475,9 +6498,10 @@ function LiveTab({
               </p>
               <ul className="mt-1 space-y-1">
                 {myWaitingSubmissions.map((sub) => (
-                  <li key={sub.id} className="break-words text-sm">
-                    <span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
-                    <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span>
+                  <li key={sub.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
+                    <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
                   </li>
                 ))}
               </ul>
@@ -6534,7 +6558,7 @@ function LiveTab({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     {artist.stationName || artist.name} <LiveBadge />
-                    {session && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                    {session && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                     {session?.autoDj && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]"><Bot size={10} />  {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
@@ -6619,8 +6643,8 @@ function LiveTab({
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 font-semibold">
                       {artist.stationName || artist.name}
-                      <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
-                      {status.limitReached && <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
+                      <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
+                      {status.limitReached && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
                     </p>
                     <p className="break-words text-xs text-[var(--dim)]">
                       {artist.name}  {tr("· offline — submissions queue up for their next live show")} {pendingCount > 0 && <> · {pendingCount}  {tr("waiting")}</>}
@@ -6669,7 +6693,7 @@ function LiveTab({
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 font-semibold">
                   {a.stationName || a.name} {a.isLive && <LiveBadge />}
-                  {offlineAccepting && <span className="rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                  {offlineAccepting && <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                 </p>
                 <p className="break-words text-xs text-[var(--dim)]">
                   {a.name} · {a.trackCount}  {tr("tracks ·")} {a.followerCount}  {tr("followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
@@ -7682,7 +7706,7 @@ function LiveRoom({
             aria-label={hostArtist ? tr("Tip {a}", { a: hostArtist.name }) : tr("Tip the host")}
             onClick={() => { if (hostArtist) onTip(hostArtist, currentTrack); }}
             disabled={!hostArtist}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50 sm:flex-none"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] bg-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--on-accent)] disabled:opacity-50 sm:flex-none"
           >
             <BadgeDollarSign size={17} /> {tr("Tip the host")}
           </button>
@@ -7691,7 +7715,7 @@ function LiveRoom({
             aria-label={currentTrack ? tr("Boost {a} onto a host station", { a: currentTrack.title }) : tr("Boost this song")}
             onClick={() => { if (currentTrack) onBoost(currentTrack, session.hostArtistId); }}
             disabled={!currentTrack}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[var(--radius)] border border-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50 sm:flex-none"
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--accent)] px-4 py-2.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50 sm:flex-none"
           >
             <Zap size={17} /> {tr("Boost this song")}
           </button>
@@ -7717,10 +7741,7 @@ function LiveRoom({
               <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
                 <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                 <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
-                {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white">{tr("PLAYING NOW")}</span>}
-                {!q.isCurrent && q.played && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide">{tr("Played")}</span>}
-                {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
-                {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}</span>}
+                <QueueStateBadges q={q} />
               </li>
             ))}
           </ul>
@@ -7893,7 +7914,7 @@ function GoLivePanel({
       <div className="flex flex-wrap items-center gap-2">
         <RadioTower size={20} className="text-[#ff4d5e]" />
         <h3 className="font-display text-lg">{tr("GO LIVE — HOST CONSOLE")}</h3>
-        {host?.isLive && <LiveBadge />}
+        {(host?.isLive || session) && <LiveBadge />}
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Your station, your room. Go live")} <span className="font-bold text-white">{tr("right here")}</span>  {tr("and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.")}</p>
@@ -7935,7 +7956,7 @@ function GoLivePanel({
             </div>
           </LiveSection>
 
-          {!host?.isLive && (
+          {!host?.isLive && !session && (
             <LiveSection
               id="console-go-live"
               className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
@@ -7985,7 +8006,7 @@ function GoLivePanel({
             </LiveSection>
           )}
 
-          {host?.isLive && session && (
+          {(host?.isLive || session) && session && (
             <div className="rounded-[var(--radius)] border border-[#e8112d] bg-[#1c0509] p-4">
               <p className="flex flex-wrap items-center gap-2 font-bold text-white">{tr("You're live right here")} <LiveBadge /></p>
 
@@ -8078,10 +8099,7 @@ function GoLivePanel({
                     <li key={q.id} className={`flex flex-wrap items-center gap-2 rounded-[var(--radius)] px-2.5 py-2 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : "bg-[var(--surface)] text-[#d8d8dc]"}`}>
                       <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                       <span className="min-w-0 flex-1 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
-                      {q.isSubmission && <span className="shrink-0 rounded-full border border-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}  {tr("— MUST PLAY")}</span>}
-                      {q.boostTotalCents > 0 && <span className="shrink-0 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-accent)]">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
-                      {q.isCurrent && <span className="shrink-0 rounded-full bg-[#e8112d] px-2 py-0.5 text-[11px] font-bold text-white">{tr("PLAYING NOW")}</span>}
-                      {!q.isCurrent && q.played && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{tr("Played")}</span>}
+                      <QueueStateBadges q={q} />
                       {!q.isCurrent && (
                         <button type="button" aria-label={tr("Play {a} now", { a: q.trackTitle ?? "track" })} onClick={() => { setError(""); playItemMut.mutate(q.id); }} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]">
                           <Play size={14} className="ml-0.5" />

@@ -1069,6 +1069,8 @@ const dict: Record<string, string> = {
  "Voted in Battle of the Songs": "A voté dans Battle des chansons",
  "Votes cast": "Votes exprimés",
  "WAITING": "EN ATTENTE",
+  "WAITING — MUST PLAY": "EN ATTENTE — À DIFFUSER",
+  "PLAYED ✓": "DIFFUSÉ ✓",
  "WAITING FOR A CHALLENGER": "EN ATTENTE D’UN CHALLENGER",
  "WINS": "VICTOIRES",
  "WITH US": "CHEZ NOUS",

@@ -1273,6 +1273,12 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const shopOrderRows = topByIdDesc(allShopOrders, 100);
   const allLiveSessionRows = await db.select().from(schema.liveSessions);
   const liveSessionRows = allLiveSessionRows.filter((s) => s.status === "live").sort((a, b) => b.id - a.id);
+  // ONE live state for every indicator: a station is on air when its
+  // isLive flag is set (external stream) OR it has a live on-platform
+  // session. Deriving both from this set keeps the ON AIR badge, the
+  // header count, and the station card from ever contradicting.
+  const liveSessionHostIds = new Set(liveSessionRows.map((s) => s.hostArtistId));
+  const stationOnAir = (a: { id: number; isLive: number }) => a.isLive === 1 || liveSessionHostIds.has(a.id);
   const liveListenerRows = await db
     .select()
     .from(schema.liveListeners)
@@ -1383,7 +1389,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       tiktokUrl: a.tiktokUrl ?? "",
       youtubeUrl: a.youtubeUrl ?? "",
       spotifyUrl: a.spotifyUrl ?? "",
-      isLive: a.isLive === 1,
+      isLive: stationOnAir(a),
       liveTitle: a.liveTitle ?? "",
       liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
       acceptOfflineSubmissions: a.acceptOfflineSubmissions === 1,
@@ -1746,7 +1752,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // made while that host is on air. Requests from ended shows stay out:
   // they were for that show, and the board starts fresh next time.
   const liveSessionIds = new Set(liveSessionRows.map((s) => s.id));
-  const liveHostIds = new Set(artistRows.filter((a) => a.isLive === 1).map((a) => a.id));
+  const liveHostIds = new Set(artistRows.filter((a) => stationOnAir(a)).map((a) => a.id));
   const songRequests: z.infer<typeof songRequestOut>[] = [];
   for (const r of songRequestRows) {
     const sessionLive = r.sessionId != null && liveSessionIds.has(r.sessionId);
@@ -2476,7 +2482,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       artistTipsCents: viewerIsFounder ? artistTipsTotal : 0,
       hostCount,
       hostMrrCents: viewerIsFounder ? hostMrrCents : 0,
-      liveNowCount: artistRows.filter((a) => a.isLive === 1).length,
+      liveNowCount: artistRows.filter((a) => stationOnAir(a)).length,
       listeningNowCount: liveSessionRows.reduce((sum, s) => sum + (listeningNowBySession.get(s.id) ?? 0), 0),
       autoDjCount: liveSessionRows.filter((s) => s.autoDj === 1).length,
       pendingReports: viewerIsFounder
