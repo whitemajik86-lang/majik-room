@@ -2282,7 +2282,12 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         trackTitle: track ? track.title : null,
         trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
         submittedBy: s.submittedBy ?? "",
-        status: s.status,
+        // A 'queued' row whose host has no live session is stranded, not
+        // in a queue: report it as waiting ('pending') so every waiting
+        // list shows it. (2026-12-15: two real submissions stayed
+        // invisible after migration 0035's guards skipped them; derived
+        // state can't be skipped.) Migration 0036 also flips the rows.
+        status: s.status === "queued" && !liveSessionHostIds.has(s.hostArtistId) ? "pending" : s.status,
         createdAt: s.createdAt.toISOString(),
       };
     }),
@@ -2550,7 +2555,6 @@ async function settleSessionSubmissions(db: Db, session: typeof schema.liveSessi
     .where(eq(schema.liveQueueItems.sessionId, session.id))
     .orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
   const submissions = queue.filter((q) => q.isSubmission === 1);
-  if (submissions.length === 0) return;
   // Offline rows this host had moved into a live queue ('queued').
   // Each queue item consumes at most one matching row (same track +
   // submitter), so duplicate submissions of one track settle one by one.
@@ -2560,10 +2564,13 @@ async function settleSessionSubmissions(db: Db, session: typeof schema.liveSessi
     .where(and(eq(schema.offlineSubmissions.hostArtistId, session.hostArtistId), eq(schema.offlineSubmissions.status, "queued")))
     .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
   const existingTrackIds = new Set(
-    (await db.select({ id: schema.tracks.id }).from(schema.tracks).where(inArray(schema.tracks.id, submissions.map((q) => q.trackId)))).map((t) => t.id),
+    submissions.length === 0
+      ? []
+      : (await db.select({ id: schema.tracks.id }).from(schema.tracks).where(inArray(schema.tracks.id, submissions.map((q) => q.trackId)))).map((t) => t.id),
   );
+  const normName = (n: string | null) => (n ?? "").trim().toLowerCase();
   for (const item of submissions) {
-    const matchIdx = queuedRows.findIndex((r) => r.trackId === item.trackId && r.submittedBy === item.submittedBy);
+    const matchIdx = queuedRows.findIndex((r) => r.trackId === item.trackId && normName(r.submittedBy) === normName(item.submittedBy));
     const match = matchIdx >= 0 ? queuedRows.splice(matchIdx, 1)[0] : undefined;
     if (item.played === 1) {
       // Played = promise kept. Drop the offline row so it can never
@@ -2584,6 +2591,11 @@ async function settleSessionSubmissions(db: Db, session: typeof schema.liveSessi
         status: "pending",
       });
     }
+  }
+  // Any 'queued' row no queue item claimed (name drift, purged queue,
+  // duplicate) goes back to waiting — never stranded invisible.
+  for (const row of queuedRows) {
+    await db.update(schema.offlineSubmissions).set({ status: "pending" }).where(eq(schema.offlineSubmissions.id, row.id));
   }
 }
 
@@ -2820,7 +2832,12 @@ async function submissionCounts(
   const pendingOffline = await db
     .select()
     .from(schema.offlineSubmissions)
-    .where(and(eq(schema.offlineSubmissions.hostArtistId, hostArtistId), eq(schema.offlineSubmissions.status, "pending")));
+    .where(
+      and(
+        eq(schema.offlineSubmissions.hostArtistId, hostArtistId),
+        session ? eq(schema.offlineSubmissions.status, "pending") : inArray(schema.offlineSubmissions.status, ["pending", "queued"]),
+      ),
+    );
   let liveItems: (typeof schema.liveQueueItems.$inferSelect)[] = [];
   if (session) {
     liveItems = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
@@ -4055,10 +4072,13 @@ export const Actions = {
         // new live queue in arrival order — the fairness rule still
         // applies, so they must be played. A submission for a track that
         // no longer exists is dropped instead of blocking the queue.
+        // 'queued' rows here are stranded from an earlier show (this
+        // session just started, nothing is in its queue yet) — they
+        // join too, so a waiting submission can never be skipped.
         const pendingOffline = await db
           .select()
           .from(schema.offlineSubmissions)
-          .where(and(eq(schema.offlineSubmissions.hostArtistId, args.artistId), eq(schema.offlineSubmissions.status, "pending")))
+          .where(and(eq(schema.offlineSubmissions.hostArtistId, args.artistId), inArray(schema.offlineSubmissions.status, ["pending", "queued"])))
           .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
         if (pendingOffline.length > 0) {
           const existingTrackIds = new Set(
