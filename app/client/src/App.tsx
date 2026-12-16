@@ -7009,11 +7009,10 @@ function LiveTab({
     <section aria-label={tr("Live stations")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
-        {liveArtists.length > 0 && <LiveBadge />}
-        <span className="text-sm text-[var(--dim)]">{liveArtists.length} {tr(liveArtists.length === 1 ? "station" : "stations")} {tr("on air")}</span>
+        <span className="text-sm text-[var(--dim)]">{liveArtists.length} {tr(liveArtists.length === 1 ? "station" : "stations")}</span>
         {sessions.length > 0 && (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
-            <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("LISTENING NOW")}</span>
+            <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("listening now")}</span>
         )}
       </div>
       {tunedSession && (
@@ -7023,15 +7022,13 @@ function LiveTab({
         <div className="mt-4 p-4 text-center">
           <RadioTower size={28} className="mx-auto text-[var(--dim)]" />
           <p className="mt-2 font-semibold">{tr("That stream has ended.")}</p>
-          <p className="mt-1 text-sm text-[var(--dim)]">{tr("The host signed off — catch the next one on the Live Now list below.")}</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">{tr("The host signed off — catch the next one below.")}</p>
           <button type="button" onClick={onLeave} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Back to the list")}</button>
         </div>
       )}
 
-      {/* LIVE NOW list */}
-      <h3 className="font-display mt-6 text-lg">{liveArtists.length > 0 ? tr("LIVE NOW — WHO'S ON AIR") : tr("STATIONS — WHO'S ON AIR")}</h3>
       {liveArtists.length === 0 && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nobody's live right now.")}</p>
+        <p className="mt-4 text-sm text-[var(--dim)]">{tr("Nobody's live right now.")}</p>
       )}
       <ul className="mt-3 space-y-3">
         {liveArtists.map((artist) => {
@@ -7055,12 +7052,11 @@ function LiveTab({
                   <p className="text-xs text-[var(--dim)]">
                     {artist.name}
                     {artist.liveTitle && <> · “{artist.liveTitle}”</>}
-                    {artist.liveStartedAt && <> {tr("· on air since")} {new Date(artist.liveStartedAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</>}
+                    {artist.liveStartedAt && <> · {new Date(artist.liveStartedAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</>}
                   </p>
                   {session && (
                     <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
-                      {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : tr("Live on this platform · ")}
-                      {session.autoDj && <>{tr("Auto DJ is running this station ·")}{" "}</>}
+                      {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : null}
                       {countLabel(upNext, "{a} track to play ·", "{a} tracks to play ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow} {tr("listening now")}</span> · {session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")} {tr("total")} {pendingRequests > 0 && <> · {pendingRequests} {tr(pendingRequests === 1 ? "song request" : "song requests")} {tr("waiting")}</>}
                     </p>
                   )}
@@ -8207,14 +8203,13 @@ function LiveRoom({
     <div className="mt-4 p-4">
       <audio ref={audioRef} preload="auto" className="hidden" />
       <div className="flex flex-wrap items-center gap-2">
-        <LiveBadge />
         <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}</h3>
         {session.autoDj && (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Bot size={11} />  {tr("AUTO DJ ON")}</span>
         )}
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
-          <Headphones size={11} /> {listeningNow}  {tr("LISTENING NOW")}</span>
+          <Headphones size={11} /> {listeningNow}  {tr("listening now")}</span>
         <span className="text-xs text-[#f0d4d8]">{session.tunedInCount} {pluralNoun(session.tunedInCount, "tune-in total", "tune-ins total")}</span>
         <button type="button" onClick={onLeave} className="ml-auto px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
       </div>
@@ -8224,7 +8219,7 @@ function LiveRoom({
         id="room-now-playing"
         className="mt-3 p-3"
         titleClassName="text-[11px] font-bold uppercase tracking-wider text-[#ff4d5e]"
-        title={current ? tr("Now playing — live") : tr("On air")}
+        title={tr("Now playing")}
         icon={
           current && audible ? (
             <span className="flex h-3 shrink-0 items-end gap-[2px]" aria-hidden="true">
@@ -8524,8 +8519,7 @@ function GoLivePanel({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <RadioTower size={20} className="text-[#ff4d5e]" />
-        <h3 className="font-display text-lg">{liveState === "off" ? tr("GO LIVE — HOST CONSOLE") : tr("YOU'RE ON AIR — HOST CONSOLE")}</h3>
-        {liveState !== "off" && <LiveBadge />}
+        <h3 className="font-display text-lg">{tr("YOUR STATION")}</h3>
         {liveState !== "off" && (
           <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-2 text-sm font-bold text-[#ff5a6e] disabled:opacity-50">
             <Square size={14} /> {endLiveMut.isPending ? tr("Ending…") : tr("End stream")}
@@ -8594,7 +8588,7 @@ function GoLivePanel({
                   </button>
                   <button type="button" aria-pressed={mode === "external"} onClick={() => setMode("external")} className={` p-3 text-left ${mode === "external" ? " bg-[#e8112d14]" : " "}`}>
                     <span className="flex items-center gap-2 font-bold"><Video size={16} className="text-[#ff4d5e]" /> {tr("On Twitch / TikTok / YouTube")}</span>
-                    <span className="mt-1 block text-xs text-[var(--dim)]">{tr("You stream on your own channel. Your station shows LIVE NOW here and sends listeners to your stream links.")}</span>
+                    <span className="mt-1 block text-xs text-[var(--dim)]">{tr("You stream on your own channel. Your station shows here and sends listeners to your stream links.")}</span>
                   </button>
                 </div>
               </div>
@@ -8620,10 +8614,9 @@ function GoLivePanel({
               id={`${surface}-console-live-external`}
               className="p-4"
               titleClassName="font-bold text-white"
-              title={tr("You're live on your stream")}
-              badge={<LiveBadge />}
+              title={tr("Your stream")}
             >
-              <p className="text-sm text-[#f0d4d8]">{tr("Your station is on the LIVE NOW list, sending listeners to your channels:")}</p>
+              <p className="text-sm text-[#f0d4d8]">{tr("Listeners go to your channels:")}</p>
               <p className="mt-2">{host && <StreamLinkButtons artist={host} showWatchLabel />}</p>
               <p className="mt-2 text-sm text-[#f0d4d8]">{tr("End the stream from the top of this console when you're done. No stats for external streams — your channel keeps its own numbers.")}</p>
             </LiveSection>
