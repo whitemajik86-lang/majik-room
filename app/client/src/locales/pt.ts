@@ -1913,5 +1913,17 @@ const dict: Record<string, string> = {
  " · your station": " · sua estação",
  "HOST CONSOLE": "CONSOLE DO ANFITRIÃO",
  "Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep": "Comande ao vivo daqui, defina seus próprios preços de impulso e regras de envio, e veja os impulsos chegarem. Um impulso coloca uma faixa na sua estação em destaque no topo com reprodução garantida — você fica com",
+ "SUBMIT A TRACK TO {a}": "ENVIE UMA MÚSICA PARA {a}",
+ "Station: {a}": "Estação: {a}",
+ "Your station: {a}": "Sua estação: {a}",
+ "{a} station": "Estação de {a}",
+ "“{a}” by {b}": "“{a}” de {b}",
+ "{a} now follows {b}": "{a} agora segue {b}",
+ "{a} vote · {b} to go": "{a} voto · faltam {b}",
+ "{a} votes · {b} to go": "{a} votos · faltam {b}",
+ "You're the only host right now, so your station is the only one listed. Other stations show here as soon as another host joins.": "Você é o único anfitrião agora, então sua estação é a única da lista. Outras estações aparecem aqui assim que outro anfitrião entrar.",
+ "Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%, platform takes {c}%.": "Músicas e merch de {a} — cada item tem o preço que eles escolheram. O artista fica com {b}%, a plataforma com {c}%.",
+ "{a} holds the {b} crown for now — this category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.": "{a} detém a coroa de {b} por enquanto — esta categoria precisa de mais uma música antes da próxima batalha. Quando outra música de {b} chegar à plataforma, ela entra como desafiante automaticamente.",
+ "On for every host — turn it off anytime. While it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.": "Ligado para todo anfitrião — desligue quando quiser. Enquanto estiver ligado, sua estação mostra ACEITANDO ENVIOS na aba Ao vivo mesmo fora do ar.",
 };
 export default dict;

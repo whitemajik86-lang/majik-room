@@ -1656,7 +1656,7 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
       priceCents: HOST_PRICE_CENTS,
       status: "pending_stripe",
     });
-    await db.update(schema.artists).set({ isHost: 1 }).where(eq(schema.artists.id, g.artistId));
+    await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, g.artistId));
   }
   return grants;
 }
@@ -3867,7 +3867,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
           stripeSessionId: sessionId,
         });
       }
-      await db.update(schema.artists).set({ isHost: 1, stationName: meta.stationName ?? "" }).where(eq(schema.artists.id, artistId));
+      await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: meta.stationName ?? "" }).where(eq(schema.artists.id, artistId));
     }
     return;
   }
@@ -3879,7 +3879,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     const sub = rows[0];
     if (sub && sub.status !== "cancelled") {
       await db.update(schema.hostSubscriptions).set({ status: "active" }).where(eq(schema.hostSubscriptions.id, sub.id));
-      await db.update(schema.artists).set({ isHost: 1 }).where(eq(schema.artists.id, sub.artistId));
+      await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, sub.artistId));
     }
     return;
   }
@@ -4345,7 +4345,7 @@ export const Actions = {
         return { id: live?.id ?? 0, status: "checkout", priceCents: HOST_PRICE_CENTS, checkoutUrl: checkout.url };
       }
       if (live) {
-        await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+        await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
         ctx.invalidateQueries();
         return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null };
       }
@@ -4362,7 +4362,7 @@ export const Actions = {
         })
         .returning();
       if (!row) throw new Error("becomeHost: insert returned no rows");
-      await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+      await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
       ctx.invalidateQueries();
       return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null };
     },
@@ -4435,7 +4435,7 @@ export const Actions = {
         })
         .returning();
       if (!row) throw new Error("grantFreeHostMonth: insert returned no rows");
-      await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+      await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
       ctx.invalidateQueries();
       return { id: row.id, endsAt: row.endsAt.toISOString() };
     },

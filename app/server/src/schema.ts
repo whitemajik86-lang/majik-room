@@ -24,7 +24,7 @@ export const artists = sqliteTable("artists", {
   // default — the host opts in from their own profile. Offline
   // submissions queue in `offline_submissions` and join the live queue
   // the next time the host goes live on the platform.
-  acceptOfflineSubmissions: integer("accept_offline_submissions").notNull().default(0),
+  acceptOfflineSubmissions: integer("accept_offline_submissions").notNull().default(1),
   // Host-set submission limits, NULL = no limit on that one. `max_submissions`
   // caps the host's outstanding submissions (pending offline ones plus
   // unplayed submission items in the live session);

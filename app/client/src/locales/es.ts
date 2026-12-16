@@ -1913,5 +1913,17 @@ const dict: Record<string, string> = {
  " · your station": " · tu estación",
  "HOST CONSOLE": "CONSOLA DEL ANFITRIÓN",
  "Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep": "Dirígela en vivo desde aquí, fija tus propios precios de impulso y reglas de envío, y mira llegar los impulsos. Un impulso pone una pista en tu estación destacada arriba con reproducción garantizada — te quedas con",
+ "SUBMIT A TRACK TO {a}": "ENVÍA UNA CANCIÓN A {a}",
+ "Station: {a}": "Estación: {a}",
+ "Your station: {a}": "Tu estación: {a}",
+ "{a} station": "Estación de {a}",
+ "“{a}” by {b}": "«{a}» de {b}",
+ "{a} now follows {b}": "{a} ahora sigue a {b}",
+ "{a} vote · {b} to go": "{a} voto · faltan {b}",
+ "{a} votes · {b} to go": "{a} votos · faltan {b}",
+ "You're the only host right now, so your station is the only one listed. Other stations show here as soon as another host joins.": "Eres el único anfitrión ahora mismo, así que tu estación es la única en la lista. Otras estaciones aparecerán aquí en cuanto se una otro anfitrión.",
+ "Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%, platform takes {c}%.": "Canciones y merch de {a}: cada artículo lleva el precio que eligieron. El artista se queda con el {b}%, la plataforma con el {c}%.",
+ "{a} holds the {b} crown for now — this category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.": "{a} tiene la corona de {b} por ahora: esta categoría necesita una canción más antes de la próxima batalla. Cuando otra canción de {b} llegue a la plataforma, entrará como retadora automáticamente.",
+ "On for every host — turn it off anytime. While it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.": "Activado para todo anfitrión: apágalo cuando quieras. Mientras esté activo, tu estación muestra ACEPTANDO ENVÍOS en la pestaña En vivo aunque no estés al aire.",
 };
 export default dict;

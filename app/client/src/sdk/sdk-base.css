@@ -57,14 +57,6 @@ html canvas {
   :where(:disabled, [aria-disabled="true"]) {
     cursor: not-allowed;
   }
-  @media (hover: hover) {
-    :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):where(:hover:not(:disabled, [aria-disabled="true"])) {
-      background-image: linear-gradient(color-mix(in srgb, currentColor 9%, transparent), color-mix(in srgb, currentColor 9%, transparent));
-    }
-  }
-  :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):where(:active:not(:disabled, [aria-disabled="true"])) {
-    background-image: linear-gradient(color-mix(in srgb, currentColor 16%, transparent), color-mix(in srgb, currentColor 16%, transparent));
-  }
   :where(:focus-visible) {
     outline: 2px solid var(--space-accent, var(--accent, Highlight));
     outline-offset: 2px;

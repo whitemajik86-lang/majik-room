@@ -1913,5 +1913,17 @@ const dict: Record<string, string> = {
  " · your station": " · ta station",
  "HOST CONSOLE": "CONSOLE DE L'HÔTE",
  "Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep": "Anime-la en direct d'ici, fixe tes propres prix de boost et règles d'envoi, et regarde les boosts arriver. Un boost met un titre en avant en haut de ta station avec lecture garantie — tu gardes",
+ "SUBMIT A TRACK TO {a}": "ENVOYER UN TITRE À {a}",
+ "Station: {a}": "Station : {a}",
+ "Your station: {a}": "Ta station : {a}",
+ "{a} station": "Station de {a}",
+ "“{a}” by {b}": "« {a} » de {b}",
+ "{a} now follows {b}": "{a} suit maintenant {b}",
+ "{a} vote · {b} to go": "{a} vote · plus que {b}",
+ "{a} votes · {b} to go": "{a} votes · plus que {b}",
+ "You're the only host right now, so your station is the only one listed. Other stations show here as soon as another host joins.": "Tu es le seul hôte pour l'instant, donc ta station est la seule listée. Les autres stations apparaîtront ici dès qu'un autre hôte rejoindra.",
+ "Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%, platform takes {c}%.": "Titres et merch de {a} — chaque article porte le prix qu'ils ont choisi. L'artiste garde {b} %, la plateforme prend {c} %.",
+ "{a} holds the {b} crown for now — this category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.": "{a} détient la couronne {b} pour l'instant — cette catégorie a besoin d'un titre de plus avant la prochaine bataille. Quand un autre titre {b} arrivera sur la plateforme, il deviendra le challenger automatiquement.",
+ "On for every host — turn it off anytime. While it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.": "Activé pour chaque hôte — désactive-le quand tu veux. Tant que c'est actif, ta station affiche ENVOIS ACCEPTÉS dans l'onglet Live même hors antenne.",
 };
 export default dict;

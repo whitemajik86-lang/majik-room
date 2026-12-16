@@ -170,6 +170,14 @@ function stationAcceptsSubmissions(host: Artist, sessions: LiveSession[]): boole
   return sessions.some((sess) => sess.hostArtistId === host.id) || host.acceptOfflineSubmissions;
 }
 
+// A station always reads as a station, even when the host never named
+// it apart from themselves: "White Majik station", never bare name
+// repeated as its own host (2026-12-16 detailed check).
+function stationLabelFor(host: { name: string; stationName?: string | null }): string {
+  const station = (host.stationName ?? "").trim();
+  return station && station.toLowerCase() !== host.name.trim().toLowerCase() ? station : tr("{a} station", { a: host.name });
+}
+
 function submissionStatusFor(
   host: Artist,
   sessions: LiveSession[],
@@ -524,7 +532,7 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Log in")}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Log in")}>
       <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
@@ -1791,7 +1799,7 @@ export function App() {
             )}
             <button type="button" onClick={() => { setMenuOpen((v) => !v); setBellOpen(false); }} aria-label={tr("Open menu")} className="flex h-9 shrink-0 items-center gap-1.5 py-1 pl-1 pr-2.5">
               {viewer ? (
-                <img src={viewerAvatar} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" />
+                <><img src={viewerAvatar} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" /><span className="hidden max-w-28 truncate text-xs font-bold min-[640px]:inline">{viewer.displayName}</span></>
               ) : (
                 <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center text-[var(--dim)]"><User size={15} /></span>
               )}
@@ -1867,7 +1875,7 @@ export function App() {
         <HearRoomStrip track={hearTrack} isCurrent={!!hearTrack && currentId === hearTrack.id} playing={playing} onPlay={playTrack} onOpenArtist={(artistId) => openProfile(artistId)} />
       )}
 
-      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-[calc(var(--player-h,10rem)+env(safe-area-inset-bottom)+4rem)]" : "pb-24"}`}>
+      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-[calc(var(--player-h,10rem)+env(safe-area-inset-bottom)+6rem)]" : "pb-24"}`}>
         {authView?.kind === "forgot" && (
           <ForgotPasswordPage onBackToLogin={() => { goTab("listen"); openLogin("profile"); }} />
         )}
@@ -2065,14 +2073,6 @@ export function App() {
             <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
             <span><span className="font-bold text-[var(--text)]">{tr("No copyrighted music allowed.")}</span>{" "}{tr("Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.")}</span>
           </p>
-          <HowItWorks
-            className="mt-3"
-            leadClassName="text-[13px] leading-relaxed text-[#efe8fb]"
-            lead={tr("Free uploads, and artists keep 90% of tips, boosts and shop sales — your music stays yours.")}
-          >
-          <p className="text-[13px] leading-relaxed text-[#efe8fb]">
-            {tr("On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the charts on each artist's profile — chart positions and charting tracks, top 20 in every category, all-time. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 50 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.")} {tr("Auto DJ runs on the server — your station keeps playing even with no browser open.")}</p>
-          </HowItWorks>
         </footer>
         )}
       </main>
@@ -2200,12 +2200,12 @@ export function App() {
                 <>
                   <button type="button" onClick={() => { setMenuOpen(false); goTab("library"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <Library size={17} />  {tr("My Library")} {myQueue.length > 0 && (
-                      <span className="ml-auto shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" aria-label={countLabel(myQueue.length, "{a} track in your queue", "{a} tracks in your queue")}>{myQueue.length}</span>
+                      <span className="ml-auto shrink-0  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" aria-label={countLabel(myQueue.length, "{a} track in your queue", "{a} tracks in your queue")}>{myQueue.length}</span>
                     )}
                   </button>
                   <button type="button" onClick={() => openMessages()} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <MessageCircle size={17} />  {tr("Messages")} {dmUnread > 0 && (
-                      <span className="ml-auto shrink-0 px-2 py-0.5 text-[11px] font-bold text-[#ff5a6e]" aria-label={countLabel(dmUnread, "{a} unread message", "{a} unread messages")}>{dmUnread}</span>
+                      <span className="ml-auto shrink-0  text-[11px] font-bold text-[#ff5a6e]" aria-label={countLabel(dmUnread, "{a} unread message", "{a} unread messages")}>{dmUnread}</span>
                     )}
                   </button>
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
@@ -2368,20 +2368,20 @@ function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsit
 function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isSubmission: boolean; isColdestBoost?: boolean; submittedBy: string; boostTotalCents: number } }) {
   return (
     <>
-      {q.isCurrent && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold text-[#ff5a6e]">{tr("PLAYING NOW")}</span>}
-      {!q.isCurrent && q.played && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PLAYED ✓")}</span>}
+      {q.isCurrent && <span className="max-w-full break-words  text-[11px] font-bold text-[#ff5a6e]">{tr("PLAYING NOW")}</span>}
+      {!q.isCurrent && q.played && <span className="max-w-full break-words  text-[11px] font-bold text-[var(--dim)]">{tr("PLAYED ✓")}</span>}
       {!q.isCurrent && !q.played && q.isSubmission && (
-        <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">
+        <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">
           {tr("WAITING — MUST PLAY")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
         </span>
       )}
       {(q.isCurrent || q.played) && q.isSubmission && (
-        <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">
+        <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">
           {tr("SUBMISSION")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
         </span>
       )}
-      {q.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]"><Snowflake size={11} className="mr-1 inline" />{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
-      {q.boostTotalCents > 0 && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
+      {q.isColdestBoost && <span className="word-gaps max-w-full break-words  text-[11px] font-bold leading-snug text-[#8fd0ff]"><Snowflake size={11} className="mr-1 inline" />{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
+      {q.boostTotalCents > 0 && <span className="max-w-full break-words  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(q.boostTotalCents)}</span>}
     </>
   );
 }
@@ -2538,7 +2538,7 @@ function ArtistSpotlightSection({
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-1.5">
                 <span className="min-w-0 break-words text-lg font-bold">{spotlight.artistName}</span>
-                {spotlight.isHost && <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
+                {spotlight.isHost && <span className="shrink-0  text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
               </span>
               <span className="mt-0.5 block break-words text-sm text-[#e8d9cf]">
                 {tr("Featured track:")} <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
@@ -2996,14 +2996,14 @@ function TrackRow({
               <span className="ml-2 px-1 align-middle text-[11px] font-bold text-[var(--dim)]">E</span>
             )}
             {track.boostTotalCents > 0 && (
-              <span className="ml-2 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(track.boostTotalCents)}</span>
+              <span className="ml-2  align-middle text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("BOOSTED")} {money(track.boostTotalCents)}</span>
             )}
             {track.profileOnly && (
-              <span className="ml-2 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
+              <span className="ml-2  align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
             )}
-            {championGenre && (<> {" "}<span className="word-gaps ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr("{a} CHAMPION", { a: tr(championGenre).toUpperCase() })}</span></>
+            {championGenre && (<> {" "}<span className="word-gaps ml-2 inline-flex items-center gap-1  align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr("{a} CHAMPION", { a: tr(championGenre).toUpperCase() })}</span></>
             )}
-            {track.isHottestOfWeek && (<> {" "}<span className="word-gaps ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]"><Flame size={10} /> {tr("HOTTEST OF THE WEEK")}</span></>
+            {track.isHottestOfWeek && (<> {" "}<span className="word-gaps ml-2 inline-flex items-center gap-1  align-middle text-[11px] font-bold text-[var(--accent)]"><Flame size={10} /> {tr("HOTTEST OF THE WEEK")}</span></>
             )}
           </p>
           <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
@@ -3042,10 +3042,10 @@ function TrackRow({
         </button>
         {!isOwnTrack && (
           <>
-            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={() => { setPendingNameAction(null); onTip(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
               <BadgeDollarSign size={16} /> {tr("Tip")}
             </button>
-            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={() => { setPendingNameAction(null); onBoost(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
               <Zap size={16} /> {tr("Boost")}
             </button>
             <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
@@ -3139,12 +3139,12 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
   });
   const inPlaylist = (pl: Playlist) => pl.items.some((i) => i.trackId === track.id);
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Add {a} to a playlist", { a: track.title })}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Add {a} to a playlist", { a: track.title })}>
       <div className="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-[var(--surface)] p-5 pb-safe sm:rounded-2xl">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("ADD TO PLAYLIST")}</h3>
-            <p className="text-sm text-[var(--dim)]">“{track.title}{tr("” by")} {track.artistName}</p>
+            <p className="text-sm text-[var(--dim)]">{tr("“{a}” by {b}", { a: track.title, b: track.artistName })}</p>
           </div>
           <button type="button" aria-label={tr("Close playlist panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /> {tr("Close")}</button>
         </div>
@@ -3172,7 +3172,7 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
                         <p className="truncate text-xs text-[var(--dim)]">{pl.trackCount} {tr(pl.trackCount === 1 ? "track" : "tracks")}{pl.description ? ` · ${pl.description}` : ""}</p>
                       </div>
                       {already || justAdded ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Check size={13} /> {tr("In it")}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1 .5 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Check size={13} /> {tr("In it")}</span>
                       ) : (
                         <button type="button" aria-label={tr("Add {a} to playlist {b}", { a: track.title, b: pl.title })} onClick={() => addMut.mutate(pl.id)} disabled={addMut.isPending} className="shrink-0 px-3 py-1.5 text-xs font-bold text-[var(--accent)] disabled:opacity-50">{tr("Add")}</button>
                       )}
@@ -3243,7 +3243,7 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
     <section aria-label={tr("Your library, playlists and queue")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("YOUR LIBRARY")}</h2>
-        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("PLAYLISTS · SAVED · QUEUE — LISTENER ONLY")}</span>
+        <span className=" text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("PLAYLISTS · SAVED · QUEUE — LISTENER ONLY")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("This is the part that's just for listeners. Save the tracks you love, build your own playlists in your own order, and line up what's next in your queue. No waiting for a host to play it — you pick it, you play it, you replay it. Loudman doesn't give listeners any of this.")}</p>
 
@@ -3273,8 +3273,8 @@ function LibraryTab({ playlists, librarySaves, queueItems, tracks, listenerProfi
             <div className="flex flex-wrap items-center gap-2">
               <Medal size={19} className="text-[var(--accent)]" />
               <h3 className="font-display text-base">{tr("YOUR BADGES —")} {listenerName.trim().toUpperCase()}</h3>
-              {myProfile && myRank > 0 && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">#{myRank} {tr("LISTENER ·")} {myProfile.score} {tr("PTS")}</span>}
-              {myProfile && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{myProfile.badges.length} {tr("EARNED")}</span>}
+              {myProfile && myRank > 0 && <span className=" text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">#{myRank} {tr("LISTENER ·")} {myProfile.score} {tr("PTS")}</span>}
+              {myProfile && <span className=" text-[11px] font-bold text-[var(--dim)]">{myProfile.badges.length} {tr("EARNED")}</span>}
             </div>
             <p className="mt-1 text-sm text-[var(--dim)]">{tr("This is your listener profile. Every badge here was earned from real activity under your name — tipping, boosting, buying, commenting, reacting, following, saving, playlists, requests and battle votes. Battle champions get the crown, hosts get the trophies — listeners get the badges, and the top listener takes the Top Listener trophy.")}</p>
             {myProfile ? (
@@ -3472,7 +3472,7 @@ function BadgeRow({ badges, limit = 4 }: { badges: Badge[]; limit?: number }) {
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       {shown.map((b) => <BadgePill key={b.key} badge={b} />)}
-      {extra > 0 && <span className="whitespace-nowrap px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">+{extra} {tr("more")}</span>}
+      {extra > 0 && <span className="whitespace-nowrap  text-[11px] font-semibold text-[var(--dim)]">+{extra} {tr("more")}</span>}
     </span>
   );
 }
@@ -3621,7 +3621,7 @@ function ArtistsTab({
     <section aria-label={tr("Artists")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("THE ARTISTS")}</h2>{" "}
-        <span className="word-gaps px-3 py-1 text-xs font-bold text-[var(--accent)]">{needle ? countLabel(results.length, "{a} ARTIST MATCH", "{a} ARTIST MATCHES") : countLabel(sorted.length, "{a} ARTIST IN THE ROOM", "{a} ARTISTS IN THE ROOM")}</span>
+        <span className="word-gaps  text-xs font-bold text-[var(--accent)]">{needle ? countLabel(results.length, "{a} ARTIST MATCH", "{a} ARTIST MATCHES") : countLabel(sorted.length, "{a} ARTIST IN THE ROOM", "{a} ARTISTS IN THE ROOM")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
       <p className="mt-1">
@@ -3638,14 +3638,14 @@ function ArtistsTab({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={tr("Search artists or songs")}
           aria-label={tr("Search artists or songs")}
-          className="w-full rounded-full border border-[var(--border)] bg-[var(--surface)] py-2.5 pl-9 pr-10 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)] [&::-webkit-search-cancel-button]:hidden"
+          className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] py-2.5 pl-9 pr-24 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)] [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
           <button
             type="button"
             onClick={() => setQuery("")}
             aria-label={tr("Clear search")}
-            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-[var(--dim)] hover:text-[var(--text)]"
+            className="absolute right-2 top-1/2 flex min-h-11 -translate-y-1/2 items-center gap-1 px-2 text-sm font-semibold text-[var(--dim)] hover:text-[var(--text)]"
           >
             <X size={16} /> {tr("Clear")}
           </button>
@@ -3678,17 +3678,17 @@ function ArtistsTab({
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="min-w-0 truncate text-base font-bold">{a.name}</span>
-                  {a.isHost && <>{" "}<span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span></>}
-                  {a.crowns.length > 0 && <>{" "}<span className="word-gaps inline-flex shrink-0 items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]"><Crown size={9} /> {tr("CHAMPION")}</span></>}
+                  {a.isHost && <>{" "}<span className="shrink-0  text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span></>}
+                  {a.crowns.length > 0 && <>{" "}<span className="word-gaps inline-flex shrink-0 items-center gap-0.5  text-[10px] font-bold text-[var(--accent)]"><Crown size={9} /> {tr("CHAMPION")}</span></>}
                 </span>
                 {a.isHost && a.stationName && (
                   <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
                 )}
                 <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">
-                  {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} · {countLabel(a.totalPlays, "{a} play", "{a} plays", { a: a.totalPlays.toLocaleString(currentLocale()) })}{a.genre ? ` · ${tr(a.genre)}` : ""}
+                  {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} · {countLabel(a.totalPlays, "{a} play", "{a} plays", { a: a.totalPlays.toLocaleString(currentLocale()) })}{(() => { const gs = [...new Set(tracks.filter((t) => t.artistId === a.id && !t.profileOnly && t.genre).map((t) => t.genre))]; const g = gs.length === 1 ? gs[0] : a.genre && a.genre !== "Other" ? a.genre : gs[0] ?? ""; return g ? ` · ${tr(g)}` : ""; })()}
                 </span>
               </span>
-              <span className="hidden shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
+              <span className="hidden shrink-0 whitespace-nowrap .5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
             </button>
             {topTrack && (
               <button
@@ -3738,7 +3738,7 @@ function ArtistsTab({
         })}
       </ul>
 
-      <h3 id="artists-shop" className="font-display mt-10 flex scroll-mt-44 items-center gap-2 text-base"><ShoppingBag size={18} className="text-[var(--accent)]" /> {tr("SHOP")}</h3>
+      <h3 id="artists-shop" className="font-display mt-10 flex scroll-mt-[calc(var(--app-header-h,8.625rem)+1rem)] scroll-mb-[calc(var(--player-h,0px)+1rem)] items-center gap-2 text-base"><ShoppingBag size={18} className="text-[var(--accent)]" /> {tr("SHOP")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("Music downloads and merch from every artist — each item carries the artist's own price. No card is charged today — recorded in the ledger until Stripe is connected.")}</p>
       {shopProducts.filter((p) => p.active).length === 0 ? (
         <p className="mt-3 text-sm text-[var(--dim)]">{tr("Nothing in the shop yet.")}</p>
@@ -3953,12 +3953,12 @@ function CommunityRoom({
   return (
     <LiveSection
       id="community-room"
-      className="mt-4 p-3"
+      className="mt-4 scroll-mt-[calc(var(--app-header-h,8.625rem)+1rem)] p-3"
       icon={<Users size={15} className="shrink-0 text-[var(--accent)]" />}
       title={<span className="font-display tracking-wide">{tr("THE COMMUNITY ROOM")}</span>}
       badge={
         presenceCount > 0 ? (
-          <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
+          <span className="shrink-0  text-[11px] font-bold text-[var(--dim)]">
             {tr("{a} in the room", { a: presenceCount })}
           </span>
         ) : undefined
@@ -4057,10 +4057,10 @@ function CommunityRoom({
                       {m.artistName}
                     </button>
                     {m.isFounder && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-bold text-[var(--gold)] underline underline-offset-4 decoration-2">{tr("FOUNDER")}</span>
+                      <span className=" text-[10px] font-bold text-[var(--gold)] underline underline-offset-4 decoration-2">{tr("FOUNDER")}</span>
                     )}
                     {!m.isFounder && m.isHost && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("HOST")}</span>
+                      <span className=" text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("HOST")}</span>
                     )}
                     <span className="text-[11px] text-[var(--dim)]">
                       {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
@@ -4225,7 +4225,7 @@ function CommunityTab({
     <section aria-label={tr("Community")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("COMMUNITY")}</h2>
-        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("COMMENTS · REACTIONS · FOLLOWS")}</span>
+        <span className=" text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("COMMENTS · REACTIONS · FOLLOWS")}</span>
       </div>
       <HowItWorks lead={tr("Comment, react, and follow the artists you ride for.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">{tr("This is where listeners talk. Comment on any track, hit it with a reaction — Fire, Love, Hype or Respect — and follow the artists you want to hear more from. Artists see the love in their counts.")}</p>
@@ -4266,7 +4266,7 @@ function CommunityTab({
                 <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
                 <div className="min-w-0 flex-1">
                   <button type="button" onClick={() => onSeeArtist(a.id)} className="truncate font-semibold text-[var(--accent)]">{a.name}</button>
-                  {a.crowns.length > 0 && <span className="word-gaps ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]"><Crown size={9} /> {tr("CHAMPION")}</span>}
+                  {a.crowns.length > 0 && <span className="word-gaps ml-1.5 inline-flex items-center gap-0.5 align-middle  text-[10px] font-bold text-[var(--accent)]"><Crown size={9} /> {tr("CHAMPION")}</span>}
                   <p className="text-xs text-[var(--dim)]">{a.followerCount} {pluralNoun(a.followerCount, "follower", "followers")}{a.followers.length > 0 ? ` · ${a.followers.slice(0, 3).join(", ")}${a.followers.length > 3 ? "…" : ""}` : ""}</p>
                   {a.badges.length > 0 && <div className="mt-1"><BadgeRow badges={a.badges} limit={3} /></div>}
                 </div>
@@ -4323,7 +4323,7 @@ function CommunityTab({
             {follows.slice(0, 20).map((f) => (
               <li key={f.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                 <UserPlus size={15} className="shrink-0 text-[var(--accent)]" />
-                <p className="min-w-0 break-words leading-snug"><span className="font-bold">{f.followerName}</span>{" "}<span className="text-[var(--dim)]">{tr("now follows")}</span>{" "}<span className="font-semibold">{f.artistName}</span>{" "}<span className="whitespace-nowrap text-xs text-[var(--dim)]">· {new Date(f.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</span></p>
+                <p className="min-w-0 break-words leading-snug">{tr("{a} now follows {b}", { a: f.followerName, b: f.artistName })} <span className="whitespace-nowrap text-xs text-[var(--dim)]">· {new Date(f.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</span></p>
               </li>
             ))}
           </ul>
@@ -4666,6 +4666,7 @@ function ProfileView({
   // Songs open by default — the music shows the moment a profile does.
   // A caller can still ask for another section up front (menu shortcuts).
   const [activeTab, setActiveTab] = useState<ProfileTab | null>(initialTab ?? "songs");
+  const openProfileTab = (t: ProfileTab) => { setEditingId(null); setActiveTab(t); };
   const [studioEditTrackId, setStudioEditTrackId] = useState<number | null>(null);
   const [claimError, setClaimError] = useState("");
   const claim = useMutation({
@@ -4715,8 +4716,9 @@ function ProfileView({
     publish();
     const ro = new ResizeObserver(publish);
     ro.observe(el);
-    return () => { ro.disconnect(); document.documentElement.style.removeProperty("--profile-tabs-h"); };
-  });
+    return () => { ro.disconnect(); };
+  }, []);
+  useEffect(() => () => { document.documentElement.style.removeProperty("--profile-tabs-h"); }, []);
   const sectionScrollInitRef = useRef(true);
   const sectionScrollProfileRef = useRef<number | null>(null);
   useEffect(() => {
@@ -4735,7 +4737,8 @@ function ProfileView({
     const targetId = activeTab === "studio" && studioEditTrackId != null ? `track-edit-${studioEditTrackId}` : activeTab === "studio" ? "upload-track-form" : "profile-section";
     const scroll = () => document.getElementById(targetId)?.scrollIntoView({ behavior: "auto", block: "start" });
     const t = window.setTimeout(scroll, 60);
-    return () => { window.clearTimeout(t); };
+    const t2 = window.setTimeout(scroll, 350);
+    return () => { window.clearTimeout(t); window.clearTimeout(t2); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, effectiveId, initialTabNonce]);
 
@@ -4854,10 +4857,10 @@ function ProfileView({
                   <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight">{artist.name}</h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost || artist.hottestOfWeek) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                      {artist.hottestOfWeek && <><span className="word-gaps inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]"><Flame size={11} className="shrink-0" /> {tr("HOTTEST OF THE WEEK")}</span>{" "}</>}
-                      {artist.crowns.length > 0 && <><span className="word-gaps inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]"><Crown size={11} className="shrink-0" /> {tr("{a} CHAMPION", { a: artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ") })}</span>{" "}</>}
-                      {artist.isFounder && <>{" "}<span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("FOUNDER")}</span></>}
-                      {artist.isHost && <>{" "}<span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span></>}
+                      {artist.hottestOfWeek && <><span className="word-gaps inline-flex items-center gap-1 break-words  text-[11px] font-bold leading-4 text-[var(--accent)]"><Flame size={11} className="shrink-0" /> {tr("HOTTEST OF THE WEEK")}</span>{" "}</>}
+                      {artist.crowns.length > 0 && <><span className="word-gaps inline-flex items-center gap-1 break-words  text-[11px] font-bold leading-4 text-[var(--accent)]"><Crown size={11} className="shrink-0" /> {tr("{a} CHAMPION", { a: artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ") })}</span>{" "}</>}
+                      {artist.isFounder && <>{" "}<span className="inline-flex items-center whitespace-nowrap  text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("FOUNDER")}</span></>}
+                      {artist.isHost && <>{" "}<span className="inline-flex items-center whitespace-nowrap  text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span></>}
                     </div>
                   )}
                   {artist.tagline && <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">{artist.tagline}</p>}
@@ -4963,7 +4966,7 @@ function ProfileView({
                   key={t.id}
                   type="button"
                   aria-pressed={activeTab === t.id}
-                  onClick={() => setActiveTab(t.id)}
+                  onClick={() => openProfileTab(t.id)}
                   className={`relative inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-0.5 text-[13px] font-bold ${activeTab === t.id ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}
                 >
                   {t.icon}
@@ -5004,7 +5007,7 @@ function ProfileView({
             </p>
           )}
           <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--dim)]">
-            {artist.genre && <span className="px-2 py-0.5 font-semibold text-[var(--text)]">{tr(artist.genre)}</span>}
+            {artist.genre && <span className=" font-semibold text-[var(--text)]">{tr(artist.genre)}</span>}
             {artist.location && <span>{artist.location}</span>}
             {artist.website && (
               <a href={websiteHref(artist.website)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
@@ -5045,7 +5048,7 @@ function ProfileView({
 
       {activeTab === "songs" && (
         <div className="mt-4">
-          <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+0.75rem)] text-lg">{tr("SONGS")}</h3>
+          <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] pt-2 text-lg">{tr("SONGS")}</h3>
           {isOwnProfile && (
             <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">
               <Flame size={15} className="mr-1 inline text-[var(--accent)]" />
@@ -5087,7 +5090,7 @@ function ProfileView({
                   highlighted={track.id === highlightTrackId}
                   championGenre={data.battles.find((b) => b.champion?.trackId === track.id)?.genre}
                   isOwnTrack={isOwnProfile}
-                  onChangeCategory={isOwnProfile ? () => { setStudioEditTrackId(track.id); setActiveTab("studio"); } : undefined}
+                  onChangeCategory={isOwnProfile ? () => { setStudioEditTrackId(track.id); openProfileTab("studio"); } : undefined}
                   canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
                 />
               ))}
@@ -5399,7 +5402,7 @@ function ShowResultsCard({ results, hostName }: { results: ShowResults; hostName
 
 function ShowResultsModal({ results, hostName, onClose }: { results: ShowResults; hostName: string; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Show results")}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Show results")}>
       <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="font-display flex items-center gap-2 text-lg">
@@ -5640,7 +5643,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
       <div className="flex flex-wrap items-center gap-3">
         <Upload size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-lg">{tr("UPLOAD A TRACK")}</h3>
-        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)]">{tr("ALWAYS FREE — no host plan needed to upload")}</span>
+        <span className=" text-xs font-bold text-[var(--accent)]">{tr("ALWAYS FREE — no host plan needed to upload")}</span>
       </div>
       <p className="mt-2 text-sm text-[var(--dim)]">{tr("Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.")}</p>
       {tracks.length > 0 && (
@@ -6042,7 +6045,7 @@ function SubmitToHostPanel({
   if (!viewer) {
     return (
       <div className="mt-8 p-4">
-        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
+        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue — the host has to play it.")}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {onGoSignup && (
@@ -6061,7 +6064,7 @@ function SubmitToHostPanel({
   if (publicOwnTracks.length === 0) {
     return (
       <div className="mt-8 p-4">
-        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
+        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Upload a track first — submissions send one of your own tracks to a host's live queue.")}</p>
         {onUpload && (
           <button type="button" onClick={onUpload} className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -6074,12 +6077,12 @@ function SubmitToHostPanel({
   if (submittableHosts.length === 0) {
     return (
       <div className="mt-8 p-4">
-        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
+        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline.")}</p>
         {hosts.length > 0 && (
           <ul className="mt-3 space-y-1 text-sm text-[var(--dim)]">
             {hosts.map((h) => (
-              <li key={h.id}>{h.stationName || h.name} — {h.name} · {tr("Not taking submissions while offline")}</li>
+              <li key={h.id}>{stationLabelFor(h)} — {h.name} · {tr("Not taking submissions while offline")}</li>
             ))}
           </ul>
         )}
@@ -6100,14 +6103,17 @@ function SubmitToHostPanel({
 
   return (
     <form onSubmit={submit} className="mt-8 space-y-3 p-4">
-      <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
+      <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
+      {hosts.length === 1 && hosts[0]?.id === viewer?.artistId && (
+        <p className="text-sm font-semibold text-[#e8d9cf]">{tr("You're the only host right now, so your station is the only one listed. Other stations show here as soon as another host joins.")}</p>
+      )}
       <div>
         <label htmlFor="submit-host" className="text-sm font-medium">{tr("Station")}</label>
         <select id="submit-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
           {hosts.map((h) => {
             const live = sessions.some((s) => s.hostArtistId === h.id);
             const accepting = stationAcceptsSubmissions(h, sessions);
-            return (<option key={h.id} value={h.id} disabled={!accepting}>{h.stationName || h.name} — {h.name}{h.id === viewer?.artistId ? tr(" · your station") : ""}{live ? tr(" · live now") : accepting ? tr(" · offline — plays when they go live") : tr(" · not taking submissions while offline")}</option>);
+            return (<option key={h.id} value={h.id} disabled={!accepting}>{stationLabelFor(h)} — {h.name}{h.id === viewer?.artistId ? tr(" · your station") : ""}{live ? tr(" · live now") : accepting ? tr(" · offline — plays when they go live") : tr(" · not taking submissions while offline")}</option>);
           })}
         </select>
       </div>
@@ -6247,7 +6253,6 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{isOwner ? tr("YOUR SHOP") : tr("SHOP")}</h3>
-        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("ARTIST KEEPS {a}% · PLATFORM {b}%", { a: shopSplit.artistPercent, b: shopSplit.platformPercent })}</span>
         {isOwner && (
           <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Plus size={16} />  {tr("Price a song")}</button>
@@ -6256,7 +6261,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
       {isOwner ? (
         <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep")} {shopSplit.artistPercent}{tr("%, platform takes")} {shopSplit.platformPercent}%.</p>
       ) : (
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Tracks and merch from")} {artist.name} {tr("— every item carries a price they picked.")}</p>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%, platform takes {c}%.", { a: artist.name, b: shopSplit.artistPercent, c: shopSplit.platformPercent })}</p>
       )}
       {showSell && <ShopSellForm artists={[artist]} tracks={ownTracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
       {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
@@ -6349,7 +6354,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
           />
           <span>
             <span className="font-semibold">{tr("Accept submissions while offline")}</span>
-            <span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Off by default. When it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.")}</span>
+            <span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("On for every host — turn it off anytime. While it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.")}</span>
           </span>
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -6397,7 +6402,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
               <li key={s.key} className="px-4 py-3">
-                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>{s.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}</p>
+                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>{s.isColdestBoost && <span className="word-gaps max-w-full break-words  text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}</p>
                 <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")}{s.createdAt ? ` · ${new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}` : ""}{s.live ? tr(" · in your live queue now") : ""}</p>
               </li>
             ))}
@@ -6418,7 +6423,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{tr("YOUR STATION")}{artist.stationName ? ` — ${artist.stationName}` : ""}</h3>
-        <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
+        <span className=" text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>
         <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[#ff5a6e]">
           <RadioTower size={13} />  {tr("Open the Live tab")}</button>
       </div>
@@ -7018,9 +7023,9 @@ function HostBoostPricingManager({
         <Zap size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-base">{tr("SET YOUR BOOST TIERS")}</h3>
         {selectedHost?.usesCustomBoostPricing ? (
-          <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("CUSTOM PRICES LIVE")}</span>
+          <span className=" text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("CUSTOM PRICES LIVE")}</span>
         ) : (
-          <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("ON DEFAULTS")}</span>
+          <span className=" text-[11px] font-bold text-[var(--dim)]">{tr("ON DEFAULTS")}</span>
         )}
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
@@ -7039,7 +7044,7 @@ function HostBoostPricingManager({
           >
             {hosts.map((h) => (
               <option key={h.id} value={h.id}>
-                {h.stationName || h.name} — {h.name}{h.usesCustomBoostPricing ? tr(" · custom prices") : tr(" · defaults")}
+                {stationLabelFor(h)} — {h.name}{h.usesCustomBoostPricing ? tr(" · custom prices") : tr(" · defaults")}
               </option>
             ))}
           </select>
@@ -7246,7 +7251,7 @@ function LiveTab({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     <button type="button" onClick={() => onOpenArtist(artist.id)} className="min-w-0 break-words py-1 text-left font-semibold">{artist.stationName || artist.name}</button> <LiveBadge />
-                    {session?.autoDj && <span className="inline-flex max-w-full items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)] underline underline-offset-4 decoration-2"><Bot size={10} /> {tr("AUTO DJ")}</span>}
+                    {session?.autoDj && <span className="inline-flex max-w-full items-center gap-1 break-words  text-[11px] font-bold leading-snug text-[var(--accent)] underline underline-offset-4 decoration-2"><Bot size={10} /> {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
                     {artist.name}
@@ -7344,8 +7349,8 @@ function LiveTab({
               <li key={sub.key} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
                 <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
-                <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
-                {sub.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
+                <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
+                {sub.isColdestBoost && <span className="word-gaps max-w-full break-words  text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
               </li>
             ))}
           </ul>
@@ -7391,7 +7396,7 @@ function LiveTab({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     <button type="button" onClick={() => onOpenArtist(a.id)} className="min-w-0 break-words py-1 text-left font-semibold">{a.stationName || a.name}</button> {stationLiveState(a, stationSession) !== "off" && <LiveBadge />}
-                    {offlineAccepting && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
+                    {offlineAccepting && <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                   </p>
                   <p className="break-words text-xs text-[var(--dim)]">
                     {a.name} · {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
@@ -7587,8 +7592,8 @@ function SongRequestBoard({
           {r.message && <> · “{r.message}”</>}
         </span>
       </span>
-      <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">{tr("REQUEST")}</span>
-      {r.status === "played" && <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("PLAYED")}</span>}
+      <span className="shrink-0  text-[11px] font-bold text-[var(--accent)]">{tr("REQUEST")}</span>
+      {r.status === "played" && <span className="shrink-0  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("PLAYED")}</span>}
       {r.status === "dismissed" && <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide">{tr("Passed")}</span>}
       {hostMode && r.status === "pending" && (
         <span className="inline-flex shrink-0 flex-wrap gap-1.5">
@@ -8003,7 +8008,7 @@ function LiveChatPanel({
       className="p-3"
       icon={<MessageCircle size={15} className="shrink-0 text-[var(--accent)]" />}
       title={<>{tr("Live chat —")} {session.stationName || session.hostName}</>}
-      badge={<span className="max-w-full break-words px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">{countLabel(session.chat.length, "{a} message shown", "{a} messages shown")}</span>}
+      badge={<span className="max-w-full break-words  text-right text-[11px] font-bold leading-snug text-[var(--dim)]">{countLabel(session.chat.length, "{a} message shown", "{a} messages shown")}</span>}
     >
       <div ref={scrollRef} className="max-h-64 space-y-2 overflow-y-auto pb-2 pr-1" aria-live="polite" aria-label={tr("Live chat messages")}>
         {session.chat.length === 0 && <p className="py-4 text-center text-sm text-[var(--dim)]">{tr("No messages yet — say the first word in the room.")}</p>}
@@ -8454,7 +8459,7 @@ function LiveRoom({
       <audio ref={audioRef} preload="auto" className="hidden" />
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}</h3>
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
+        <span className="inline-flex items-center gap-1.5  text-[11px] font-bold text-[#ff5a6e]">
           <Headphones size={11} /> {listeningNow}  {tr("listening now")}</span>
         <button type="button" onClick={onLeave} className="ml-auto px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
       </div>
@@ -8542,7 +8547,7 @@ function LiveRoom({
           icon={<ListMusic size={15} className="shrink-0 text-[var(--accent)]" />}
           title={tr("The live queue")}
           badge={
-            <span className="max-w-full break-words px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
+            <span className="max-w-full break-words  text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
               {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
               {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}
             </span>
@@ -8775,7 +8780,7 @@ function GoLivePanel({
           <div>
             <label htmlFor={`${surface}-golive-host`} className="text-sm font-medium">{tr("Your station")}</label>
             <select id={`${surface}-golive-host`} value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-              {hosts.map((h) => (<option key={h.id} value={h.id}>{h.stationName || h.name} — {h.name}{h.isLive ? tr(" (LIVE)") : ""}</option>))}
+              {hosts.map((h) => (<option key={h.id} value={h.id}>{stationLabelFor(h)} — {h.name}{h.isLive ? tr(" (LIVE)") : ""}</option>))}
             </select>
           </div>
           )}
@@ -8892,7 +8897,7 @@ function GoLivePanel({
                 icon={<Bot size={17} className="shrink-0 text-[var(--accent)]" />}
                 title={tr("AUTO DJ")}
                 titleClassName="font-bold text-white"
-                badge={session.autoDj ? <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("AUTO DJ ON")}</span> : undefined}
+                badge={session.autoDj ? <span className="shrink-0  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("AUTO DJ ON")}</span> : undefined}
               >
                 {session.autoDj ? (
                   <>
@@ -8931,7 +8936,7 @@ function GoLivePanel({
                 title={tr("Your live queue")}
                 titleClassName="text-sm font-bold text-white"
                 badge={
-                  <span className="max-w-full break-words px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
+                  <span className="max-w-full break-words  text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
                     {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
                     {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}</span>
                 }
@@ -8984,7 +8989,7 @@ function GoLivePanel({
             title={tr("Song requests for this station")}
             badge={
               host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
-                <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                <span className="shrink-0  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                   {countLabel(songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length, "{a} REQUEST WAITING", "{a} REQUESTS WAITING")}</span>
               ) : undefined
             }
@@ -9038,12 +9043,12 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onT
       <div className="flex flex-1 flex-col p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {product.kind === "track" ? (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={11} /> {tr("MUSIC DOWNLOAD")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={11} /> {tr("MUSIC DOWNLOAD")}</span>
           ) : (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Package size={11} /> {tr("MERCH")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Package size={11} /> {tr("MERCH")}</span>
           )}
-          {!product.active && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
-          {product.salesCount > 0 && <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{product.salesCount} {tr("SOLD")}</span>}
+          {!product.active && <span className=" text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
+          {product.salesCount > 0 && <span className=" text-[11px] font-bold text-[var(--dim)]">{product.salesCount} {tr("SOLD")}</span>}
         </div>
         <p className="mt-2 font-semibold leading-tight">{product.title}</p>
         <p className="text-xs text-[var(--dim)]">{tr("by")} {product.artistName}{product.kind === "track" && product.trackTitle && product.trackTitle !== product.title ? tr(" · track: {a}", { a: product.trackTitle }) : ""}</p>
@@ -9235,7 +9240,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   };
   const img = product.imageUrl ?? product.coverUrl ?? null;
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Buy {a}", { a: product.title })}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Buy {a}", { a: product.title })}>
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
@@ -9280,7 +9285,6 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             <div aria-label={tr("Sale split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName} {tr("gets (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes")} {platformPercent}{tr("% of any sold music or merchandise — the artist keeps the other")} {artistPercent}%.</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <button type="submit" disabled={buy.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"><ShoppingBag size={17} /> {buy.isPending ? tr("Buying…") : tr("Buy — {a}", { a: money(total) })}</button>
@@ -9346,8 +9350,8 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Tip {a}", { a: artist.name })}>
-      <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Tip {a}", { a: artist.name })}>
+      <div className="max-h-[100dvh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("TIP")} {artist.name.toUpperCase()}</h3>
@@ -9415,13 +9419,14 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <div aria-label={tr("Tip split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("gets ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(platformFeeCents) : "—"}</span></p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes {a}% of each tip — the artist keeps the other {b}%.", { a: tipSplit.platformPercent, b: tipSplit.artistPercent })}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
-            <button type="submit" disabled={send.isPending} className="mt-4 w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-              {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
-            </button>
+            <div className="sticky bottom-0 -mx-5 mt-4 bg-[#1d1029] px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2">
+              <button type="submit" disabled={send.isPending} className="w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
+              </button>
+            </div>
           </form>
         )}
       </div>
@@ -9519,12 +9524,13 @@ function BoostPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Boost {a} onto a host station", { a: track.title })}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Boost {a} onto a host station", { a: track.title })}>
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-display text-lg">{tr("BOOST THIS TRACK")}</h3>
-            <p className="text-sm text-[var(--dim)]">“{track.title}{tr("” by")} {track.artistName}</p>
+            <p className="text-sm text-[var(--dim)]">{tr("“{a}” by {b}", { a: track.title, b: track.artistName })}</p>
+            <p className="mt-1 text-sm font-bold text-[var(--accent)]">{host ? tr("Station: {a}", { a: stationLabelFor(host) }) : ownStationName ? tr("Your station: {a}", { a: ownStationName }) : tr("No host station yet.")}</p>
           </div>
           <button type="button" aria-label={tr("Close boost panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
             <X size={20} /> {tr("Close")}
@@ -9557,7 +9563,7 @@ function BoostPanel({
               <label htmlFor="boost-host" className="text-sm font-medium">{tr("Host station")}</label>
               <select id="boost-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
                 {hosts.map((h) => (
-                  <option key={h.id} value={h.id}>{h.stationName || h.name}  {tr("— hosted by")} {h.name}{h.usesCustomBoostPricing ? tr(" · host's own prices") : ""}</option>
+                  <option key={h.id} value={h.id}>{stationLabelFor(h)} {tr("— hosted by")} {h.name}{h.usesCustomBoostPricing ? tr(" · host's own prices") : ""}</option>
                 ))}
               </select>
               <p className="mt-1 text-xs text-[var(--dim)]">
@@ -9567,7 +9573,7 @@ function BoostPanel({
             <div className="mt-4">
               <p className="text-sm font-medium" id="boost-tier-label">
                 {tr("Pick your tier —")} {host?.usesCustomBoostPricing ? tr("{a}'s prices · {b}", { a: host.name, b: priceRangeLabel }) : priceRangeLabel}
-                {host?.usesCustomBoostPricing && <span className="ml-2 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("HOST'S OWN PRICES")}</span>}
+                {host?.usesCustomBoostPricing && <span className="ml-2  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("HOST'S OWN PRICES")}</span>}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-labelledby="boost-tier-label">
                 {activeTiers.map((tier) => (
@@ -9598,7 +9604,7 @@ function BoostPanel({
             <div aria-label={tr("Boost split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Every boost splits the same way — the host keeps")} {hostPercent}{tr("%. Featured on the station plus guaranteed play.")}</p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Featured on the station plus guaranteed play.")}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
@@ -9646,7 +9652,7 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Report {a}", { a: track.title })}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Report {a}", { a: track.title })}>
       <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
@@ -10263,7 +10269,7 @@ function BattleSideCard({
       <p className="break-words text-sm text-[var(--dim)]">{side.trackArtistName} · {side.plays.toLocaleString(currentLocale())} {pluralNoun(side.plays, "play", "plays")}</p>
       <div className="mt-3 flex items-baseline gap-2">
         <span className="font-display text-3xl leading-none">{side.votes.toLocaleString(currentLocale())}</span>
-        <span className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">{pluralNoun(side.votes, "vote ·", "votes ·")} {toGo.toLocaleString(currentLocale())} {tr("to go")}</span>
+        <span className="word-gaps text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">{countLabel(side.votes, "{a} vote · {b} to go", "{a} votes · {b} to go", { a: side.votes.toLocaleString(currentLocale()), b: toGo.toLocaleString(currentLocale()) })}</span>
       </div>
       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={side.votes} aria-valuemin={0} aria-valuemax={voteGoal} aria-label={countLabel(voteGoal, "{a} has {b} of {c} vote needed to win", "{a} has {b} of {c} votes needed to win", { a: side.trackTitle, b: side.votes, c: voteGoal })}>
         <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
@@ -10450,7 +10456,7 @@ function BattleMatchup({
           />
           <div className="flex items-center py-6">
             <p className="text-sm text-[var(--dim)]">
-              <span className="font-bold text-[var(--text)]">{champ.trackTitle}</span> {tr("holds the")} {tr(battle.genre)} {tr("crown for now — this category needs one more song before the next battle starts. When another")} {tr(battle.genre)} {tr("track lands on the platform, it steps up as the challenger automatically.")}</p>
+              {tr("{a} holds the {b} crown for now — this category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.", { a: champ.trackTitle, b: tr(battle.genre) })}</p>
           </div>
         </div>
       ) : (

@@ -86,6 +86,7 @@ body {
 .word-gaps { word-spacing: 0.35em; }
 
 @layer base {
+  * { -webkit-tap-highlight-color: transparent; }
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
     min-height: 2.25rem;
   }

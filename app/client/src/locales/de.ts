@@ -1913,5 +1913,17 @@ const dict: Record<string, string> = {
  " · your station": " · deine Station",
  "HOST CONSOLE": "HOST-KONSOLE",
  "Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep": "Führe sie von hier live, lege deine eigenen Boost-Preise und Einreichregeln fest und sieh zu, wie die Boosts landen. Ein Boost stellt einen Track auf deiner Station ganz oben heraus, mit garantierter Wiedergabe — du behältst",
+ "SUBMIT A TRACK TO {a}": "SONG AN {a} SENDEN",
+ "Station: {a}": "Station: {a}",
+ "Your station: {a}": "Deine Station: {a}",
+ "{a} station": "Station von {a}",
+ "“{a}” by {b}": "„{a}“ von {b}",
+ "{a} now follows {b}": "{a} folgt jetzt {b}",
+ "{a} vote · {b} to go": "{a} Stimme · noch {b}",
+ "{a} votes · {b} to go": "{a} Stimmen · noch {b}",
+ "You're the only host right now, so your station is the only one listed. Other stations show here as soon as another host joins.": "Du bist gerade der einzige Host, also ist deine Station die einzige in der Liste. Andere Stationen erscheinen hier, sobald ein weiterer Host dazukommt.",
+ "Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%, platform takes {c}%.": "Songs und Merch von {a} — jeder Artikel trägt den Preis, den sie gewählt haben. Der Künstler behält {b} %, die Plattform nimmt {c} %.",
+ "{a} holds the {b} crown for now — this category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.": "{a} hält vorerst die {b}-Krone — diese Kategorie braucht einen weiteren Song, bevor die nächste Battle startet. Wenn ein weiterer {b}-Song auf die Plattform kommt, tritt er automatisch als Herausforderer an.",
+ "On for every host — turn it off anytime. While it's on, your station shows ACCEPTING SUBMISSIONS on the Live tab even when you're not on air.": "Für jeden Host an — schalte es jederzeit aus. Solange es an ist, zeigt deine Station im Live-Tab EINREICHUNGEN OFFEN, auch wenn du nicht auf Sendung bist.",
 };
 export default dict;
