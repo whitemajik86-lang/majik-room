@@ -2014,6 +2014,7 @@ export function App() {
         {!authView && data && tab === "live" && (
           <LiveTab
             viewerArtistId={viewer?.artistId ?? null}
+            freeBoostsBalance={viewer?.freeBoostsBalance ?? 0}
             artists={data.artists}
             sessions={data.liveSessions}
             offlineSubmissions={data.offlineSubmissions}
@@ -7169,6 +7170,7 @@ function HostBoostPricingManager({
 
 function LiveTab({
   viewerArtistId,
+  freeBoostsBalance = 0,
   artists,
   sessions,
   offlineSubmissions,
@@ -7189,6 +7191,7 @@ function LiveTab({
   onOpenArtist,
 }: {
   viewerArtistId: number | null;
+  freeBoostsBalance?: number;
   artists: Artist[];
   sessions: LiveSession[];
   offlineSubmissions: OfflineSubmission[];
@@ -7345,7 +7348,7 @@ function LiveTab({
       </ul>
 
       <div id="live-host-console" className="scroll-mt-40">
-        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
+        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} freeBoostsBalance={freeBoostsBalance} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
       </div>
 
       {myStation && (
@@ -8613,6 +8616,7 @@ function LiveRoom({
 
 function GoLivePanel({
   ownerArtistId,
+  freeBoostsBalance = 0,
   artists,
   sessions,
   songRequests,
@@ -8621,6 +8625,7 @@ function GoLivePanel({
   surface = "live",
 }: {
   ownerArtistId: number | null;
+  freeBoostsBalance?: number;
   artists: Artist[];
   sessions: LiveSession[];
   songRequests: SongRequest[];
@@ -8781,6 +8786,9 @@ function GoLivePanel({
           </button>
         )}
       </div>
+      {surface === "live" && (
+        <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: freeBoostsBalance })}</p>
+      )}
       {error && <p role="alert" className="mt-2 text-sm font-semibold text-[#ff5a6e]">{error}</p>}
       {externalEnded && liveState === "off" && (
         <p role="status" className="mt-2 text-sm font-semibold text-[var(--accent)]">{tr("Stream ended. No stats for external streams — Twitch, TikTok and YouTube keep their own numbers, so there is no show results card for that one.")}</p>
