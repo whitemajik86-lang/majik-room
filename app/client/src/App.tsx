@@ -4676,7 +4676,10 @@ function ProfileView({
     data.communityReports.filter((r) => r.status === "pending").length;
   const ownTracks = tracks.filter((t) => t.artistId === artist.id);
   const viewerTracks = tracks.filter((t) => t.artistId === viewer?.artistId);
-  const submittableHosts = data.artists.filter((a) => a.isHost && a.id !== artist.id && (liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
+  // Own station included: when it's the only live station, Submit must
+  // still offer it instead of claiming no station is taking submissions
+  // while it's on air (2026-12-16 midnight check).
+  const submittableHosts = data.artists.filter((a) => a.isHost && (liveSessions.some((s) => s.hostArtistId === a.id) || a.acceptOfflineSubmissions));
   // Buttons for the sections on this profile — owner-only buttons only
   // exist for the owner; visitors get Songs, Shop, About, Photos,
   // Trophies and Charts, plus Submit a track when this host takes
@@ -5002,11 +5005,16 @@ function ProfileView({
           <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onUpload={() => setActiveTab("studio")} />
           {(() => {
             const myNames = new Set([viewer?.displayName.trim().toLowerCase(), artist.name.trim().toLowerCase()].filter(Boolean));
-            const mineOffline = data.offlineSubmissions.filter((sub) => myNames.has(sub.submittedBy.trim().toLowerCase()));
             const mineLive = liveSessions.flatMap((session) =>
               session.queue
                 .filter((q) => q.isSubmission && myNames.has(q.submittedBy.trim().toLowerCase()))
-                .map((q) => ({ key: `live-${session.id}-${q.id}`, title: q.trackTitle ?? tr("a track"), station: session.stationName || session.hostName, status: q.played ? tr("Played") : q.isCurrent ? tr("Playing now") : tr("Waiting in the live queue — must be played") })),
+                .map((q) => ({ key: `live-${session.id}-${q.id}`, hostArtistId: session.hostArtistId, trackId: q.trackId, title: q.trackTitle ?? tr("a track"), station: session.stationName || session.hostName, status: q.isCurrent ? tr("Playing now") : q.played ? tr("Played") : tr("Waiting in the live queue — must be played") })),
+            );
+            // One line per submission: a queued/played offline row is the
+            // same submission as its live-queue item above — never list
+            // it twice with two different states.
+            const mineOffline = data.offlineSubmissions.filter(
+              (sub) => myNames.has(sub.submittedBy.trim().toLowerCase()) && !(sub.status !== "pending" && mineLive.some((m) => m.hostArtistId === sub.hostArtistId && m.trackId === sub.trackId)),
             );
             if (mineOffline.length === 0 && mineLive.length === 0) return null;
             return (
@@ -6257,7 +6265,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
       </div>
       {pending.length > 0 && (
         <div className="mt-4">
-          <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Submissions waiting for your next live show (")}{pending.length})</h5>
+          <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Submissions waiting — must play (")}{pending.length})</h5>
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
               <li key={s.id} className="px-4 py-3">
@@ -6289,7 +6297,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} />
-      <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} />
+      <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
       {boosts.length > 0 && (
@@ -7139,11 +7147,12 @@ function LiveTab({
                       >
                         <RadioTower size={14} /> {tunedSessionId === session.id ? tr("Tuned in") : tr("Tune in")}
                       </button>
-                      {viewerArtistId === artist.id ? (
+                      {viewerArtistId === artist.id && (
                         <button type="button" onClick={scrollToHostConsole} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[#ff5a6e]">
                           <RadioTower size={14} /> {tr("Manage station")}
                         </button>
-                      ) : status.limitReached ? (
+                      )}
+                      {status.limitReached ? (
                         <span className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold opacity-60">
                           <ListPlus size={14} />  {tr("Submissions full")}</span>
                       ) : (
@@ -7192,7 +7201,7 @@ function LiveTab({
       </ul>
 
       <div id="live-host-console" className="scroll-mt-40">
-        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
+        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
       </div>
 
       {myStation && myWaitingSubmissions.length > 0 && (
@@ -7231,6 +7240,12 @@ function LiveTab({
         titleClassName="font-display text-lg"
       >
       {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations yet — hosts get a station page with their stream links here.")}</p>}
+      {liveArtists.length > 0 && (
+        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Stations live now take submissions on their card at the top of this tab — tap Submit a track there. Offline stations that take submissions are listed here.")}</p>
+      )}
+      {hosts.length > 0 && hosts.every((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off") && (
+        <p className="mt-2 text-sm text-[var(--dim)]">{tr("No offline stations right now — every station is live above.")}</p>
+      )}
       <ul className="mt-3 space-y-2">
         {hosts.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off").map((a) => {
           const offlineAccepting = stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off" && a.acceptOfflineSubmissions;
@@ -8418,6 +8433,7 @@ function GoLivePanel({
   sessions,
   songRequests,
   tracks,
+  offlineSubmissions = [],
   surface = "live",
 }: {
   ownerArtistId: number | null;
@@ -8425,6 +8441,7 @@ function GoLivePanel({
   sessions: LiveSession[];
   songRequests: SongRequest[];
   tracks: Track[];
+  offlineSubmissions?: OfflineSubmission[];
   // Canonical console is the Live tab; the profile Host tab keeps its
   // own copy with distinct collapse/input ids so the two never fight.
   surface?: "live" | "profile";
@@ -8804,6 +8821,20 @@ function GoLivePanel({
             }
           >
             <p className="text-xs text-[var(--dim)]">{tr("Listeners asking to hear a song — different from submissions of their own tracks. Play a platform track right into the room, mark one played, or pass. Requests are asks, not must-plays — but working the board keeps your listeners in the room.")}</p>
+            {host && (() => {
+              // Requests and submissions must agree: an empty request
+              // board never reads as nothing waiting when submissions
+              // are waiting — must play (2026-12-16 midnight check).
+              const waitingSubs =
+                (session ? liveQueueCounts(session.queue).waitingSubmissions : 0) +
+                offlineSubmissions.filter((sub) => sub.hostArtistId === host.id && sub.status === "pending").length;
+              return waitingSubs > 0 ? (
+                <p className="mt-2 text-sm font-bold text-[var(--accent)]">
+                  {waitingSubs} {tr(waitingSubs === 1 ? "submission" : "submissions")} {tr("WAITING — MUST PLAY")}
+                  <span className="block text-xs font-semibold text-[var(--dim)]">{tr("Submissions are separate from song requests — they sit in your queue and must be played.")}</span>
+                </p>
+              ) : null;
+            })()}
             {host && (
               <SongRequestBoard
                 requests={songRequests.filter((r) => r.hostArtistId === host.id)}

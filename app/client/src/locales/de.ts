@@ -1871,5 +1871,9 @@ const dict: Record<string, string> = {
  "Hottest of the Week ×{a}": "Heißester der Woche ×{a}",
  "{a} weeks with the hottest-rated song in the room": "{a} Wochen mit dem heißesten Song im Raum",
  "{a} week with the hottest-rated song in the room": "{a} Woche mit dem heißesten Song im Raum",
+ "Stations live now take submissions on their card at the top of this tab — tap Submit a track there. Offline stations that take submissions are listed here.": "Stationen, die jetzt live sind, nehmen Einreichungen auf ihrer Karte oben in diesem Tab an — tippe dort auf Track einreichen. Offline-Stationen, die Einreichungen annehmen, stehen hier.",
+ "No offline stations right now — every station is live above.": "Gerade keine Offline-Stationen — alle sind oben live.",
+ "Submissions are separate from song requests — they sit in your queue and must be played.": "Einreichungen sind getrennt von Songwünschen — sie stehen in deiner Warteschlange und müssen gespielt werden.",
+ "Submissions waiting — must play (": "Einreichungen warten — müssen gespielt werden (",
 };
 export default dict;

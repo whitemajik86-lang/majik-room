@@ -1701,6 +1701,27 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   }
   const liveQueueRows = await db.select().from(schema.liveQueueItems).orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
   const offlineSubmissionRows = await db.select().from(schema.offlineSubmissions).orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
+  // Derived submission state (2026-12-16 midnight check): a 'queued'
+  // offline row is only still waiting while its live-queue item is
+  // unplayed. Once that item played, the row reads 'played' right away
+  // instead of lingering as invisible 'queued' until show end; a queued
+  // row no live queue item claims reads 'pending' (waiting, must play)
+  // so every waiting list shows it. Each queue item claims at most one
+  // row (same host + track + submitter), oldest first.
+  const derivedOfflineStatus = new Map<number, string>();
+  {
+    const liveSessionById = new Map(liveSessionRows.map((s) => [s.id, s]));
+    const claimable = liveQueueRows
+      .filter((q) => q.isSubmission === 1 && liveSessionById.has(q.sessionId))
+      .map((q) => ({ hostArtistId: liveSessionById.get(q.sessionId)!.hostArtistId, trackId: q.trackId, submittedBy: (q.submittedBy ?? "").trim().toLowerCase(), played: q.played === 1, isCurrent: liveSessionById.get(q.sessionId)!.currentQueueItemId === q.id }));
+    for (const s of offlineSubmissionRows) {
+      if (s.status !== "queued") { derivedOfflineStatus.set(s.id, s.status); continue; }
+      const idx = claimable.findIndex((q) => q.hostArtistId === s.hostArtistId && q.trackId === s.trackId && q.submittedBy === (s.submittedBy ?? "").trim().toLowerCase());
+      if (idx < 0) { derivedOfflineStatus.set(s.id, "pending"); continue; }
+      const item = claimable.splice(idx, 1)[0]!;
+      derivedOfflineStatus.set(s.id, item.played && !item.isCurrent ? "played" : "queued");
+    }
+  }
   const liveChatRows = await db.select().from(schema.liveChatMessages).orderBy(desc(schema.liveChatMessages.id)).limit(300);
   const playlistRows = await db.select().from(schema.playlists).orderBy(desc(schema.playlists.id));
   const playlistTrackRows = await db.select().from(schema.playlistTracks).orderBy(asc(schema.playlistTracks.sortOrder), asc(schema.playlistTracks.id));
@@ -2824,12 +2845,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
         submittedBy: s.submittedBy ?? "",
         isColdestBoost: s.isColdestBoost === 1,
-        // A 'queued' row whose host has no live session is stranded, not
-        // in a queue: report it as waiting ('pending') so every waiting
-        // list shows it. (2026-12-15: two real submissions stayed
-        // invisible after migration 0035's guards skipped them; derived
-        // state can't be skipped.) Migration 0036 also flips the rows.
-        status: s.status === "queued" && !liveSessionHostIds.has(s.hostArtistId) ? "pending" : s.status,
+        // Derived above: queued+unplayed = in the live queue (WAITING —
+        // MUST PLAY there), queued+played = 'played', queued with no
+        // queue item claiming it = 'pending' waiting. Never invisible.
+        status: derivedOfflineStatus.get(s.id) ?? s.status,
         createdAt: s.createdAt.toISOString(),
       };
     }),
