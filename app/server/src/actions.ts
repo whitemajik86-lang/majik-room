@@ -963,6 +963,16 @@ async function resolveListenerName(ctx: Ctx, supplied: string): Promise<string> 
   return name;
 }
 
+// A follow where the follower name is the artist's own name is a
+// self-follow ("Willow now follows Willow" in Latest Follows,
+// 2026-12-15). followArtist rejects creating one; getPlatform filters
+// any legacy rows out of the feed and every count, and migration 0034
+// deletes them.
+function isSelfFollowName(artistName: string, followerName: string): boolean {
+  const follower = followerName.trim().toLowerCase();
+  return follower.length > 0 && follower === artistName.trim().toLowerCase();
+}
+
 type Db = ReturnType<Ctx["db"]>;
 type TrackRow = typeof schema.tracks.$inferSelect;
 type BattleRow = typeof schema.battles.$inferSelect;
@@ -1257,8 +1267,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const allComments = await db.select().from(schema.comments);
   const commentRows = topByIdDesc(allComments, 200);
   const reactionRows = await db.select().from(schema.trackReactions);
-  const allFollows = await db.select().from(schema.follows);
-  const followRows = topByIdDesc(allFollows, 200);
+  const rawFollows = await db.select().from(schema.follows);
   const shopProductRows = await db.select().from(schema.shopProducts).orderBy(desc(schema.shopProducts.id));
   const allShopOrders = await db.select().from(schema.shopOrders);
   const shopOrderRows = topByIdDesc(allShopOrders, 100);
@@ -1312,6 +1321,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   }
 
   const artistName = new Map(artistRows.map((a) => [a.id, a.name]));
+  // Self-follows never count and never show: filtering here, once,
+  // keeps the Latest Follows feed, follower counts, listener
+  // followsCount and the platform followCount honest even if a legacy
+  // row is still in the table.
+  const allFollows = rawFollows.filter(
+    (f) => !isSelfFollowName(artistName.get(f.artistId) ?? "", f.followerName),
+  );
+  const followRows = topByIdDesc(allFollows, 200);
   const trackTitle = new Map(trackRows.map((t) => [t.id, t.title]));
   const trackArtistId = new Map(trackRows.map((t) => [t.id, t.artistId]));
 
@@ -3731,7 +3748,16 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist doesn't exist anymore.");
+      // Nobody follows themselves — not the account that owns the
+      // profile (under any name), and not anyone acting under the
+      // artist's own name.
+      if (ctx.user?.artistId === args.artistId) {
+        throw new Error("That's your own profile — you can't follow yourself.");
+      }
       const followerName = await resolveListenerName(ctx, args.followerName);
+      if (isSelfFollowName(artist[0]!.name, followerName)) {
+        throw new Error("That's your own profile — you can't follow yourself.");
+      }
       const existing = await db.select().from(schema.follows).where(eq(schema.follows.artistId, args.artistId));
       const dupe = existing.find((f) => f.followerName.trim().toLowerCase() === followerName.trim().toLowerCase());
       if (dupe) return { id: dupe.id, alreadyFollowing: true };

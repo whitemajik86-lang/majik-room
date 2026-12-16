@@ -917,6 +917,7 @@ const dict: Record<string, string> = {
  "That message didn't send.": "Essa mensagem não foi enviada.",
  "That name belongs to an account on the platform — use your own name.": "Esse nome pertence a uma conta na plataforma — use seu próprio nome.",
  "That name belongs to an artist on the platform — use your own name.": "Esse nome pertence a um artista na plataforma — use seu próprio nome.",
+ "That's your own profile — you can't follow yourself.": "Esse é o seu próprio perfil — você não pode seguir a si mesmo.",
  "That playlist doesn't exist anymore.": "Essa playlist não existe mais.",
  "That playlist is empty — add some tracks first.": "Essa playlist está vazia — adicione algumas faixas primeiro.",
  "That product is paused right now — the artist has it off sale.": "Esse produto está pausado agora — o artista o tirou de venda.",

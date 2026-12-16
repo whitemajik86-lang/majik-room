@@ -232,6 +232,13 @@
       "when": 1797363000000,
       "tag": "0033_community_room",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797365000000,
+      "tag": "0034_remove_self_follows",
+      "breakpoints": true
     }
   ]
 }

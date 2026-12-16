@@ -916,6 +916,13 @@ export function App() {
     setListenerName(name);
     try { localStorage.setItem("mp-listener-name", name); } catch { /* private mode */ }
   };
+  // Signing out forgets the name too: it was prefilled from the account,
+  // and leaving it behind made the guest view keep showing the signed-in
+  // person's name and their Following state (2026-12-15 detailed check).
+  const clearListenerName = () => {
+    setListenerName("");
+    try { localStorage.removeItem("mp-listener-name"); } catch { /* private mode */ }
+  };
 
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -1263,13 +1270,83 @@ export function App() {
     // Let Home render first, then drop down to the sign-up section.
     window.setTimeout(() => { document.getElementById("home-signup")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150);
   };
-  const logOut = async () => {
-    try { await fetch("/auth/logout", { method: "POST" }); } catch { /* already out */ }
-    // Private messages leave with the account — nothing of the inbox
-    // stays cached for whoever uses this browser next.
+  // Everything tied to the signed-in account leaves with it, so whoever
+  // uses this browser next gets a clean guest view: no prefilled name,
+  // no Following state, no owner controls hanging around while the
+  // platform data refetches (2026-12-15 detailed check). The cached
+  // platform payload is patched to its logged-out shape on the spot —
+  // viewer and every private slice emptied — then invalidated so the
+  // server's guest payload replaces it.
+  const clearUserScopedState = () => {
     queryClient.removeQueries({ queryKey: ["directMessages"] });
     queryClient.removeQueries({ queryKey: ["directMessageThread"] });
+    queryClient.removeQueries({ queryKey: ["show-results"] });
+    queryClient.removeQueries({ queryKey: ["communityRoom"] });
+    queryClient.setQueryData<Platform>(["platform", voterKey], (old) =>
+      old
+        ? {
+            ...old,
+            viewer: null,
+            boosts: [],
+            tips: [],
+            reports: [],
+            communityReports: [],
+            communityUnreadCount: 0,
+            shopOrders: [],
+            hostSubscriptions: [],
+            freeHostMonths: [],
+            founderSpotlight: null,
+            artists: old.artists.map((a) => ({
+              ...a,
+              tipsCents: 0,
+              tipsGrossCents: 0,
+              platformCutFromTipsCents: 0,
+              boostEarningsCents: 0,
+              boostsGrossCents: 0,
+              platformCutFromBoostsCents: 0,
+              shopSalesCount: 0,
+              shopGrossCents: 0,
+              shopEarningsCents: 0,
+              platformCutFromShopCents: 0,
+            })),
+            stats: {
+              ...old.stats,
+              tipsCents: 0,
+              tipsGrossCents: 0,
+              platformCutCents: 0,
+              artistTipsCents: 0,
+              hostMrrCents: 0,
+              pendingReports: 0,
+              boostsGrossCents: 0,
+              boostPlatformCutCents: 0,
+              hostBoostEarningsCents: 0,
+              shopGrossCents: 0,
+              shopPlatformCutCents: 0,
+              shopArtistEarningsCents: 0,
+            },
+          }
+        : old,
+    );
     setDmThreadArtistId(null);
+    setMenuOpen(false);
+    setBellOpen(false);
+    setTipTarget(null);
+    setBoostTarget(null);
+    setReportTarget(null);
+    setBuyTarget(null);
+    setPlaylistTarget(null);
+    setWelcome("");
+    clearListenerName();
+  };
+
+  const logOut = async () => {
+    try { await fetch("/auth/logout", { method: "POST" }); } catch { /* already out */ }
+    clearUserScopedState();
+    setProfileArtistId(null);
+    setHighlightTrackId(null);
+    // Land on the front page as a guest — sign-up pitch up top, nothing
+    // of the account left on screen.
+    goTab("listen", { replace: true });
     void queryClient.invalidateQueries({ queryKey: ["platform"] });
   };
 
@@ -1278,9 +1355,7 @@ export function App() {
   // front page, and say plainly that it's done.
   const handleProfileDeleted = async () => {
     try { await fetch("/auth/logout", { method: "POST" }); } catch { /* account already gone */ }
-    queryClient.removeQueries({ queryKey: ["directMessages"] });
-    queryClient.removeQueries({ queryKey: ["directMessageThread"] });
-    setDmThreadArtistId(null);
+    clearUserScopedState();
     setProfileArtistId(null);
     setHighlightTrackId(null);
     goTab("listen", { replace: true });
@@ -1344,8 +1419,22 @@ export function App() {
   // Signed in, your name is known — prefill the listener name (Community
   // composer, comments, follows) instead of asking again. Only fills a
   // blank name; a name the person typed themselves is never overwritten.
+  // One exception: when the account itself changes without a sign-out
+  // (session replaced, different person logs in on this browser), a name
+  // that was the previous account's is replaced with the new account's —
+  // nobody inherits the last person's identity.
+  const prevViewerNameRef = useRef("");
   useEffect(() => {
-    if (viewerName && !listenerName.trim()) saveListenerName(viewerName);
+    const prev = prevViewerNameRef.current;
+    if (viewerName) {
+      const current = listenerName.trim().toLowerCase();
+      if (!current || (prev && prev !== viewerName && current === prev.toLowerCase())) {
+        saveListenerName(viewerName);
+      }
+      prevViewerNameRef.current = viewerName;
+    } else {
+      prevViewerNameRef.current = "";
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewerName]);
 
@@ -2350,6 +2439,11 @@ function FollowButton({ artist, listenerName, onListenerNameChange, compact }: {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't unfollow.")),
   });
+
+  // Nobody follows themselves: when the name in use is this artist's own
+  // name, no Follow/Following control renders at all (the server also
+  // rejects a self-follow outright).
+  if (myName.length > 0 && myName.toLowerCase() === artist.name.trim().toLowerCase()) return null;
 
   if (isFollowing) {
     return (
