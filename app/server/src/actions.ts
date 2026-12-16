@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or } from "d
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 import { detectLang, hasLetters, translateText } from "./translate";
+import { cancelStripeSubscription, createCheckoutSession, paymentsEnabled } from "./stripe";
 
 const fileInput = z.object({
   dataBase64: z.string().min(1).max(40_000_000),
@@ -841,6 +842,10 @@ const platformResponse = z.object({
     priceCents: z.number(),
     interval: z.string(),
   }),
+  // True only when Stripe keys are set server-side: money buttons then
+  // go through Stripe Checkout and copy says so. False = ledger-only,
+  // exactly as before.
+  paymentsEnabled: z.boolean(),
   tipSplit: z.object({
     platformPercent: z.number(),
     artistPercent: z.number(),
@@ -1323,18 +1328,18 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // applied AFTER filtering to the viewer (or to pending), so a busy
   // platform can never push an artist's own tips, subscription or the
   // founder's pending reports out of their own payload.
-  const allTips = await db.select().from(schema.tips);
+  const allTips = (await db.select().from(schema.tips)).filter((t) => t.paymentStatus !== "refunded");
   const hostRows = await db.select().from(schema.hostSubscriptions).orderBy(desc(schema.hostSubscriptions.id));
   const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id));
   const communityReportRows = await db.select().from(schema.communityReports).orderBy(desc(schema.communityReports.id));
-  const allBoosts = await db.select().from(schema.boosts);
+  const allBoosts = (await db.select().from(schema.boosts)).filter((b) => b.paymentStatus !== "refunded");
   const hostTierRows = await db.select().from(schema.hostBoostTiers).orderBy(asc(schema.hostBoostTiers.sortOrder), asc(schema.hostBoostTiers.amountCents));
   const photoRows = await db.select().from(schema.artistPhotos).orderBy(asc(schema.artistPhotos.sortOrder), asc(schema.artistPhotos.id));
   const allComments = await db.select().from(schema.comments);
   const reactionRows = await db.select().from(schema.trackReactions);
   const rawFollows = await db.select().from(schema.follows);
   const shopProductRows = await db.select().from(schema.shopProducts).orderBy(desc(schema.shopProducts.id));
-  const allShopOrders = await db.select().from(schema.shopOrders);
+  const allShopOrders = (await db.select().from(schema.shopOrders)).filter((o) => o.paymentStatus !== "refunded");
   const allLiveSessionRows = await db.select().from(schema.liveSessions);
   const liveSessionRows = allLiveSessionRows.filter((s) => s.status === "live").sort((a, b) => b.id - a.id);
   // ONE live state for every indicator: a station is on air when its
@@ -2572,6 +2577,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       priceCents: HOST_PRICE_CENTS,
       interval: "month",
     },
+    paymentsEnabled: paymentsEnabled(),
     tipSplit: {
       platformPercent: TIP_PLATFORM_PERCENT,
       artistPercent: 100 - TIP_PLATFORM_PERCENT,
@@ -3021,7 +3027,25 @@ async function runAutoDjAdvance(
   for (const b of boostRows) boostByTrack.set(b.trackId, (boostByTrack.get(b.trackId) ?? 0) + b.amountCents);
 
   if (session.currentQueueItemId != null) {
-    await db.update(schema.liveQueueItems).set({ played: 1 }).where(eq(schema.liveQueueItems.id, session.currentQueueItemId));
+    // Atomic claim: only the caller that flips the current item to
+    // played advances the station. The server timer and any browser
+    // rooms race here — the loser sees zero rows and backs off, so
+    // the queue can never skip a track on a double advance.
+    const claimed = await db
+      .update(schema.liveQueueItems)
+      .set({ played: 1 })
+      .where(and(eq(schema.liveQueueItems.id, session.currentQueueItemId), eq(schema.liveQueueItems.played, 0)))
+      .returning({ id: schema.liveQueueItems.id });
+    if (claimed.length === 0) return true; // someone else already advanced
+  } else {
+    // Idle station: claim the session itself so two callers don't both
+    // drop a first track.
+    const claimed = await db
+      .update(schema.liveSessions)
+      .set({ currentStartedAt: new Date() })
+      .where(and(eq(schema.liveSessions.id, session.id), isNull(schema.liveSessions.currentQueueItemId)))
+      .returning({ id: schema.liveSessions.id });
+    if (claimed.length === 0) return true;
   }
   const loadItems = () =>
     db
@@ -3097,6 +3121,56 @@ async function runAutoDjAdvance(
     .set({ currentQueueItemId: next.id, currentStartedAt: new Date() })
     .where(eq(schema.liveSessions.id, session.id));
   return true;
+}
+
+// ---- Server Auto DJ timer ----
+// The station no longer needs a browser open: server.ts calls this on
+// an interval and every live Auto DJ session whose current track has
+// run its length (duration measured at upload, or backfilled by a
+// room that played it) advances here — boosted first, then must-play
+// submissions, then queue order, refilling when dry, exactly the
+// runAutoDjAdvance order. Browser rooms still nudge on track end for
+// snappier changeovers; the atomic claim inside runAutoDjAdvance
+// means timer + browsers can never double-advance. Tracks with no
+// measured duration yet use the fallback so an unmeasured song still
+// eventually moves on instead of stalling the station forever.
+const AUTO_DJ_FALLBACK_DURATION_SEC = 240;
+const AUTO_DJ_GRACE_MS = 2_000;
+
+export async function advanceDueAutoDjSessions(ctx: Ctx): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const sessions = await db
+    .select()
+    .from(schema.liveSessions)
+    .where(and(eq(schema.liveSessions.status, "live"), eq(schema.liveSessions.autoDj, 1)));
+  let advanced = 0;
+  for (const session of sessions) {
+    try {
+      if (session.currentQueueItemId == null) {
+        // Idle Auto DJ station (queue was empty, music arrived since):
+        // drop the next track without waiting for a browser.
+        if (await runAutoDjAdvance(ctx, session)) advanced += 1;
+        continue;
+      }
+      const startedAt = session.currentStartedAt?.getTime() ?? null;
+      if (startedAt == null) continue;
+      const items = await db
+        .select()
+        .from(schema.liveQueueItems)
+        .where(eq(schema.liveQueueItems.id, session.currentQueueItemId))
+        .limit(1);
+      const item = items[0];
+      if (!item) continue;
+      const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, item.trackId)).limit(1);
+      const durationSec = trackRows[0]?.durationSec ?? AUTO_DJ_FALLBACK_DURATION_SEC;
+      if (Date.now() - startedAt >= durationSec * 1000 + AUTO_DJ_GRACE_MS) {
+        if (await runAutoDjAdvance(ctx, session)) advanced += 1;
+      }
+    } catch (err) {
+      console.error(`[majik-room] auto-dj timer session ${session.id} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+  return advanced;
 }
 
 // ---- Host submission limits (enforced server-side on every submit) ----
@@ -3199,6 +3273,153 @@ function takeTranslateSlot(identity: string): boolean {
   translateCallTimesByIdentity.set(identity, mine);
   translateGlobalCallTimes.push(now);
   return true;
+}
+
+// ---- Stripe webhook fulfillment ----
+// Called by server.ts after signature verification. Idempotent by
+// Stripe session id: Stripe retries webhooks, and a retry must never
+// double-write a tip/boost/order or double-enqueue guaranteed play.
+// Amounts are re-split here from the metadata amount the server itself
+// put on the checkout — the client never names a split.
+export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const type = typeof event.type === "string" ? event.type : "";
+  const obj = ((event.data as { object?: Record<string, unknown> } | undefined)?.object ?? {}) as Record<string, unknown>;
+  const meta = (obj.metadata ?? {}) as Record<string, string>;
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  const num = (v: string | undefined): number => {
+    const n = Number(v ?? "");
+    return Number.isFinite(n) ? Math.trunc(n) : 0;
+  };
+
+  if (type === "checkout.session.completed") {
+    if (str(obj.payment_status) && str(obj.payment_status) !== "paid" && meta.kind !== "host") return;
+    const sessionId = str(obj.id);
+    const paymentIntentId = str(obj.payment_intent) || null;
+    const kind = meta.kind ?? "";
+    if (kind === "tip") {
+      const existing = await db.select().from(schema.tips).where(eq(schema.tips.stripeSessionId, sessionId)).limit(1);
+      if (existing.length > 0) return;
+      const amountCents = num(meta.amountCents);
+      const { platformFeeCents, artistShareCents } = splitTip(amountCents);
+      await db.insert(schema.tips).values({
+        artistId: num(meta.artistId),
+        trackId: meta.trackId ? num(meta.trackId) : null,
+        tipperName: meta.tipperName ?? "",
+        ownerKey: meta.ownerKey || null,
+        amountCents,
+        platformFeeCents,
+        artistShareCents,
+        message: meta.message ?? "",
+        paymentStatus: "paid",
+        stripeSessionId: sessionId,
+        stripePaymentIntentId: paymentIntentId,
+      });
+    } else if (kind === "boost") {
+      const existing = await db.select().from(schema.boosts).where(eq(schema.boosts.stripeSessionId, sessionId)).limit(1);
+      if (existing.length > 0) return;
+      const amountCents = num(meta.amountCents);
+      const { platformFeeCents, hostShareCents } = splitBoost(amountCents);
+      await db.insert(schema.boosts).values({
+        trackId: num(meta.trackId),
+        hostArtistId: num(meta.hostArtistId),
+        boosterName: meta.boosterName ?? "",
+        ownerKey: meta.ownerKey || null,
+        amountCents,
+        platformFeeCents,
+        hostShareCents,
+        tierName: meta.tierName ?? "",
+        message: meta.message ?? "",
+        paymentStatus: "paid",
+        stripeSessionId: sessionId,
+        stripePaymentIntentId: paymentIntentId,
+      });
+      await enqueueBoostGuaranteedPlay(db, num(meta.hostArtistId), num(meta.trackId), meta.boosterName ?? "");
+    } else if (kind === "shop") {
+      const existing = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.stripeSessionId, sessionId)).limit(1);
+      if (existing.length > 0) return;
+      const amountCents = num(meta.amountCents);
+      const { platformFeeCents, artistShareCents } = splitShop(amountCents);
+      await db.insert(schema.shopOrders).values({
+        productId: num(meta.productId),
+        buyerName: meta.buyerName ?? "",
+        ownerKey: meta.ownerKey || null,
+        quantity: Math.max(1, num(meta.quantity)),
+        amountCents,
+        platformFeeCents,
+        artistShareCents,
+        paymentStatus: "paid",
+        stripeSessionId: sessionId,
+        stripePaymentIntentId: paymentIntentId,
+      });
+    } else if (kind === "host") {
+      const artistId = num(meta.artistId);
+      const customerId = str(obj.customer) || null;
+      const subscriptionId = str(obj.subscription) || null;
+      const existing = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, artistId));
+      const live = existing.find((h) => h.status !== "cancelled");
+      if (live) {
+        await db
+          .update(schema.hostSubscriptions)
+          .set({ status: "active", stationName: meta.stationName ?? live.stationName, stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, stripeSessionId: sessionId })
+          .where(eq(schema.hostSubscriptions.id, live.id));
+      } else {
+        await db.insert(schema.hostSubscriptions).values({
+          artistId,
+          subscriberName: meta.subscriberName ?? "",
+          email: meta.email ?? "",
+          stationName: meta.stationName ?? "",
+          planName: "Host",
+          priceCents: HOST_PRICE_CENTS,
+          status: "active",
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: subscriptionId,
+          stripeSessionId: sessionId,
+        });
+      }
+      await db.update(schema.artists).set({ isHost: 1, stationName: meta.stationName ?? "" }).where(eq(schema.artists.id, artistId));
+    }
+    return;
+  }
+
+  if (type === "invoice.paid" || type === "customer.subscription.updated") {
+    const subscriptionId = str(obj.subscription) || str(obj.id);
+    if (!subscriptionId) return;
+    const rows = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1);
+    const sub = rows[0];
+    if (sub && sub.status !== "cancelled") {
+      await db.update(schema.hostSubscriptions).set({ status: "active" }).where(eq(schema.hostSubscriptions.id, sub.id));
+      await db.update(schema.artists).set({ isHost: 1 }).where(eq(schema.artists.id, sub.artistId));
+    }
+    return;
+  }
+
+  if (type === "customer.subscription.deleted") {
+    const subscriptionId = str(obj.id);
+    if (!subscriptionId) return;
+    const rows = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1);
+    const sub = rows[0];
+    if (!sub) return;
+    await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, sub.id));
+    const others = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, sub.artistId));
+    const stillLive = others.some((h) => h.id !== sub.id && h.status !== "cancelled");
+    const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, sub.artistId)).limit(1);
+    if (!stillLive && artistRows[0]?.isFounder !== 1) {
+      await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, sub.artistId));
+      await endLiveForArtist(db, sub.artistId);
+    }
+    return;
+  }
+
+  if (type === "charge.refunded") {
+    const paymentIntentId = str(obj.payment_intent);
+    if (!paymentIntentId) return;
+    // Ledger reconciliation: refunded money leaves every total (the
+    // payload filters paymentStatus 'refunded' out).
+    await db.update(schema.tips).set({ paymentStatus: "refunded" }).where(eq(schema.tips.stripePaymentIntentId, paymentIntentId));
+    await db.update(schema.boosts).set({ paymentStatus: "refunded" }).where(eq(schema.boosts.stripePaymentIntentId, paymentIntentId));
+    await db.update(schema.shopOrders).set({ paymentStatus: "refunded" }).where(eq(schema.shopOrders.stripePaymentIntentId, paymentIntentId));
+  }
 }
 
 export const Actions = {
@@ -3430,6 +3651,8 @@ export const Actions = {
       description: z.string().trim().max(600).default(""),
       explicit: z.boolean().default(false),
       battleOptIn: z.boolean().default(false),
+      // Measured by the uploader's browser; feeds the server Auto DJ timer.
+      durationSec: z.number().int().min(1).max(3600).nullable().optional(),
       audio: fileInput,
       cover: fileInput.optional(),
     }),
@@ -3459,6 +3682,7 @@ export const Actions = {
           description: args.description,
           explicit: args.explicit ? 1 : 0,
           battleOptIn: args.battleOptIn ? 1 : 0,
+          durationSec: args.durationSec ?? null,
           audioBlobKey,
           audioMime: args.audio.mimeType,
           coverBlobKey,
@@ -3567,7 +3791,7 @@ export const Actions = {
       email: z.string().trim().min(3).max(120),
       stationName: z.string().trim().min(1).max(80),
     }),
-    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number() }),
+    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null) }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       requireOwnArtist(ctx, args.artistId);
@@ -3583,10 +3807,28 @@ export const Actions = {
       // If there's already a live subscription for this artist, return it instead of duplicating.
       const existing = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, args.artistId));
       const live = existing.find((h) => h.status !== "cancelled");
+      if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
+        // Real billing: host badge turns on only when the webhook
+        // confirms the subscription — never on an unpaid checkout.
+        const checkout = await createCheckoutSession({
+          kind: "host",
+          amountCents: HOST_PRICE_CENTS,
+          productName: "The Majik Room — Host plan",
+          customerEmail: args.email,
+          metadata: {
+            kind: "host",
+            artistId: String(args.artistId),
+            subscriberName: args.subscriberName,
+            email: args.email,
+            stationName: args.stationName,
+          },
+        });
+        return { id: live?.id ?? 0, status: "checkout", priceCents: HOST_PRICE_CENTS, checkoutUrl: checkout.url };
+      }
       if (live) {
         await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
         ctx.invalidateQueries();
-        return { id: live.id, status: live.status, priceCents: live.priceCents };
+        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null };
       }
       const [row] = await db
         .insert(schema.hostSubscriptions)
@@ -3603,7 +3845,7 @@ export const Actions = {
       if (!row) throw new Error("becomeHost: insert returned no rows");
       await db.update(schema.artists).set({ isHost: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
       ctx.invalidateQueries();
-      return { id: row.id, status: row.status, priceCents: row.priceCents };
+      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null };
     },
   }),
 
@@ -3619,6 +3861,9 @@ export const Actions = {
       const sub = rows[0];
       if (sub) requireOwnArtist(ctx, sub.artistId);
       if (sub) {
+        if (paymentsEnabled() && sub.stripeSubscriptionId) {
+          await cancelStripeSubscription(sub.stripeSubscriptionId);
+        }
         await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, args.subscriptionId));
         // Only remove the badge if no other live subscription remains and they're not the founder
         const others = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, sub.artistId));
@@ -3786,6 +4031,7 @@ export const Actions = {
       platformFeeCents: z.number(),
       artistShareCents: z.number(),
       platformPercent: z.number(),
+      checkoutUrl: z.string().nullable().default(null),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -3807,6 +4053,23 @@ export const Actions = {
         throw new Error("That's your own profile — you can't tip yourself.");
       }
       const { platformFeeCents, artistShareCents } = splitTip(args.amountCents);
+      if (paymentsEnabled()) {
+        const checkout = await createCheckoutSession({
+          kind: "tip",
+          amountCents: args.amountCents,
+          productName: `Tip for ${artist[0]!.name} — The Majik Room`,
+          metadata: {
+            kind: "tip",
+            artistId: String(args.artistId),
+            trackId: args.trackId != null ? String(args.trackId) : "",
+            tipperName,
+            ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
+            amountCents: String(args.amountCents),
+            message: args.message,
+          },
+        });
+        return { id: 0, amountCents: args.amountCents, platformFeeCents, artistShareCents, platformPercent: TIP_PLATFORM_PERCENT, checkoutUrl: checkout.url };
+      }
       const [row] = await db
         .insert(schema.tips)
         .values({
@@ -3828,6 +4091,7 @@ export const Actions = {
         platformFeeCents: row.platformFeeCents,
         artistShareCents: row.artistShareCents,
         platformPercent: TIP_PLATFORM_PERCENT,
+        checkoutUrl: null,
       };
     },
   }),
@@ -3850,6 +4114,7 @@ export const Actions = {
       hostShareCents: z.number(),
       tierName: z.string(),
       hostPercent: z.number(),
+      checkoutUrl: z.string().nullable().default(null),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -3895,6 +4160,26 @@ export const Actions = {
       if (boosterName.trim().toLowerCase() === host.name.trim().toLowerCase()) {
         throw new Error("That's your own station — you can't boost on your own station.");
       }
+      if (paymentsEnabled()) {
+        // Guaranteed play starts when payment confirms (webhook),
+        // not when checkout opens.
+        const checkout = await createCheckoutSession({
+          kind: "boost",
+          amountCents: args.amountCents,
+          productName: `${tierName} boost on ${host.name}'s station — The Majik Room`,
+          metadata: {
+            kind: "boost",
+            trackId: String(args.trackId),
+            hostArtistId: String(args.hostArtistId),
+            boosterName,
+            ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
+            amountCents: String(args.amountCents),
+            tierName,
+            message: args.message,
+          },
+        });
+        return { id: 0, amountCents: args.amountCents, platformFeeCents, hostShareCents, tierName, hostPercent: 100 - BOOST_PLATFORM_PERCENT, checkoutUrl: checkout.url };
+      }
       const [row] = await db
         .insert(schema.boosts)
         .values({
@@ -3921,6 +4206,7 @@ export const Actions = {
         hostShareCents: row.hostShareCents,
         tierName: row.tierName,
         hostPercent: 100 - BOOST_PLATFORM_PERCENT,
+        checkoutUrl: null,
       };
     },
   }),
@@ -4309,6 +4595,7 @@ export const Actions = {
       artistShareCents: z.number(),
       platformPercent: z.number(),
       artistPercent: z.number(),
+      checkoutUrl: z.string().nullable().default(null),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -4326,6 +4613,22 @@ export const Actions = {
       const sellerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, product.artistId)).limit(1);
       if (sellerRows[0] && buyerName.trim().toLowerCase() === sellerRows[0].name.trim().toLowerCase()) {
         throw new Error("That's your own listing — you can't buy your own product.");
+      }
+      if (paymentsEnabled()) {
+        const checkout = await createCheckoutSession({
+          kind: "shop",
+          amountCents,
+          productName: `${product.title} — The Majik Room shop`,
+          metadata: {
+            kind: "shop",
+            productId: String(args.productId),
+            buyerName,
+            ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
+            quantity: String(args.quantity),
+            amountCents: String(amountCents),
+          },
+        });
+        return { id: 0, amountCents, platformFeeCents, artistShareCents, platformPercent: SHOP_PLATFORM_PERCENT, artistPercent: 100 - SHOP_PLATFORM_PERCENT, checkoutUrl: checkout.url };
       }
       const [row] = await db
         .insert(schema.shopOrders)
@@ -4348,6 +4651,7 @@ export const Actions = {
         artistShareCents: row.artistShareCents,
         platformPercent: SHOP_PLATFORM_PERCENT,
         artistPercent: 100 - SHOP_PLATFORM_PERCENT,
+        checkoutUrl: null,
       };
     },
   }),
@@ -4724,6 +5028,24 @@ export const Actions = {
       const advanced = await runAutoDjAdvance(ctx, session);
       if (advanced) ctx.invalidateQueries();
       return { ok: true, advanced };
+    },
+  }),
+
+  reportTrackDuration: defineAction({
+    description: "Records a track's measured length in seconds (from the player's metadata) so the server Auto DJ timer knows when the song ends. Only fills a missing duration or corrects a clearly wrong one.",
+    request: z.object({
+      trackId: z.number().int().positive(),
+      durationSec: z.number().int().min(1).max(3600),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+      const track = rows[0];
+      if (track && (track.durationSec == null || Math.abs(track.durationSec - args.durationSec) > 2)) {
+        await db.update(schema.tracks).set({ durationSec: args.durationSec }).where(eq(schema.tracks.id, args.trackId));
+      }
+      return { ok: true };
     },
   }),
 

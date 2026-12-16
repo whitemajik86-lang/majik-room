@@ -81,6 +81,10 @@ export const tracks = sqliteTable("tracks", {
   // one public place it still appears, so a championship is never ended
   // silently by flipping visibility.
   profileOnly: integer("profile_only").notNull().default(0),
+  // Song length in seconds, measured by the uploader's browser (and
+  // backfilled by any room that plays it). The server Auto DJ timer
+  // advances on this; null = not measured yet (timer uses a fallback).
+  durationSec: integer("duration_sec"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -97,6 +101,9 @@ export const hostSubscriptions = sqliteTable("host_subscriptions", {
   status: text("status", { enum: ["pending_stripe", "active", "cancelled"] })
     .notNull()
     .default("pending_stripe"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  stripeSessionId: text("stripe_session_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -137,6 +144,11 @@ export const tips = sqliteTable("tips", {
   platformFeeCents: integer("platform_fee_cents").notNull().default(0),
   artistShareCents: integer("artist_share_cents").notNull().default(0),
   message: text("message").notNull().default(""),
+  // 'ledger' = recorded, never charged (Stripe not connected);
+  // 'paid' = Stripe checkout completed; 'refunded' = charge refunded.
+  paymentStatus: text("payment_status").notNull().default("ledger"),
+  stripeSessionId: text("stripe_session_id"),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -154,6 +166,9 @@ export const boosts = sqliteTable("boosts", {
   hostShareCents: integer("host_share_cents").notNull().default(0),
   tierName: text("tier_name").notNull().default(""),
   message: text("message").notNull().default(""),
+  paymentStatus: text("payment_status").notNull().default("ledger"),
+  stripeSessionId: text("stripe_session_id"),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -234,6 +249,9 @@ export const shopOrders = sqliteTable("shop_orders", {
   amountCents: integer("amount_cents").notNull(),
   platformFeeCents: integer("platform_fee_cents").notNull().default(0),
   artistShareCents: integer("artist_share_cents").notNull().default(0),
+  paymentStatus: text("payment_status").notNull().default("ledger"),
+  stripeSessionId: text("stripe_session_id"),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

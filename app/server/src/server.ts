@@ -25,8 +25,10 @@
 //                     on Railway set to /data/media, the same volume)
 //   SESSION_SECRET  — not used: sessions are random bearer tokens stored
 //                     server-side (see server/src/auth.ts), not signed JWTs
-//   STRIPE_*        — Stripe keys; not used yet (money features stay
-//                     ledger-only until Stripe is connected)
+//   STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET — set both in Railway
+//                     Variables to turn on real charging (hosted
+//                     Checkout + /stripe/webhook). Unset = ledger-only,
+//                     exactly as before. See DEPLOY.md.
 //   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / SMTP_FROM /
 //   SMTP_SECURE     — outgoing mail for password reset links (see
 //                     server/src/mail.ts). Unset = no email is sent; the
@@ -45,7 +47,8 @@ import { z } from "zod";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema";
-import { Actions } from "./actions";
+import { Actions, advanceDueAutoDjSessions, handleStripeEvent } from "./actions";
+import { paymentsEnabled, verifyStripeWebhook } from "./stripe";
 import { BlobStore } from "./blobs";
 import { runMigrations } from "./migrate";
 import {
@@ -139,6 +142,41 @@ async function main(): Promise<void> {
   // Railway terminates TLS at the edge and forwards the proto — trust it so
   // req.secure is right and the session cookie gets the Secure flag on HTTPS.
   app.set("trust proxy", 1);
+
+  // Stripe webhook: needs the RAW body for signature verification, so
+  // it mounts before the JSON parser. Unconfigured (no keys) it 404s
+  // like any unknown route — money stays ledger-only.
+  app.post("/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), async (req: Request, res: Response) => {
+    if (!paymentsEnabled()) {
+      res.status(404).json({ error: "not configured" });
+      return;
+    }
+    const raw = req.body as Buffer;
+    if (!verifyStripeWebhook(raw, req.headers["stripe-signature"] as string | undefined)) {
+      res.status(400).json({ error: "bad signature" });
+      return;
+    }
+    try {
+      const event = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+      const ctx: Ctx = {
+        slug: "music-platform",
+        invocationId: randomUUID(),
+        db: (() => db) as unknown as Ctx["db"],
+        blobs,
+        invalidateQueries: () => {},
+        user: null,
+      };
+      await handleStripeEvent(ctx, event);
+      invalidatePlatformCache();
+      res.json({ received: true });
+    } catch (err) {
+      console.error("[majik-room] stripe webhook failed:", err instanceof Error ? err.message : err);
+      // 500 makes Stripe retry — fulfillment is idempotent, so a
+      // retry after a partial failure reconciles instead of doubling.
+      res.status(500).json({ error: "webhook failed" });
+    }
+  });
+
   app.use(express.json({ limit: "100mb" }));
 
   app.get("/health", (_req: Request, res: Response) => {
@@ -511,7 +549,38 @@ async function main(): Promise<void> {
     }
   })();
 
+  // Server Auto DJ: advance live Auto DJ stations on track length so
+  // the music keeps moving with no browser open anywhere. Browser
+  // rooms still nudge on track end; the atomic claim in the advance
+  // makes double-advance impossible.
+  let autoDjTickRunning = false;
+  const autoDjTimer = setInterval(() => {
+    if (autoDjTickRunning) return;
+    autoDjTickRunning = true;
+    void (async () => {
+      try {
+        const ctx: Ctx = {
+          slug: "music-platform",
+          invocationId: randomUUID(),
+          db: (() => db) as unknown as Ctx["db"],
+          blobs,
+          invalidateQueries: () => {},
+          user: null,
+        };
+        const advanced = await advanceDueAutoDjSessions(ctx);
+        if (advanced > 0) invalidatePlatformCache();
+      } catch (err) {
+        console.error("[majik-room] auto-dj timer failed:", err instanceof Error ? err.message : err);
+      } finally {
+        autoDjTickRunning = false;
+      }
+    })();
+  }, 5_000);
+  autoDjTimer.unref();
+  console.log(`[majik-room] payments: ${paymentsEnabled() ? "Stripe checkout ON" : "ledger-only (Stripe keys not set)"}`);
+
   const shutdown = () => {
+    clearInterval(autoDjTimer);
     server.close(() => {
       client.close();
       process.exit(0);

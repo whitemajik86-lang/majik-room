@@ -172,8 +172,10 @@ White already has a Railway account (created 2026-12-10, workspace
 | `DB_PATH` | Yes on Railway | SQLite file. Local default: `<deploy>/data/majik-room.db`. On Railway: `/data/majik-room.db` (the volume). |
 | `MEDIA_DIR` | Yes on Railway | Uploaded files (track audio, covers, avatars, banners). Local default: `<deploy>/data/media`. On Railway: `/data/media` (same volume). |
 | `SESSION_SECRET` | No — not used yet | Reserved for future sign-in/auth work. The server does not read it today. Set a long random value when auth is added. |
-| `STRIPE_SECRET_KEY` | No — not used yet | Stripe secret key. Not read by the server today; money features stay ledger-only until Stripe is connected and the payment code is added. |
-| `STRIPE_PUBLISHABLE_KEY` | No — not used yet | Stripe publishable key. Same as above. |
+| `STRIPE_SECRET_KEY` | With webhook secret | Turns on real charging with `STRIPE_WEBHOOK_SECRET` (see "Turning on Stripe" below). Either one missing = ledger-only, never charged. |
+| `STRIPE_WEBHOOK_SECRET` | With secret key | Signing secret for `POST /stripe/webhook`. |
+| `STRIPE_PUBLISHABLE_KEY` | No | Not needed for hosted Checkout; reserved. |
+| `STRIPE_HOST_PRICE_ID` | No | Recurring $2.99/mo Price for the Host plan; inline price used when unset. |
 | `SMTP_HOST` | No — needed for emailed password resets | Mail server hostname from the email provider (e.g. `smtp.gmail.com`, `smtp.resend.com`, `email-smtp.us-east-1.amazonaws.com`). **Until this (and `SMTP_FROM` or `SMTP_USER`) is set, no email is sent:** a password-reset link is written to the Railway deploy log instead, for the founder to pass to the artist by hand. |
 | `SMTP_PORT` | No | Mail server port. Default `587` (STARTTLS). Use `465` for implicit TLS. |
 | `SMTP_USER` | With `SMTP_HOST` | SMTP username from the provider (often the full email address; for Gmail, the Gmail address). |
@@ -225,3 +227,69 @@ Railway Hobby ~$18/mo + domain ~$1/mo ≈ **~$19/mo all-in year one** for
 themajikroom.com. The Railway Trial plan White is on covers the first
 deploy; Hobby billing starts when the trial ends — check the trial terms
 in his Railway dashboard before it matters.
+
+## Turning on Stripe (env keys only — code is ready)
+
+Until both keys below are set, money stays ledger-only exactly as
+today (recorded, never charged) and all copy says so. Setting them
+flips tips, boosts, shop sales and the $2.99/mo Host plan to Stripe
+hosted Checkout; the ledger row is written by the webhook only after
+payment completes, splits stay 90/10, boost guaranteed-play enqueues
+on payment, host badge turns on on subscription confirmation, cancel
+cancels in Stripe too, and refunds drop out of every total.
+
+1. In Stripe (dashboard.stripe.com) finish account activation
+   (business/bank/tax details live in Stripe only — never in chat).
+2. Developers → API keys: copy the **Secret key** (`sk_live_…`; use
+   `sk_test_…` first to test with card 4242 4242 4242 4242).
+3. Developers → Webhooks → Add endpoint:
+   URL `https://themajikroom.com/stripe/webhook`, events:
+   `checkout.session.completed`, `invoice.paid`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `charge.refunded`. Copy the endpoint **Signing secret** (`whsec_…`).
+4. Railway service → Variables, set:
+   - `STRIPE_SECRET_KEY` = the secret key
+   - `STRIPE_WEBHOOK_SECRET` = the signing secret
+   - `APP_BASE_URL` = `https://themajikroom.com`
+   - Optional `STRIPE_PUBLISHABLE_KEY` (not needed for hosted
+     Checkout), optional `STRIPE_HOST_PRICE_ID` (a recurring $2.99/mo
+     Price; without it the price is built inline).
+5. Redeploy. Boot log must say `payments: Stripe checkout ON`.
+   Test one tip end-to-end before announcing.
+6. Payouts to artists/hosts are NOT automatic yet: money lands in
+   the platform Stripe account and the 90% shares are tracked in the
+   ledger. Stripe Connect onboarding per artist is the next build
+   when White wants automatic payouts.
+
+Never paste keys in chat or code — Railway Variables only.
+
+## Turning on reset emails (SMTP, env only — code is ready)
+
+Cheapest route: **Resend free plan** (3,000 emails/month, 100/day —
+far above reset-link volume).
+
+1. Sign up at resend.com, add domain `themajikroom.com`, add the
+   DKIM/SPF DNS records Resend shows at Namecheap, wait for Verified.
+2. Create an API key (`re_…`, sending access).
+3. Railway Variables:
+   - `SMTP_HOST=smtp.resend.com`
+   - `SMTP_PORT=465` (implicit TLS; `587` STARTTLS also works)
+   - `SMTP_USER=resend` (the literal word)
+   - `SMTP_PASS=` the API key
+   - `SMTP_FROM=The Majik Room <no-reply@themajikroom.com>`
+   - `APP_BASE_URL=https://themajikroom.com`
+4. Redeploy, then use Forgot password with a real account and check
+   the inbox + Railway log (`password reset email sent to …`).
+   Until then reset links go to the Railway log for founder delivery.
+
+Any standard SMTP provider works the same way (Gmail App Password,
+Brevo, SES…): host/port/user/pass/from, port 465 or 587.
+
+## Auto DJ runs on the server
+
+No browser needs to stay open: a server timer advances every live
+Auto DJ station when the current track's measured length runs out
+(duration captured at upload, backfilled when a room plays a song;
+240s fallback for unmeasured songs), boosted first, then must-play
+submissions, then queue order, refilling when dry. Browser rooms
+still nudge on track end; an atomic claim prevents double-advance.

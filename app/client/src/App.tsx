@@ -255,6 +255,12 @@ function pluralNoun(count: number, one: string, many: string): string {
   return tr(count === 1 ? one : many);
 }
 
+function goToCheckout(url: string | null | undefined): boolean {
+  if (!url) return false;
+  window.location.href = url;
+  return true;
+}
+
 function fmtTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
   const m = Math.floor(sec / 60);
@@ -709,7 +715,8 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
       let welcome = tr("You're in — welcome to The Majik Room. This is your profile.");
       if (role === "host" && artistId != null) {
         try {
-          await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
+          const hostResult = await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
+          if (goToCheckout(hostResult.checkoutUrl)) return;
           welcome = tr("You're in — welcome to The Majik Room. Your Host plan is on — $2.99/mo, and your station is ready.");
         } catch {
           welcome = tr("You're in — welcome to The Majik Room. Your host plan didn't start — finish it from the Host section on your profile.");
@@ -1998,7 +2005,7 @@ export function App() {
             lead={tr("Free uploads, and artists keep 90% of tips, boosts and shop sales — your music stays yours.")}
           >
           <p className="text-[13px] leading-relaxed text-[#efe8fb]">
-            {tr("On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the charts on each artist's profile — chart positions and charting tracks, top 20 in every category, all-time. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 50 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.")} {tr("Auto DJ needs a browser open — the host console or a listener in the room — to move to the next track.")}</p>
+            {tr("On-demand streaming built for independent artists. Uploads are always free. Build your page, get tipped — artists keep 90% of every tip, platform takes 10%. Boost a track onto a host's station at that host's own price — featured up top, guaranteed play, and the host keeps 90%. Sell your music and merch right on your profile — you set the price, you keep 90% of every sale, platform takes 10%. Talk on every track — comments and reactions are live — and follow the artists you ride for. For listeners: save the tracks you love to your Library, build your own Playlists, and line up what's next in your Queue — your music, your order, on demand. Hosts go live two ways: run a live session right here on the platform, or stream on Twitch, TikTok or YouTube — either way the station shows LIVE NOW. And a host who has to step away flips on Auto DJ — the station keeps playing on its own, boosted tracks first since those are guaranteed play, working through the queue and submissions while listeners tune in, chat and request, until the host comes back and takes over live. Listening live? Request a song — pick a track on the platform or name any song, and it lands on the host's request board while they're on air. Check the charts on each artist's profile — chart positions and charting tracks, top 20 in every category, all-time. And settle it in the Battle of the Songs — every category has a champion defending against a challenger, listeners vote, the first song to 50 votes wins and stays on to battle the next song. Winning puts the crown right on your profile — and everything you do here earns: battle champions hold crowns, top listeners stack badges, hosts collect station trophies, all from real activity on the platform. And when you're ready to run your own station, become a Host for $2.99/month.")} {tr("Auto DJ runs on the server — the station keeps playing track after track even with no browser open.")}</p>
           </HowItWorks>
         </footer>
         )}
@@ -2017,6 +2024,7 @@ export function App() {
 
       {tipTarget && (
         <TipPanel
+          paymentsEnabled={data?.paymentsEnabled ?? false}
           artist={tipTarget.artist}
           track={tipTarget.track}
           voterKey={voterKey}
@@ -2031,6 +2039,7 @@ export function App() {
 
       {boostTarget && data && (
         <BoostPanel
+          paymentsEnabled={data.paymentsEnabled}
           track={boostTarget.track}
           initialHostId={boostTarget.hostArtistId}
           hosts={data.artists.filter((a) => a.isHost && a.id !== viewer?.artistId)}
@@ -2045,6 +2054,7 @@ export function App() {
 
       {buyTarget && data && (
         <BuyPanel
+          paymentsEnabled={data.paymentsEnabled}
           product={buyTarget}
           platformPercent={data.shopSplit.platformPercent}
           artistPercent={data.shopSplit.artistPercent}
@@ -5358,7 +5368,15 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
       if (!audioFile) throw new Error(tr("Pick the audio file first."));
       const audio = await fileToBase64(audioFile);
       const cover = coverFile ? await fileToBase64(coverFile) : undefined;
-      return api.uploadTrack({ artistId: artist.id, title: title.trim(), genre, description: description.trim(), explicit, battleOptIn, audio, cover });
+      const durationSec = await new Promise<number | null>((resolve) => {
+        const url = URL.createObjectURL(audioFile);
+        const probe = new Audio();
+        probe.preload = "metadata";
+        probe.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(Number.isFinite(probe.duration) && probe.duration > 0 ? Math.round(probe.duration) : null); };
+        probe.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+        probe.src = url;
+      });
+      return api.uploadTrack({ artistId: artist.id, title: title.trim(), genre, description: description.trim(), explicit, battleOptIn, durationSec, audio, cover });
     },
     onSuccess: async (result) => {
       const publishedTitle = title.trim();
@@ -5648,7 +5666,8 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
         email: email.trim(),
         stationName: stationName.trim(),
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
       setDone(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -8380,7 +8399,7 @@ function LiveRoom({
             </span>
           }
         >
-          {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. Auto DJ needs a browser open — the host console or a listener in the room — to move to the next track.")}</p>}
+          {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. It runs on the server, so the station keeps playing even with no browser open.")}</p>}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing queued yet — submit a track and get it in line.")}</p>}
           <ul className="mt-2 space-y-1.5">
             {session.queue.map((q) => (
@@ -8589,7 +8608,12 @@ function GoLivePanel({
 
   return (
     <div className="mt-8 p-4">
-      <audio ref={probeRef} preload="metadata" className="hidden" />
+      <audio ref={probeRef} preload="metadata" className="hidden" onLoadedMetadata={(e) => {
+        const d = e.currentTarget.duration;
+        if (nowPlaying && Number.isFinite(d) && d > 0) {
+          void api.reportTrackDuration({ trackId: nowPlaying.id, durationSec: Math.round(d) }).catch(() => {});
+        }
+      }} />
       {showResults && host && (
         <ShowResultsModal results={showResults} hostName={host.name} onClose={() => setShowResults(null)} />
       )}
@@ -8753,7 +8777,7 @@ function GoLivePanel({
                 {session.autoDj ? (
                   <>
                     <p className="mt-1 text-sm text-[#e8d9cf]">
-                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over. Auto DJ needs a browser open to move to the next track: keep this host console open, or a listener in the room does it. Listeners can still tune in, chat and request songs the whole time.")}</p>
+                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.")}</p>
                     {(() => {
                       const upNext = session.queue
                         .filter((q) => !q.isCurrent && !q.played)
@@ -8772,7 +8796,7 @@ function GoLivePanel({
                 ) : (
                   <>
                     <p className="mt-1 text-sm text-[#cfcfd4]">
-                      {tr("Stepping away? Turn Auto DJ on and your station keeps playing — boosted tracks first since those are guaranteed play, then submissions, then your queue — while listeners tune in, chat and request. It needs a browser open to move to the next track: keep this host console open, or a listener in the room does it. Turn it off any time to take over live.")}</p>
+                      {tr("Stepping away? Turn Auto DJ on and your station keeps playing — boosted tracks first since those are guaranteed play, then submissions, then your queue — while listeners tune in, chat and request. It runs on the server, so your station keeps playing even with everything closed. Turn it off any time to take over live.")}</p>
                     <button type="button" onClick={() => { setError(""); autoDjMut.mutate(true); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                       <Bot size={15} /> {autoDjMut.isPending ? tr("Turning on…") : tr("Turn on Auto DJ")}
                     </button>
@@ -9047,7 +9071,8 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
   );
 }
 
-function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, voterKey, onClose }: {
+function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, voterKey, onClose, paymentsEnabled }: {
+  paymentsEnabled: boolean;
   product: ShopProduct;
   platformPercent: number;
   artistPercent: number;
@@ -9067,7 +9092,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
 
   const buy = useMutation({
     mutationFn: () => api.buyShopProduct({ productId: product.id, buyerName: name.trim(), quantity: qty, voterKey }),
-    onSuccess: () => { setBought(true); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
+    onSuccess: (result) => { if (goToCheckout(result.checkoutUrl)) return; setBought(true); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That buy didn't go through.")),
   });
   const submit = (e: FormEvent) => {
@@ -9130,7 +9155,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             {product.kind === "merch" && (
               <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("Merch is ledger-only for now: no card is charged and nothing ships yet. Put a name {a} can reach you by — when payments go live, the artist sorts delivery with you directly.", { a: product.artistName })}</p>
             )}
-            <p className="mt-2 text-sm font-semibold text-[#e8d9cf]">{tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
+            <p className="mt-2 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
           </form>
         )}
       </div>
@@ -9138,7 +9163,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   );
 }
 
-function TipPanel({ artist, track, voterKey, defaultName, onClose }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void }) {
+function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(defaultName);
   const [amount, setAmount] = useState<number>(500);
@@ -9162,7 +9187,8 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose }: { artist: A
         message: message.trim(),
         voterKey,
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
       setSent(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -9248,7 +9274,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose }: { artist: A
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes 10% of each tip — the artist keeps the other 90%.")}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
+            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
             <button type="submit" disabled={send.isPending} className="mt-4 w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
             </button>
@@ -9260,6 +9286,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose }: { artist: A
 }
 
 function BoostPanel({
+  paymentsEnabled,
   track,
   initialHostId,
   hosts,
@@ -9270,6 +9297,7 @@ function BoostPanel({
   defaultName,
   onClose,
 }: {
+  paymentsEnabled: boolean;
   track: Track;
   // Preselected station (e.g. boosting the song playing in a live room);
   // the picker still lets the booster choose another host.
@@ -9318,7 +9346,8 @@ function BoostPanel({
         message: message.trim(),
         voterKey,
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
       setSent(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -9426,7 +9455,7 @@ function BoostPanel({
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Every boost splits the same way — the host keeps")} {hostPercent}{tr("%. Featured on the station plus guaranteed play.")}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
+            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
             <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
               <Zap size={17} /> {send.isPending ? tr("Boosting…") : tr("Boost — {a} {b}", { a: money(amount), b: tierName })}
             </button>

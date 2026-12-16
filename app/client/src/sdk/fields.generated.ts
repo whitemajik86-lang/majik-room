@@ -210,6 +210,13 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "battleOptIn": {
       "name": "battleOptIn"
     },
+    "durationSec": {
+      "name": "durationSec",
+      "type": "number",
+      "step": 1,
+      "min": 1,
+      "max": 3600
+    },
     "audio": {
       "dataBase64": {
         "name": "dataBase64",
@@ -849,6 +856,23 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "type": "number",
       "step": 1,
       "min": 1
+    }
+  },
+  "reportTrackDuration": {
+    "trackId": {
+      "name": "trackId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "durationSec": {
+      "name": "durationSec",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1,
+      "max": 3600
     }
   },
   "setSubmissionSettings": {

@@ -231,9 +231,16 @@ async function sendViaSmtp(
     if (config.user) {
       // Never put the password on an unencrypted connection.
       if (!encrypted) throw new Error("SMTP server did not offer STARTTLS; refusing to log in unencrypted");
-      await conn.command("AUTH LOGIN", [334]);
-      await conn.command(Buffer.from(config.user, "utf8").toString("base64"), [334]);
-      await conn.command(Buffer.from(config.pass, "utf8").toString("base64"), [235]);
+      // Prefer AUTH LOGIN; some providers (Resend) advertise PLAIN.
+      const authLine = extensions.find((e) => e.startsWith("AUTH")) ?? "";
+      if (authLine.includes("PLAIN") && !authLine.includes("LOGIN")) {
+        const token = Buffer.from(`\0${config.user}\0${config.pass}`, "utf8").toString("base64");
+        await conn.command(`AUTH PLAIN ${token}`, [235]);
+      } else {
+        await conn.command("AUTH LOGIN", [334]);
+        await conn.command(Buffer.from(config.user, "utf8").toString("base64"), [334]);
+        await conn.command(Buffer.from(config.pass, "utf8").toString("base64"), [235]);
+      }
     }
 
     await conn.command(`MAIL FROM:<${headerSafe(config.fromAddress)}>`, [250]);
