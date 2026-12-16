@@ -6990,104 +6990,23 @@ function LiveTab({
   const viewerTrackCount = viewerArtistId == null ? 0 : tracks.filter((t) => t.artistId === viewerArtistId).length;
   const liveArtists = artists.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off");
   const hosts = artists.filter((a) => a.isHost);
-  const offlineAcceptingHosts = hosts.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off" && a.acceptOfflineSubmissions);
   const tunedSession = sessions.find((s) => s.id === tunedSessionId) ?? null;
   const tunedHost = tunedSession ? (artists.find((a) => a.id === tunedSession.hostArtistId) ?? null) : null;
   const tunedStatus = tunedHost ? submissionStatusFor(tunedHost, sessions, offlineSubmissions, listenerName) : null;
   // The signed-in host's own station, pinned at the top of the tab.
   const myStation = viewerArtistId == null ? null : (artists.find((a) => a.id === viewerArtistId && a.isHost) ?? null);
-  const mySession = myStation ? (sessions.find((s) => s.hostArtistId === myStation.id) ?? null) : null;
   const myWaitingSubmissions = myStation
     ? offlineSubmissions.filter((sub) => sub.hostArtistId === myStation.id && sub.status === "pending")
-    : [];
-  // Waiting submissions already inside the live queue — labeled here too,
-  // not just in the room/console queue views.
-  const myLiveWaitingSubmissions = mySession
-    ? mySession.queue.filter((q) => q.isSubmission && !q.isCurrent && !q.played)
     : [];
   const scrollToHostConsole = () => {
     document.getElementById("live-host-console")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const [submitForId, setSubmitForId] = useState<number | null>(null);
-  const [submitOfflineForId, setSubmitOfflineForId] = useState<number | null>(null);
   const [submitStationForId, setSubmitStationForId] = useState<number | null>(null);
   const [requestForId, setRequestForId] = useState<number | null>(null);
 
   return (
     <section aria-label={tr("Live stations")} className="pt-4">
-      {myStation && (
-        <div className="mb-4 px-4 py-3">
-          <div className="flex items-start gap-3">
-          <button type="button" onClick={() => onOpenArtist(myStation.id)} aria-label={tr("Open {a}'s profile", { a: myStation.name })} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
-            <img src={myStation.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("YOUR STATION")}</p>
-            <p className="flex flex-wrap items-center gap-2 font-semibold">
-              <button type="button" onClick={() => onOpenArtist(myStation.id)} className="min-w-0 break-words py-1 text-left font-semibold">{myStation.stationName || myStation.name}</button>
-              {stationLiveState(myStation, mySession) !== "off" && <LiveBadge />}
-            </p>
-            <p className="break-words text-xs text-[var(--dim)]">
-              {stationLiveState(myStation, mySession) !== "off"
-                ? mySession
-                  ? tr("You're live right here — manage your station from the host console.")
-                  : tr("You're live on your stream — manage your station from the host console.")
-                : tr("Off air — go live when you're ready.")}
-            </p>
-          </div>
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-4 pl-[60px]">
-          <button
-            type="button"
-            onClick={scrollToHostConsole}
-            className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[#ff5a6e]"
-          >
-            <RadioTower size={16} /> {stationLiveState(myStation, mySession) !== "off" ? tr("Manage station") : tr("Go live")}
-          </button>
-          </div>
-          {myLiveWaitingSubmissions.length > 0 && (
-            <div className="mt-2 border-t pt-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
-                {tr("Submissions waiting in your live queue (")}{myLiveWaitingSubmissions.length})
-              </p>
-              <ul className="mt-1 space-y-1">
-                {myLiveWaitingSubmissions.map((q) => (
-                  <li key={q.id} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="min-w-0 break-words"><span className="font-semibold">{q.trackTitle ?? tr("Untitled track")}</span>
-                    <span className="text-[var(--dim)]"> · {q.trackArtistName ?? ""}</span></span>
-                    <QueueStateBadges q={q} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {myWaitingSubmissions.length > 0 && (
-            <div className="mt-2 border-t pt-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
-                {tr("Submissions waiting for your next live show (")}{myWaitingSubmissions.length})
-              </p>
-              <ul className="mt-1 space-y-1">
-                {myWaitingSubmissions.map((sub) => (
-                  <li key={sub.id} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
-                    <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
-                    <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-      {!myStation && (
-        <div className="mb-4">
-          <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, no charge today — billing starts when Stripe is connected — and cancel anytime keeping your free artist account and tracks.")}</p>
-          <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-            <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
-          </button>
-        </div>
-      )}
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
         {liveArtists.length > 0 && <LiveBadge />}
@@ -7097,11 +7016,6 @@ function LiveTab({
             <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("LISTENING NOW")}</span>
         )}
       </div>
-      <HowItWorks lead={tr("Hosts run live stations here or on their own stream — tune in, chat, submit a track, or request a song.")}>
-      <p className="max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span> {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span> {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
-      </HowItWorks>
-
       {tunedSession && (
         <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onTip={onTip} onBoost={onBoost} />
       )}
@@ -7117,11 +7031,7 @@ function LiveTab({
       {/* LIVE NOW list */}
       <h3 className="font-display mt-6 text-lg">{liveArtists.length > 0 ? tr("LIVE NOW — WHO'S ON AIR") : tr("STATIONS — WHO'S ON AIR")}</h3>
       {liveArtists.length === 0 && (
-        <div className="mt-3 px-4 py-8 text-center">
-          <RadioTower size={30} className="mx-auto text-[var(--dim)]" />
-          <p className="mt-2 font-semibold">{tr("Nobody's live right now.")}</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">{tr("When a host goes live — here or on their stream — their station lands on this list the second they're on air.")}</p>
-        </div>
+        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nobody's live right now.")}</p>
       )}
       <ul className="mt-3 space-y-3">
         {liveArtists.map((artist) => {
@@ -7171,7 +7081,11 @@ function LiveTab({
                       >
                         <RadioTower size={14} /> {tunedSessionId === session.id ? tr("Tuned in") : tr("Tune in")}
                       </button>
-                      {status.limitReached ? (
+                      {viewerArtistId === artist.id ? (
+                        <button type="button" onClick={scrollToHostConsole} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[#ff5a6e]">
+                          <RadioTower size={14} /> {tr("Manage station")}
+                        </button>
+                      ) : status.limitReached ? (
                         <span className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold opacity-60">
                           <ListPlus size={14} />  {tr("Submissions full")}</span>
                       ) : (
@@ -7195,6 +7109,7 @@ function LiveTab({
                       </button>
                     ) : null;
                   })()}
+                  {viewerArtistId !== artist.id && (
                   <button
                     type="button"
                     aria-expanded={requestForId === artist.id}
@@ -7203,6 +7118,7 @@ function LiveTab({
                   >
                     <Disc3 size={14} />  {tr("Request a song")}{pendingRequests > 0 ? ` (${pendingRequests})` : ""}
                   </button>
+                  )}
               </div>
               {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
               {session && submitForId === session.id && (
@@ -7216,62 +7132,44 @@ function LiveTab({
         })}
       </ul>
 
-      {/* ACCEPTING SUBMISSIONS — OFFLINE HOSTS */}
-      <h3 className="font-display mt-8 text-lg">{tr("ACCEPTING SUBMISSIONS — OFFLINE HOSTS")}</h3>
-      {offlineAcceptingHosts.length === 0 ? (
-        <p className="mt-2 text-sm text-[var(--dim)]">{tr("No offline host is taking submissions right now — hosts can turn it on from their own profile, and their station lands here.")}</p>
-      ) : (
-        <ul className="mt-3 space-y-3">
-          {offlineAcceptingHosts.map((artist) => {
-            const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
-            const pendingCount = offlineSubmissions.filter((s) => s.hostArtistId === artist.id && s.status === "pending").length;
-            return (
-              <li key={artist.id} className="px-4 py-3">
-                <div className="flex items-start gap-3">
-                  <button type="button" onClick={() => onOpenArtist(artist.id)} aria-label={tr("Open {a}'s profile", { a: artist.name })} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
-                    <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 font-semibold">
-                      <button type="button" onClick={() => onOpenArtist(artist.id)} className="min-w-0 break-words py-1 text-left font-semibold">{artist.stationName || artist.name}</button>
-                      <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>
-                      {status.limitReached && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--dim)]">{tr("SUBMISSIONS FULL")}</span>}
-                    </p>
-                    <p className="break-words text-xs text-[var(--dim)]">
-                      {artist.name}  {tr("· offline — submissions queue up for their next live show")} {pendingCount > 0 && <> · {pendingCount}  {tr("waiting")}</>}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 pl-[60px]">
-                    {status.limitReached ? (
-                      <span className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold opacity-60">
-                        <ListPlus size={14} />  {tr("Submissions full")}</span>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-expanded={submitOfflineForId === artist.id}
-                        onClick={() => setSubmitOfflineForId(submitOfflineForId === artist.id ? null : artist.id)}
-                        className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold"
-                      >
-                        <ListPlus size={14} />  {tr("Submit a track")}</button>
-                    )}
-                </div>
-                {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
-                {submitOfflineForId === artist.id && (
-                  <SubmitToLiveForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} liveNow={false} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitOfflineForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
       <div id="live-host-console" className="scroll-mt-40">
         <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
       </div>
 
-      {/* Stations & stream links */}
-      <h3 className="font-display mt-8 text-lg">{tr("STATIONS & STREAM LINKS")}</h3>
+      {myStation && myWaitingSubmissions.length > 0 && (
+        <div className="mt-6">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
+            {tr("Submissions waiting for your next live show (")}{myWaitingSubmissions.length})
+          </p>
+          <ul className="mt-1 space-y-1">
+            {myWaitingSubmissions.map((sub) => (
+              <li key={sub.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
+                <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
+                <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!myStation && (
+        <div className="mt-8">
+          <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, no charge today — billing starts when Stripe is connected — and cancel anytime keeping your free artist account and tracks.")}</p>
+          <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+            <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
+          </button>
+        </div>
+      )}
+
+      {/* All stations, tucked closed: offline submit + stream links */}
+      <LiveSection
+        id="live-all-stations"
+        defaultOpen={false}
+        className="mt-8"
+        title={tr("ALL STATIONS — SUBMIT A TRACK")}
+        titleClassName="font-display text-lg"
+      >
       {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations yet — hosts get a station page with their stream links here.")}</p>}
       <ul className="mt-3 space-y-2">
         {hosts.map((a) => {
@@ -7317,6 +7215,12 @@ function LiveTab({
           );
         })}
       </ul>
+      </LiveSection>
+
+      <HowItWorks lead={tr("Hosts run live stations here or on their own stream — tune in, chat, submit a track, or request a song.")}>
+      <p className="max-w-2xl text-sm text-[#cfcfd4]">
+        {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span> {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span> {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
+      </HowItWorks>
     </section>
   );
 }
@@ -8632,23 +8536,15 @@ function GoLivePanel({
       {externalEnded && liveState === "off" && (
         <p role="status" className="mt-2 text-sm font-semibold text-[var(--accent)]">{tr("Stream ended. No stats for external streams — Twitch, TikTok and YouTube keep their own numbers, so there is no show results card for that one.")}</p>
       )}
-      {liveState === "off" ? (
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-          {tr("Your station, your room. Go live")} <span className="font-bold text-white">{tr("right here")}</span> {tr("and work the queue while listeners tune in and talk in the live chat — or go live out on your stream and send listeners there from your station page. Either way, your station hits the LIVE NOW list the second you're on air.")}</p>
-      ) : (
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-          {liveState === "onsite"
-            ? tr("You're live right here on the platform — work your queue and chat below, or end the stream when you're done. Submissions you don't get to stay waiting for your next show.")
-            : tr("You're live on your own stream — your station is on the LIVE NOW list sending listeners to your channels. End the stream here when you're done.")}</p>
-      )}
-
       <div className="mt-4 space-y-4">
+          {hosts.length > 1 && (
           <div>
             <label htmlFor={`${surface}-golive-host`} className="text-sm font-medium">{tr("Your station")}</label>
             <select id={`${surface}-golive-host`} value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
               {hosts.map((h) => (<option key={h.id} value={h.id}>{h.stationName || h.name} — {h.name}{h.isLive ? tr(" (LIVE)") : ""}</option>))}
             </select>
           </div>
+          )}
 
           {/* Stream links */}
           <LiveSection
@@ -8735,7 +8631,6 @@ function GoLivePanel({
 
           {liveState === "onsite" && session && (
             <div className="p-4">
-              <p className="flex flex-wrap items-center gap-2 font-bold text-white">{tr("You're live right here")} <LiveBadge /></p>
 
               <LiveSection
                 id={`${surface}-console-now-playing`}
@@ -8763,6 +8658,7 @@ function GoLivePanel({
               {/* Auto DJ */}
               <LiveSection
                 id={`${surface}-console-autodj`}
+                defaultOpen={false}
                 className={`mt-3 p-3 ${session.autoDj ? " " : " "}`}
                 icon={<Bot size={17} className="shrink-0 text-[var(--accent)]" />}
                 title={tr("AUTO DJ")}

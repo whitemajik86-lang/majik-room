@@ -67,6 +67,7 @@ const dict: Record<string, string> = {
  "ADD TO PLAYLIST": "AÑADIR A LA LISTA",
  "AI MUSIC": "LA MÚSICA IA",
  "AI music has a home with us": "La música IA tiene un hogar con nosotros",
+ "ALL STATIONS — SUBMIT A TRACK": "TODAS LAS ESTACIONES — ENVÍA UNA PISTA",
  "ALWAYS FREE — no host plan needed to upload": "SIEMPRE GRATIS — no necesitas plan de anfitrión para subir música",
  "ARTIST KEEPS": "EL ARTISTA SE QUEDA CON",
  "ARTIST SPOTLIGHT": "ARTISTA DESTACADO",
