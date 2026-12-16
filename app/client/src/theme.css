@@ -50,7 +50,6 @@
 
 html {
   background: var(--bg);
-  scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
   scroll-padding-bottom: calc(var(--player-h, 10rem) + 2rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -59,7 +58,6 @@ html {
    track, profile banner) must land below the sticky three-row
    header, and focused/bottom content must clear the fixed player. */
 [data-generated-space-root] {
-  scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
   scroll-padding-bottom: calc(var(--player-h, 10rem) + 2rem + env(safe-area-inset-bottom, 0px));
 }
 

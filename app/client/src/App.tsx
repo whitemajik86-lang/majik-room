@@ -432,7 +432,7 @@ function DisplayNamePrompt({
   return (
     <div className="mt-2 p-3">
       <label htmlFor={inputId} className="text-sm font-bold">{tr("One quick thing — what name should we put on it?")}</label>
-      <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Your saves, playlists, queue, follows and comments live under this name.")}</p>
+      <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("No account needed for this — your saves, playlists, queue, follows and comments live under this name. Sign up free anytime to keep it everywhere.")}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <input
           id={inputId}
@@ -532,7 +532,7 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
             <p className="text-sm text-[var(--dim)]">{tr("Welcome back — your profile, uploads, and station are waiting.")}</p>
           </div>
           <button type="button" aria-label={tr("Close")} onClick={onClose} className="p-2 text-[var(--dim)]">
-            <X size={20} />
+            <X size={20} /> {tr("Close")}
           </button>
         </div>
         {notice && <p role="status" className="mt-3 px-3 py-2 text-sm font-semibold">{notice}</p>}
@@ -544,9 +544,9 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
           <div>
             <label htmlFor="login-password" className="text-sm font-medium">{tr("Password")}</label>
             <div className="relative mt-1">
-              <input id="login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-[var(--dim)] hover:text-[var(--text)]">
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              <input id="login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-20 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 p-2 text-[var(--dim)] hover:text-[var(--text)]">
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}<span className="text-[11px] font-bold">{showPassword ? tr("Hide") : tr("Show")}</span>
               </button>
             </div>
           </div>
@@ -677,9 +677,9 @@ function ResetPasswordPage({ token, onRequestNew, onDone }: {
     <div>
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
       <div className="relative mt-1">
-        <input id={id} type={showPassword ? "text" : "password"} autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-11 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-[var(--dim)] hover:text-[var(--text)]">
-          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+        <input id={id} type={showPassword ? "text" : "password"} autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 pr-20 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 p-2 text-[var(--dim)] hover:text-[var(--text)]">
+          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}<span className="text-[11px] font-bold">{showPassword ? tr("Hide") : tr("Show")}</span>
         </button>
       </div>
     </div>
@@ -821,9 +821,9 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
           <div>
             <label htmlFor="home-signup-password" className="text-[13px] font-medium">{tr("Password")}</label>
             <div className="relative mt-1">
-              <input id="home-signup-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 pr-10 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              <input id="home-signup-password" type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr("At least 8 characters")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 pr-20 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? tr("Hide password") : tr("Show password")} aria-pressed={showPassword} className="absolute right-1 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 p-1.5 text-[var(--dim)] hover:text-[var(--text)]">
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}<span className="text-[11px] font-bold">{showPassword ? tr("Hide") : tr("Show")}</span>
               </button>
             </div>
           </div>
@@ -846,13 +846,12 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
 // Signed-in Home (item: no sign-up form for people already in): a slim
 // welcome strip with the four doors they actually use. Signed-out Home
 // keeps the sign-up form exactly as it was.
-function HomeWelcomeStrip({ name, unread, isHost, isLive, onProfile, onUpload, onMessages, onGoLive, onBecomeHost }: {
+function HomeWelcomeStrip({ name, unread, isHost, isLive, onProfile, onMessages, onGoLive, onBecomeHost }: {
   name: string;
   unread: number;
   isHost: boolean;
   isLive: boolean;
   onProfile: () => void;
-  onUpload: () => void;
   onMessages: () => void;
   onGoLive: () => void;
   onBecomeHost: () => void;
@@ -865,9 +864,6 @@ function HomeWelcomeStrip({ name, unread, isHost, isLive, onProfile, onUpload, o
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={onProfile} className={shortcut}>
             <User size={15} className="text-[var(--accent)]" /> {tr("My profile")}
-          </button>
-          <button type="button" onClick={onUpload} className={shortcut}>
-            <Upload size={15} className="text-[var(--accent)]" /> {tr("Upload a song")}
           </button>
           <button type="button" onClick={onMessages} className={`${shortcut} relative`}>
             <MessageCircle size={15} className="text-[var(--accent)]" /> {tr("Messages")}
@@ -1044,7 +1040,7 @@ export function App() {
   useLayoutEffect(() => {
     const publish = () => {
       const el = document.querySelector<HTMLElement>("[data-player-bar]");
-      if (el) document.documentElement.style.setProperty("--player-h", `${el.offsetHeight}px`);
+      document.documentElement.style.setProperty("--player-h", el ? `${el.offsetHeight}px` : "0px");
     };
     publish();
     const ro = new ResizeObserver(publish);
@@ -1672,7 +1668,7 @@ export function App() {
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     const onTime = () => setCurrentTime(audio.currentTime);
-    const onMeta = () => setDuration(audio.duration || 0);
+    const onMeta = () => { if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration); };
     const onEnd = () => step(1);
     const onError = () => {
       if (!audio.src) return;
@@ -1749,8 +1745,8 @@ export function App() {
             )}
             {viewer && (
             <div className="relative">
-              <button type="button" onClick={() => { setMenuOpen(false); if (founderPending > 0) { setBellOpen(false); openMyProfile("review"); } else setBellOpen((v) => !v); }} aria-label={founderPending > 0 ? tr("Open Review — reports waiting") : tr("Notifications")} className="relative flex h-8 w-8 items-center justify-center min-[420px]:h-9 min-[420px]:w-9">
-                <Bell size={16} />
+              <button type="button" onClick={() => { setMenuOpen(false); if (founderPending > 0) { setBellOpen(false); openMyProfile("review"); } else setBellOpen((v) => !v); }} aria-label={founderPending > 0 ? tr("Open Review — reports waiting") : tr("Notifications")} className="relative flex h-9 items-center justify-center gap-1 px-1.5">
+                <Bell size={16} /><span className="hidden text-[11px] font-bold min-[520px]:inline">{tr("Alerts")}</span>
                 {founderPending > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]">{founderPending}</span>
                 )}
@@ -1786,8 +1782,8 @@ export function App() {
             </div>
             )}
             {viewer && (
-            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr(dmUnread === 1 ? "Open messages — {a} unread message" : "Open messages — {a} unread messages", { a: dmUnread }) : tr("Open messages")} className="relative flex h-8 w-8 shrink-0 items-center justify-center min-[420px]:h-9 min-[420px]:w-9">
-              <MessageCircle size={16} />
+            <button type="button" onClick={() => openMessages()} aria-label={dmUnread > 0 ? tr(dmUnread === 1 ? "Open messages — {a} unread message" : "Open messages — {a} unread messages", { a: dmUnread }) : tr("Open messages")} className="relative flex h-9 shrink-0 items-center justify-center gap-1 px-1.5">
+              <MessageCircle size={16} /><span className="hidden text-[11px] font-bold min-[520px]:inline">{tr("Messages")}</span>
               {dmUnread > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]">{dmUnread}</span>
               )}
@@ -1814,7 +1810,7 @@ export function App() {
           <div className="grid grid-cols-6 gap-0.5 p-0.5">
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
-            <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
+            <TabButton compact active={!authView && tab === "profile" && (profileArtistId == null || profileArtistId === viewer?.artistId)} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
             <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={(data?.stats.liveNowCount ?? 0) === 1 ? tr("{a} station live now", { a: 1 }) : tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
             <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} badge={tab === "community" ? 0 : (data?.communityUnreadCount ?? 0)} badgeLabel={countLabel(data?.communityUnreadCount ?? 0, "{a} new community message", "{a} new community messages")} />
             <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={(data?.stats.activeBattleCount ?? 0) === 1 ? tr("{a} battle in progress", { a: 1 }) : tr("{a} battles in progress", { a: data?.stats.activeBattleCount ?? 0 })} />
@@ -1831,7 +1827,6 @@ export function App() {
             isHost={!!data?.artists.find((a) => a.id === viewer.artistId)?.isHost}
             isLive={!!data?.artists.find((a) => a.id === viewer.artistId)?.isLive}
             onProfile={() => openMyProfile()}
-            onUpload={goUploadSong}
             onMessages={() => openMessages()}
             onGoLive={() => goTab("live")}
             onBecomeHost={() => openMyProfile("host")}
@@ -1860,10 +1855,7 @@ export function App() {
               /* Hold the hero CTA until auth resolves — no "Become a
                  Host" flash for a signed-in host on reload. */
               <span aria-hidden="true" className="mt-4 inline-block h-9 w-48 animate-pulse rounded-full bg-black/40" />
-            ) : viewer && data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? (
-              <button type="button" onClick={() => goTab("live")} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                <Radio size={14} />  {tr("Your station")}</button>
-            ) : (
+            ) : viewer && data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? null : (
               <button type="button" onClick={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                 <Radio size={14} />  {tr("Become a Host — $2.99/mo")}</button>
             )}
@@ -1886,7 +1878,7 @@ export function App() {
           <div role="status" className="pointer-events-none relative z-0 mt-3 flex items-start justify-between gap-3 px-3 py-2.5">
             <p className="text-[13px] font-semibold text-[var(--text)]">{welcome}</p>
             <button type="button" aria-label={tr("Dismiss")} onClick={() => setWelcome("")} className="pointer-events-auto min-h-11 shrink-0 p-0.5 text-[var(--dim)]">
-              <X size={16} />
+              <X size={16} /> {tr("Dismiss")}
             </button>
           </div>
         )}
@@ -1925,7 +1917,7 @@ export function App() {
             focusArtistId={profileArtistId}
             highlightTrackId={highlightTrackId}
             viewer={viewer}
-            onNeedLogin={() => openLogin("stay")}
+            onNeedLogin={() => openLogin("stay", tr("Sign up free first to message artists — or log in if you already have an account."))}
             onGoSignup={goToSignup}
             listenerName={listenerName}
             voterKey={voterKey}
@@ -1975,6 +1967,8 @@ export function App() {
             playing={playing}
             onGoListen={() => goTab("listen")}
             onOpenArtist={(artistId) => openProfile(artistId)}
+            onGoSignup={goToSignup}
+            onNeedLogin={() => openLogin("stay", tr("Sign up free first so your follows stay with you — or log in if you already have an account."))}
           />
         )}
 
@@ -1983,6 +1977,7 @@ export function App() {
             viewer={viewer}
             voterKey={voterKey}
             onGoSignup={goToSignup}
+            onNeedLogin={() => openLogin("stay", tr("Sign up free first so your follows stay with you — or log in if you already have an account."))}
             onNeedProfile={() => openMyProfile()}
             viewerArtistId={viewer?.artistId ?? null}
             artists={data.artists}
@@ -2022,10 +2017,10 @@ export function App() {
             tunedSessionId={tunedSessionId}
             onTuneIn={tuneIn}
             onLeave={leaveLive}
-            onUpload={goUploadSong}
             onNeedLogin={() => openLogin("stay")}
             onGoSignup={() => goToSignup()}
             onBecomeHost={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }}
+            onUpload={goUploadSong}
             onTip={(artist, track) => setTipTarget({ artist, track })}
             onBoost={(track, hostArtistId) => setBoostTarget({ track, hostArtistId })}
             onOpenArtist={(artistId) => openProfile(artistId)}
@@ -2081,13 +2076,6 @@ export function App() {
         </footer>
         )}
       </main>
-      {/* Fixed player clearance: reserves real scroll height after the
-          content so the last buttons/footer can always scroll clear of
-          the player, even on short pages at rest. Player measures
-          ~90px + safe-area (seek row 16 + controls 48 + padding 24 +
-          border 2); main pb-40 (160px) + this spacer (112px +
-          safe-area) clears it with room to spare in every view. */}
-      {currentTrack && <div aria-hidden="true" className="h-[calc(var(--player-h,10rem)+env(safe-area-inset-bottom)+2rem)]" />}
 
       {loginOpen && (
         <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onForgotPassword={openForgotPassword} notice={loginNotice} onLoggedIn={handleLoggedIn} />
@@ -2096,6 +2084,10 @@ export function App() {
       {tipTarget && (
         <TipPanel
           paymentsEnabled={data?.paymentsEnabled ?? false}
+          tipSplit={data?.tipSplit ?? { artistPercent: 90, platformPercent: 10 }}
+          signedIn={viewer != null}
+          onGoSignup={() => { setTipTarget(null); goToSignup(); }}
+          onNeedLogin={() => { setTipTarget(null); openLogin("stay", tr("Sign up free first to keep your tips and badges with you — or log in if you already have an account.")); }}
           artist={tipTarget.artist}
           track={tipTarget.track}
           voterKey={voterKey}
@@ -2110,7 +2102,7 @@ export function App() {
 
       {boostTarget && data && (
         <BoostPanel
-          ownStation={!!data.artists.find((a) => a.id === viewer?.artistId)?.isHost}
+          ownStationName={data.artists.find((a) => a.id === viewer?.artistId && a.isHost)?.stationName || data.artists.find((a) => a.id === viewer?.artistId && a.isHost)?.name || null}
           paymentsEnabled={data.paymentsEnabled}
           track={boostTarget.track}
           initialHostId={boostTarget.hostArtistId}
@@ -2151,11 +2143,11 @@ export function App() {
       {menuOpen && (
         <div className="fixed inset-x-0 bottom-0 top-[var(--app-header-h,8.625rem)] z-50">
           <button type="button" aria-label={tr("Close menu")} onClick={() => setMenuOpen(false)} className="absolute inset-0 bg-black/60" />
-          <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-4">
+          <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between">
               <span className="font-display text-base">{tr("MENU")}</span>
-              <button type="button" onClick={() => setMenuOpen(false)} aria-label={tr("Close menu")} className="p-1 text-[var(--dim)]">
-                <X size={20} />
+              <button type="button" onClick={() => setMenuOpen(false)} aria-label={tr("Close menu")} className="inline-flex min-h-11 items-center gap-1 p-1 text-sm font-bold text-[var(--dim)]">
+                <X size={20} /> {tr("Close")}
               </button>
             </div>
             <div className="mt-4 flex items-center gap-3">
@@ -2321,6 +2313,50 @@ function liveQueueCounts(queue: { isCurrent: boolean; played: boolean; isSubmiss
 // payload can never show ON AIR in one place and offer Go Live in
 // another (2026-12-15 detailed check). 'onsite' = live session here,
 // 'external' = flag set, streaming on their own channel, 'off'.
+type WaitingSubmission = {
+  key: string;
+  trackTitle: string | null;
+  trackArtistName: string | null;
+  submittedBy: string;
+  isColdestBoost: boolean;
+  createdAt: string | null;
+  live: boolean;
+};
+
+// One waiting-submissions list everywhere: unplayed submissions already
+// in the live queue plus offline submissions still pending, deduped by
+// host + track + submitter so a queued offline row is never counted
+// twice and direct-live submissions are never invisible.
+function waitingSubmissionsFor(hostId: number, sessions: LiveSession[], offlineSubmissions: OfflineSubmission[]): WaitingSubmission[] {
+  const session = sessions.find((x) => x.hostArtistId === hostId) ?? null;
+  const live = (session?.queue ?? [])
+    .filter((q) => q.isSubmission && !q.isCurrent && !q.played)
+    .map((q) => ({
+      key: `live-${session!.id}-${q.id}`,
+      trackTitle: q.trackTitle,
+      trackArtistName: q.trackArtistName,
+      submittedBy: q.submittedBy,
+      isColdestBoost: !!q.isColdestBoost,
+      createdAt: q.createdAt ?? null,
+      live: true,
+      dedupe: `${hostId}|${q.trackId}|${q.submittedBy.trim().toLowerCase()}`,
+    }));
+  const seen = new Set(live.map((x) => x.dedupe));
+  const offline = offlineSubmissions
+    .filter((sub) => sub.hostArtistId === hostId && sub.status === "pending")
+    .filter((sub) => !seen.has(`${hostId}|${sub.trackId}|${sub.submittedBy.trim().toLowerCase()}`))
+    .map((sub) => ({
+      key: `offline-${sub.id}`,
+      trackTitle: sub.trackTitle,
+      trackArtistName: sub.trackArtistName,
+      submittedBy: sub.submittedBy,
+      isColdestBoost: sub.isColdestBoost,
+      createdAt: sub.createdAt,
+      live: false,
+    }));
+  return [...live.map(({ dedupe: _dedupe, ...rest }) => rest), ...offline];
+}
+
 function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsite" | "external" | "off" {
   if (session) return "onsite";
   return artist.isLive ? "external" : "off";
@@ -2770,9 +2806,10 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
   );
 }
 
-function FollowButton({ artist, listenerName, voterKey, onListenerNameChange, compact }: { artist: Artist; listenerName: string; voterKey: string; onListenerNameChange: (n: string) => void; compact?: boolean }) {
+function FollowButton({ artist, listenerName, voterKey, onListenerNameChange, compact, signedIn, onGoSignup, onNeedLogin }: { artist: Artist; listenerName: string; voterKey: string; onListenerNameChange: (n: string) => void; compact?: boolean; signedIn?: boolean; onGoSignup?: () => void; onNeedLogin?: () => void }) {
   const queryClient = useQueryClient();
   const [showNameForm, setShowNameForm] = useState(false);
+  const [showGuestPrompt, setShowGuestPrompt] = useState(false);
   const [error, setError] = useState("");
   const myName = listenerName.trim();
   const isFollowing = myName.length > 0 && artist.followers.some((f) => f.trim().toLowerCase() === myName.toLowerCase());
@@ -2812,7 +2849,8 @@ function FollowButton({ artist, listenerName, voterKey, onListenerNameChange, co
           type="button"
           aria-label={tr("Follow {a}", { a: artist.name })}
           onClick={() => {
-            if (myName) { follow.mutate(myName); } else { setShowNameForm((v) => !v); }
+            if (!signedIn && onGoSignup) { setShowGuestPrompt((v) => !v); setShowNameForm(false); }
+            else if (myName) { follow.mutate(myName); } else { setShowNameForm((v) => !v); }
           }}
           disabled={follow.isPending}
           className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-bold text-[var(--accent)] disabled:opacity-50 ${compact ? "px-2.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
@@ -2820,6 +2858,16 @@ function FollowButton({ artist, listenerName, voterKey, onListenerNameChange, co
           <UserPlus size={15} />  {tr("Follow ·")} {artist.followerCount}
         </button>
       </span>
+      {showGuestPrompt && !signedIn && onGoSignup && (
+        <span className="block max-w-xs p-3 text-left">
+          <span className="block text-sm font-bold">{tr("Sign up free first so your follows stay with you.")}</span>
+          <span className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={onGoSignup} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Create my free profile")}</button>
+            {onNeedLogin && <button type="button" onClick={onNeedLogin} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">{tr("Log in")}</button>}
+            <button type="button" onClick={() => { setShowGuestPrompt(false); if (myName) follow.mutate(myName); else setShowNameForm(true); }} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">{myName ? tr("Follow as {a}", { a: myName }) : tr("Continue as guest")}</button>
+          </span>
+        </span>
+      )}
       {showNameForm && (
         <DisplayNamePrompt
           busy={follow.isPending}
@@ -3098,7 +3146,7 @@ function PlaylistPanel({ track, playlists, allPlaylists, listenerName, onListene
             <h3 className="font-display text-lg">{tr("ADD TO PLAYLIST")}</h3>
             <p className="text-sm text-[var(--dim)]">“{track.title}{tr("” by")} {track.artistName}</p>
           </div>
-          <button type="button" aria-label={tr("Close playlist panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /></button>
+          <button type="button" aria-label={tr("Close playlist panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /> {tr("Close")}</button>
         </div>
         {!myName ? (
           <div className="mt-4">
@@ -3599,7 +3647,7 @@ function ArtistsTab({
             aria-label={tr("Clear search")}
             className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-[var(--dim)] hover:text-[var(--text)]"
           >
-            <X size={16} />
+            <X size={16} /> {tr("Clear")}
           </button>
         )}
       </div>
@@ -3637,7 +3685,7 @@ function ArtistsTab({
                   <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
                 )}
                 <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">
-                  {a.trackCount}  {tr(a.trackCount === 1 ? "track" : "tracks")} · {a.followerCount}  {tr(a.followerCount === 1 ? "follower" : "followers")} · {a.totalPlays.toLocaleString(currentLocale())}  {tr(a.totalPlays === 1 ? "play" : "plays")}{a.genre ? ` · ${tr(a.genre)}` : ""}
+                  {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} · {countLabel(a.totalPlays, "{a} play", "{a} plays", { a: a.totalPlays.toLocaleString(currentLocale()) })}{a.genre ? ` · ${tr(a.genre)}` : ""}
                 </span>
               </span>
               <span className="hidden shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
@@ -4136,6 +4184,7 @@ function CommunityTab({
   viewer,
   voterKey,
   onGoSignup,
+  onNeedLogin,
   onNeedProfile,
   viewerArtistId,
   artists,
@@ -4153,6 +4202,7 @@ function CommunityTab({
   viewer: Viewer | null;
   voterKey: string;
   onGoSignup: () => void;
+  onNeedLogin: () => void;
   onNeedProfile: () => void;
   viewerArtistId: number | null;
   artists: Artist[];
@@ -4220,7 +4270,7 @@ function CommunityTab({
                   <p className="text-xs text-[var(--dim)]">{a.followerCount} {pluralNoun(a.followerCount, "follower", "followers")}{a.followers.length > 0 ? ` · ${a.followers.slice(0, 3).join(", ")}${a.followers.length > 3 ? "…" : ""}` : ""}</p>
                   {a.badges.length > 0 && <div className="mt-1"><BadgeRow badges={a.badges} limit={3} /></div>}
                 </div>
-                {a.id !== viewerArtistId && <FollowButton artist={a} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} compact />}
+                {a.id !== viewerArtistId && <FollowButton artist={a} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} compact signedIn={viewer != null} onGoSignup={onGoSignup} onNeedLogin={onNeedLogin} />}
               </li>
             ))}
           </ul>
@@ -4309,7 +4359,7 @@ function PlayerBar({
   onSeek: (value: number) => void;
   error?: string;
 }) {
-  const shownDuration = duration > 0 ? duration : (track.durationSec ?? 0);
+  const shownDuration = Number.isFinite(duration) && duration > 0 ? duration : (track.durationSec ?? 0);
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] pb-safe shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur" data-player-bar="true">
       <div className="mx-auto max-w-5xl px-4 pt-2 sm:px-6">
@@ -4328,9 +4378,9 @@ function PlayerBar({
           />
           <span className="w-9 shrink-0">{fmtTime(shownDuration)}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-3 pt-1">
+        <div className="flex items-center gap-x-2 gap-y-1 pb-3 pt-1">
           <img src={track.coverUrl ?? defaultCover} alt="" className="h-11 w-11 shrink-0 rounded-md object-cover" />
-          <div className="min-w-0 flex-1 basis-40">
+          <div className="min-w-0 flex-1 basis-24">
             <p className="truncate text-sm font-bold leading-tight">{track.title}</p>
             <p className="truncate text-xs text-[var(--dim)]">{track.artistName}{queueCount != null && queueCount > 0 ? tr(" · Up next: {a} ({b} in queue)", { a: nextTitle ?? "queued track", b: queueCount }) : ""}</p>
           </div>
@@ -4682,11 +4732,10 @@ function ProfileView({
     // Studio lands ON the upload form itself, not the profile top with
     // the form below the fold (2026-12-16 detailed check). Retry once
     // after layout settles (banner/avatar images can shift the page).
-    const targetId = activeTab === "studio" ? "upload-track-form" : "profile-section";
-    const scroll = () => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    const t = window.setTimeout(scroll, 120);
-    const t2 = window.setTimeout(scroll, 500);
-    return () => { window.clearTimeout(t); window.clearTimeout(t2); };
+    const targetId = activeTab === "studio" && studioEditTrackId != null ? `track-edit-${studioEditTrackId}` : activeTab === "studio" ? "upload-track-form" : "profile-section";
+    const scroll = () => document.getElementById(targetId)?.scrollIntoView({ behavior: "auto", block: "start" });
+    const t = window.setTimeout(scroll, 60);
+    return () => { window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, effectiveId, initialTabNonce]);
 
@@ -4726,10 +4775,11 @@ function ProfileView({
     data.communityReports.filter((r) => r.status === "pending").length;
   const ownTracks = tracks.filter((t) => t.artistId === artist.id);
   const viewerTracks = tracks.filter((t) => t.artistId === viewer?.artistId);
-  // Own station included: when it's the only live station, Submit must
-  // still offer it instead of claiming no station is taking submissions
-  // while it's on air (2026-12-16 midnight check).
-  const submittableHosts = data.artists.filter((a) => a.isHost && stationAcceptsSubmissions(a, liveSessions));
+  // Every host is listed in Submit, including hosts who are offline and
+  // not taking submissions. Only accepting stations can be picked; the
+  // rest stay visible with their status instead of disappearing and
+  // leaving the viewer's own station looking like the only host.
+  const allHosts = data.artists.filter((a) => a.isHost);
   // Buttons for the sections on this profile — owner-only buttons only
   // exist for the owner; visitors get Songs, Shop, About, Photos,
   // Trophies and Charts, plus Submit a track when this host takes
@@ -4790,16 +4840,16 @@ function ProfileView({
           const isOwnProfile = viewer?.artistId === artist.id;
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
-            <article key={artist.id} className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] overflow-hidden pt-6">
+            <article key={artist.id} className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] overflow-hidden pt-2">
               {artist.bannerUrl && (
-                <div className="relative h-28 w-full overflow-hidden sm:h-36">
+                <div className="relative h-20 w-full overflow-hidden sm:h-24">
                   <img src={artist.bannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" />
                   <img src={artist.bannerUrl} alt="" className="relative h-full w-full object-cover object-[50%_35%]" />
                 </div>
               )}
               <div className="p-4">
               <div className="flex items-start gap-3">
-                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "h-20 w-20" : ""}`} />
+                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-12 h-20 w-20" : ""}`} />
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight">{artist.name}</h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost || artist.hottestOfWeek) && (
@@ -4814,7 +4864,7 @@ function ProfileView({
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-start gap-2">
-                {!isOwnProfile && <FollowButton artist={artist} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} />}
+                {!isOwnProfile && <FollowButton artist={artist} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} signedIn={viewer != null} onGoSignup={onGoSignup} onNeedLogin={onNeedLogin} />}
                 <ShareLinkButton
                   path={artistPath(artist, artists)}
                   title={artist.name}
@@ -5052,7 +5102,7 @@ function ProfileView({
 
       {activeTab === "submit" && isOwnProfile && (
         <>
-          <SubmitToHostPanel hosts={submittableHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onUpload={() => setActiveTab("studio")} />
+          <SubmitToHostPanel hosts={allHosts} ownTracks={ownTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onUpload={() => setActiveTab("studio")} />
           {(() => {
             const myNames = new Set([viewer?.displayName.trim().toLowerCase(), artist.name.trim().toLowerCase()].filter(Boolean));
             const mineLive = liveSessions.flatMap((session) =>
@@ -5093,11 +5143,11 @@ function ProfileView({
       )}
 
       {activeTab === "submit" && !isOwnProfile && (
-        <SubmitToHostPanel hosts={[artist]} ownTracks={viewerTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onUpload={onGoUpload} />
+        <SubmitToHostPanel hosts={allHosts} initialHostId={artist.id} ownTracks={viewerTracks} submitterName={viewer?.displayName ?? ""} sessions={liveSessions} offlineSubmissions={data.offlineSubmissions} viewer={viewer} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onUpload={onGoUpload} />
       )}
 
       {activeTab === "studio" && isOwnProfile && (
-        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} onPlay={onPlay} currentId={currentId} playing={playing} onViewSongs={() => setActiveTab("songs")} initialEditingTrackId={studioEditTrackId} />
+        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} onPlay={onPlay} currentId={currentId} playing={playing} onViewSongs={() => setActiveTab("songs")} initialEditingTrackId={studioEditTrackId} onEditConsumed={() => setStudioEditTrackId(null)} />
       )}
 
       {activeTab === "tips" && isOwnProfile && (
@@ -5115,7 +5165,7 @@ function ProfileView({
           </p>
           <p className="mt-3 text-sm text-[#cfcfd4]">
             <span className="font-bold text-white">{tr("Your stats:")}</span>{" "}
-            {artist.trackCount}  {pluralNoun(artist.trackCount, "track ·", "tracks ·")} {artist.totalPlays.toLocaleString(currentLocale())}  {pluralNoun(artist.totalPlays, "play ·", "plays ·")} {artist.followerCount}  {pluralNoun(artist.followerCount, "follower ·", "followers ·")} {money(artist.tipsCents)}  {tr("kept from tips")} {artist.tipsGrossCents > 0 && (
+            {countLabel(artist.trackCount, "{a} track", "{a} tracks")} · {countLabel(artist.totalPlays, "{a} play", "{a} plays", { a: artist.totalPlays.toLocaleString(currentLocale()) })} · {countLabel(artist.followerCount, "{a} follower", "{a} followers")} · {money(artist.tipsCents)}  {tr("kept from tips")} {artist.tipsGrossCents > 0 && (
               <span> ({money(artist.tipsGrossCents)}  {tr("tipped · platform 10%")} {money(artist.platformCutFromTipsCents)})</span>
             )}
             {artist.isHost && artist.boostCount > 0 && (
@@ -5356,7 +5406,7 @@ function ShowResultsModal({ results, hostName, onClose }: { results: ShowResults
             <RadioTower size={18} className="text-[var(--accent)]" /> {tr("SHOW RESULTS")}
           </h3>
           <button type="button" onClick={onClose} aria-label={tr("Close")} className="p-1.5 text-[var(--dim)]">
-            <X size={16} />
+            <X size={16} /> {tr("Close")}
           </button>
         </div>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("That's a wrap — here's how your show did. Private to you unless you share it.")}</p>
@@ -5441,7 +5491,7 @@ function ShowResultsSection({ artist }: { artist: Artist }) {
 // These live on an artist's own profile (login + ownership gated):
 // uploads + track management, submit to host, shop, tips, host controls.
 
-function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, onViewSongs, initialEditingTrackId }: {
+function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, onViewSongs, initialEditingTrackId, onEditConsumed }: {
   artist: Artist;
   tracks: Track[];
   battles: Battle[];
@@ -5450,6 +5500,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
   playing: boolean;
   onViewSongs: () => void;
   initialEditingTrackId?: number | null;
+  onEditConsumed?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [formKey, setFormKey] = useState(0);
@@ -5477,9 +5528,8 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
     const t = tracks.find((x) => x.id === initialEditingTrackId);
     if (t) {
       setEditingTrack(t);
-      const scrollToEditor = () => document.getElementById(`track-edit-${t.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      window.setTimeout(scrollToEditor, 120);
-      window.setTimeout(scrollToEditor, 450);
+      onEditConsumed?.();
+      window.setTimeout(() => document.getElementById(`track-edit-${t.id}`)?.scrollIntoView({ behavior: "auto", block: "start" }), 80);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEditingTrackId]);
@@ -5586,19 +5636,13 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
   };
 
   return (
-    <div id="upload-track-form" className="mt-8 scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+0.75rem)]">
+    <div id="upload-track-form" className="mt-4 scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+0.75rem)]">
       <div className="flex flex-wrap items-center gap-3">
         <Upload size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-lg">{tr("UPLOAD A TRACK")}</h3>
         <span className="px-3 py-1 text-xs font-bold text-[var(--accent)]">{tr("ALWAYS FREE — no host plan needed to upload")}</span>
       </div>
       <p className="mt-2 text-sm text-[var(--dim)]">{tr("Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.")}</p>
-      <p className="mt-2 text-sm font-semibold text-[#e8d9cf]">
-        <Flame size={15} className="mr-1 inline text-[var(--accent)]" />
-        {tracks.some((t) => !t.profileOnly)
-          ? tr("Artist Spotlight Fridays: You're eligible — picked Fridays")
-          : tr("Artist Spotlight Fridays: Upload a song to qualify")}
-      </p>
       {tracks.length > 0 && (
         <p className="mt-1">
           <button type="button" onClick={() => document.getElementById("manage-tracks")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -5607,14 +5651,9 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
         </p>
       )}
 
-      <div role="note" aria-label={tr("No copyrighted music allowed")} className="mt-4 flex items-start gap-3 p-4">
-        <ShieldAlert size={22} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-        <div>
-          <p className="font-display text-base text-white">{tr("NO COPYRIGHTED MUSIC ALLOWED")}</p>
-          <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Only upload music you own or have the rights to upload. That means your own originals, music you made, or music you have written permission or a license for. No one else's songs, beats, or recordings — copyrighted uploads will be removed.")}</p>
-        </div>
-      </div>
-
+      {editingTrack ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Editing below — close the editor to upload a new track.")}</p>
+      ) : (
       <form key={formKey} onSubmit={submit} className="mt-4 p-4">
         <div className="space-y-3">
           <div>
@@ -5669,8 +5708,8 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
         <button type="submit" disabled={upload.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
           <Mic2 size={17} /> {upload.isPending ? tr("Uploading…") : tr("Publish track")}
         </button>
-        <p className="mt-2 text-xs text-[var(--dim)]">{tr("Only upload music you own or have the rights to put up — no copyrighted music allowed. That's the rule that keeps this platform clean.")}</p>
       </form>
+      )}
       {published && (
         <div role="status" className="mt-3 p-4">
           <div className="flex items-start justify-between gap-3">
@@ -5679,7 +5718,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
               <p className="mt-0.5 truncate text-sm font-semibold">{published.title}</p>
             </div>
             <button type="button" aria-label={tr("Dismiss")} onClick={() => setPublished(null)} className="shrink-0 p-0.5 text-[var(--dim)]">
-              <X size={16} />
+              <X size={16} /> {tr("Dismiss")}
             </button>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -5725,7 +5764,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
               </div>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 pl-[52px]">
-              <button type="button" aria-label={tr("Edit {a} — title, category and more", { a: track.title })} aria-expanded={editingTrack?.id === track.id} onClick={() => { const opening = editingTrack?.id !== track.id; setEditingTrack(opening ? track : null); if (opening) window.setTimeout(() => document.getElementById(`track-edit-${track.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); }} className="inline-flex min-h-11 items-center gap-1 py-2 text-xs font-bold text-[var(--accent)]">
+              <button type="button" aria-label={tr("Edit {a} — title, category and more", { a: track.title })} aria-expanded={editingTrack?.id === track.id} onClick={() => { const opening = editingTrack?.id !== track.id; setEditingTrack(opening ? track : null); if (opening) window.setTimeout(() => document.getElementById(`track-edit-${track.id}`)?.scrollIntoView({ behavior: "auto", block: "start" }), 80); }} className="inline-flex min-h-11 items-center gap-1 py-2 text-xs font-bold text-[var(--accent)]">
                 <Pencil size={14} /> {tr("Edit")}
               </button>
               <button
@@ -5924,6 +5963,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
 
 function SubmitToHostPanel({
   hosts,
+  initialHostId,
   ownTracks,
   submitterName,
   sessions,
@@ -5934,6 +5974,7 @@ function SubmitToHostPanel({
   onUpload,
 }: {
   hosts: Artist[];
+  initialHostId?: number;
   ownTracks: Track[];
   submitterName: string;
   sessions: LiveSession[];
@@ -5954,20 +5995,32 @@ function SubmitToHostPanel({
   // landing on your own station first read as "submit to yourself only"
   // even with other stations open (2026-12-16 detailed check). Your own
   // station stays in the list, labeled as yours.
-  const [hostId, setHostId] = useState<number>(
-    (submittableHosts.find((h) => h.id !== viewer?.artistId) ?? submittableHosts[0])?.id ?? 0,
-  );
+  const preferredHost = submittableHosts.find((h) => h.id === initialHostId) ?? submittableHosts.find((h) => h.id !== viewer?.artistId) ?? submittableHosts[0] ?? null;
+  const [hostId, setHostId] = useState<number>(preferredHost?.id ?? 0);
   const [trackId, setTrackId] = useState<number>(publicOwnTracks[0]?.id ?? 0);
+  const submittableIds = submittableHosts.map((h) => h.id).join(",");
+  const publicTrackIds = publicOwnTracks.map((t) => t.id).join(",");
+  // Keep the picked station/track in step with the lists on screen, so
+  // the station shown is always the station submitted to.
+  useEffect(() => {
+    if (!submittableHosts.some((h) => h.id === hostId)) setHostId(preferredHost?.id ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submittableIds]);
+  useEffect(() => {
+    if (!publicOwnTracks.some((t) => t.id === trackId)) setTrackId(publicOwnTracks[0]?.id ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publicTrackIds]);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [submittedOffline, setSubmittedOffline] = useState(false);
-  const host = submittableHosts.find((h) => h.id === hostId) ?? submittableHosts[0] ?? null;
+  const host = submittableHosts.find((h) => h.id === hostId) ?? preferredHost;
+  const selectedTrack = publicOwnTracks.find((t) => t.id === trackId) ?? publicOwnTracks[0] ?? null;
   const hostIsLive = host ? sessions.some((s) => s.hostArtistId === host.id) : false;
   const status = host ? submissionStatusFor(host, sessions, offlineSubmissions, submitterName) : null;
   const stationLabel = hosts.length === 1 ? hosts[0]?.stationName || hosts[0]?.name || "this station" : "a host";
 
   const submitMut = useMutation({
-    mutationFn: async () => api.submitTrackToLive({ hostArtistId: hostId, trackId, submitterName: submitterName.trim() }),
+    mutationFn: async () => api.submitTrackToLive({ hostArtistId: host?.id ?? 0, trackId: selectedTrack?.id ?? 0, submitterName: submitterName.trim() }),
     onSuccess: () => {
       setDone(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
@@ -5978,7 +6031,7 @@ function SubmitToHostPanel({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!host) { setError(tr("No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline.")); return; }
-    if (!trackId) { setError(tr("Pick one of your tracks to submit.")); return; }
+    if (!selectedTrack) { setError(tr("Pick one of your tracks to submit.")); return; }
     if (!submitterName.trim()) { setError(tr("Log in so the host knows whose track this is.")); return; }
     if (status?.limitReached) { setError(status.limitReason ?? "This station isn't taking submissions right now."); return; }
     setError("");
@@ -6023,6 +6076,13 @@ function SubmitToHostPanel({
       <div className="mt-8 p-4">
         <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO")} {stationLabel.toUpperCase()}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline.")}</p>
+        {hosts.length > 0 && (
+          <ul className="mt-3 space-y-1 text-sm text-[var(--dim)]">
+            {hosts.map((h) => (
+              <li key={h.id}>{h.stationName || h.name} — {h.name} · {tr("Not taking submissions while offline")}</li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   }
@@ -6044,18 +6104,22 @@ function SubmitToHostPanel({
       <div>
         <label htmlFor="submit-host" className="text-sm font-medium">{tr("Station")}</label>
         <select id="submit-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-          {submittableHosts.map((h) => {
+          {hosts.map((h) => {
             const live = sessions.some((s) => s.hostArtistId === h.id);
-            return (<option key={h.id} value={h.id}>{h.stationName || h.name} — {h.name}{h.id === viewer?.artistId ? tr(" · your station") : ""}{live ? tr(" · live now") : tr(" · offline — plays when they go live")}</option>);
+            const accepting = stationAcceptsSubmissions(h, sessions);
+            return (<option key={h.id} value={h.id} disabled={!accepting}>{h.stationName || h.name} — {h.name}{h.id === viewer?.artistId ? tr(" · your station") : ""}{live ? tr(" · live now") : accepting ? tr(" · offline — plays when they go live") : tr(" · not taking submissions while offline")}</option>);
           })}
         </select>
       </div>
       <div>
         <label htmlFor="submit-track" className="text-sm font-medium">{tr("Your track")}</label>
-        <select id="submit-track" value={trackId} onChange={(e) => setTrackId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+        <select id="submit-track" value={selectedTrack?.id ?? 0} onChange={(e) => setTrackId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
           {publicOwnTracks.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
         </select>
       </div>
+      {submittableHosts.length === 1 && submittableHosts[0]?.id === viewer?.artistId && hosts.length > 1 && (
+        <p className="text-sm text-[var(--dim)]">{tr("Only your station is taking submissions right now — the other hosts above are not taking submissions while offline.")}</p>
+      )}
       <p className="text-sm text-[var(--dim)]">{tr("Submitting as")} <span className="font-semibold text-[var(--text)]">{submitterName}</span> {tr("to")} {host?.stationName || host?.name}{hostIsLive ? tr(" — live now.") : tr(" — offline, plays when they go live.")}</p>
       {status?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{status.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
@@ -6229,7 +6293,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
   );
 }
 
-function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Artist; offlineSubmissions: OfflineSubmission[] }) {
+function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { artist: Artist; offlineSubmissions: OfflineSubmission[]; sessions: LiveSession[] }) {
   const queryClient = useQueryClient();
   const [acceptOffline, setAcceptOffline] = useState(artist.acceptOfflineSubmissions);
   const [maxQueue, setMaxQueue] = useState(artist.maxSubmissions != null ? String(artist.maxSubmissions) : "");
@@ -6268,7 +6332,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Those settings didn't save.")),
   });
 
-  const pending = offlineSubmissions.filter((s) => s.hostArtistId === artist.id && s.status === "pending");
+  const pending = waitingSubmissionsFor(artist.id, sessions, offlineSubmissions);
 
   return (
     <div className="mt-8">
@@ -6327,20 +6391,19 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
           <Check size={16} /> {saveMut.isPending ? tr("Saving…") : tr("Save submission rules")}
         </button>
       </div>
-      {pending.length > 0 && (
-        <div className="mt-4">
+      <div className="mt-4">
           <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Submissions waiting — must play (")}{pending.length})</h5>
+          {pending.length === 0 && <p className="mt-1 text-sm text-[var(--dim)]">{tr("No submissions waiting right now.")}</p>}
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
-              <li key={s.id} className="px-4 py-3">
+              <li key={s.key} className="px-4 py-3">
                 <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>{s.isColdestBoost && <span className="word-gaps max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}</p>
-                <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")} · {new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</p>
+                <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")}{s.createdAt ? ` · ${new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}` : ""}{s.live ? tr(" · in your live queue now") : ""}</p>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-[var(--dim)]">{tr("They join your live queue in order the next time you go live on the platform.")}</p>
+          {pending.length > 0 && <p className="mt-2 text-xs text-[var(--dim)]">{pending.some((s) => s.live) ? tr("Live ones are in your queue now and must be played. Offline ones join the queue when you go live.") : tr("They join your live queue in order the next time you go live on the platform.")}</p>}
         </div>
-      )}
     </div>
   );
 }
@@ -6362,7 +6425,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} />
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
-      <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} />
+      <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
       {boosts.length > 0 && (
         <>
@@ -6953,7 +7016,7 @@ function HostBoostPricingManager({
     <div className="mt-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <Zap size={18} className="text-[var(--accent)]" />
-        <h3 className="font-display text-base">{tr("YOUR STATION, YOUR PRICES — SET YOUR BOOST TIERS")}</h3>
+        <h3 className="font-display text-base">{tr("SET YOUR BOOST TIERS")}</h3>
         {selectedHost?.usesCustomBoostPricing ? (
           <span className="px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("CUSTOM PRICES LIVE")}</span>
         ) : (
@@ -6998,7 +7061,7 @@ function HostBoostPricingManager({
             return (
               <div key={idx} className="p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">{tr("Tier")} {idx + 1}</p>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">{tr("Tier {a}", { a: idx + 1 })}</p>
                   {draft.length > 1 && (
                     <button
                       type="button"
@@ -7138,9 +7201,7 @@ function LiveTab({
   const tunedStatus = tunedHost ? submissionStatusFor(tunedHost, sessions, offlineSubmissions, listenerName) : null;
   // The signed-in host's own station, pinned at the top of the tab.
   const myStation = viewerArtistId == null ? null : (artists.find((a) => a.id === viewerArtistId && a.isHost) ?? null);
-  const myWaitingSubmissions = myStation
-    ? offlineSubmissions.filter((sub) => sub.hostArtistId === myStation.id && sub.status === "pending")
-    : [];
+  const myWaitingSubmissions = myStation ? waitingSubmissionsFor(myStation.id, sessions, offlineSubmissions) : [];
   const scrollToHostConsole = () => {
     document.getElementById("live-host-console")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -7272,14 +7333,15 @@ function LiveTab({
         <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
       </div>
 
-      {myStation && myWaitingSubmissions.length > 0 && (
+      {myStation && (
         <div className="mt-6">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
-            {sessions.some((s) => s.hostArtistId === myStation.id) ? tr("Submissions waiting to join your queue (") : tr("Submissions waiting for your next live show (")}{myWaitingSubmissions.length})
+            {tr("Submissions waiting — must play (")}{myWaitingSubmissions.length})
           </p>
+          {myWaitingSubmissions.length === 0 && <p className="mt-1 text-sm text-[var(--dim)]">{tr("No submissions waiting right now.")}</p>}
           <ul className="mt-1 space-y-1">
             {myWaitingSubmissions.map((sub) => (
-              <li key={sub.id} className="flex flex-wrap items-center gap-2 text-sm">
+              <li key={sub.key} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
                 <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
                 <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
@@ -7329,11 +7391,10 @@ function LiveTab({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     <button type="button" onClick={() => onOpenArtist(a.id)} className="min-w-0 break-words py-1 text-left font-semibold">{a.stationName || a.name}</button> {stationLiveState(a, stationSession) !== "off" && <LiveBadge />}
-                    {viewerArtistId === a.id && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("YOUR STATION")}</span>}
                     {offlineAccepting && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                   </p>
                   <p className="break-words text-xs text-[var(--dim)]">
-                    {a.name} · {a.trackCount}  {pluralNoun(a.trackCount, "track ·", "tracks ·")} {a.followerCount}  {pluralNoun(a.followerCount, "follower", "followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
+                    {a.name} · {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
                     {status?.limitReached && <> {tr("· submissions full")}</>}
                     {stationSession && <> · {countLabel(liveQueueCounts(stationSession.queue).upNext, "{a} track to play", "{a} tracks to play")}</>}
                   </p>
@@ -7345,6 +7406,7 @@ function LiveTab({
                       <RadioTower size={14} /> {tunedSessionId === stationSession.id ? tr("Tuned in") : tr("Tune in")}
                     </button>
                   )}
+                  {!offlineAccepting && <span className="inline-flex min-h-11 items-center whitespace-nowrap text-sm text-[var(--dim)]">{tr("Not taking submissions while offline")}</span>}
                   {offlineAccepting && !status?.limitReached && (
                     <button type="button" aria-expanded={submitStationForId === a.id} onClick={() => setSubmitStationForId(submitStationForId === a.id ? null : a.id)} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold">
                       <ListPlus size={14} /> {tr("Submit a track")}
@@ -8753,7 +8815,7 @@ function GoLivePanel({
               id={`${surface}-console-go-live`}
               className="p-3"
               icon={<RadioTower size={15} className="shrink-0 text-[#ff4d5e]" />}
-              title={tr("Go live")}
+              title={tr("Start your stream")}
             >
              <div className="space-y-4">
               <p className="text-sm text-[#e8d9cf]">{tr("Auto DJ runs on the server — your station keeps playing even with no browser open.")}</p>
@@ -8923,7 +8985,7 @@ function GoLivePanel({
             badge={
               host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
                 <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                  {songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length}  {tr("WAITING")}</span>
+                  {countLabel(songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length, "{a} REQUEST WAITING", "{a} REQUESTS WAITING")}</span>
               ) : undefined
             }
           >
@@ -8932,9 +8994,7 @@ function GoLivePanel({
               // Requests and submissions must agree: an empty request
               // board never reads as nothing waiting when submissions
               // are waiting — must play (2026-12-16 midnight check).
-              const waitingSubs =
-                (session ? liveQueueCounts(session.queue).waitingSubmissions : 0) +
-                offlineSubmissions.filter((sub) => sub.hostArtistId === host.id && sub.status === "pending").length;
+              const waitingSubs = waitingSubmissionsFor(host.id, session ? [session] : [], offlineSubmissions).length;
               return waitingSubs > 0 ? (
                 <p className="mt-2 text-sm font-bold text-[var(--accent)]">
                   {waitingSubs} {tr(waitingSubs === 1 ? "submission" : "submissions")} {tr("WAITING — MUST PLAY")}
@@ -9182,7 +9242,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             <h3 className="font-display text-lg">{product.kind === "track" ? tr("BUY THIS TRACK") : tr("BUY THIS MERCH")}</h3>
             <p className="text-sm text-[var(--dim)]">{product.title} {tr("· by")} {product.artistName}</p>
           </div>
-          <button type="button" aria-label={tr("Close buy panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /></button>
+          <button type="button" aria-label={tr("Close buy panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /> {tr("Close")}</button>
         </div>
         {bought ? (
           <div className="py-6 text-center">
@@ -9235,7 +9295,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   );
 }
 
-function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean }) {
+function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled, tipSplit, signedIn, onGoSignup, onNeedLogin }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean; tipSplit: Platform["tipSplit"]; signedIn?: boolean; onGoSignup?: () => void; onNeedLogin?: () => void }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(defaultName);
   const [amount, setAmount] = useState<number>(500);
@@ -9246,7 +9306,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
 
   const customCents = custom.trim() ? Math.round(Number(custom) * 100) : NaN;
   const finalCents = custom.trim() ? customCents : amount;
-  const platformFeeCents = Number.isFinite(finalCents) && finalCents > 0 ? Math.round(finalCents * 0.1) : 0;
+  const platformFeeCents = Number.isFinite(finalCents) && finalCents > 0 ? Math.round(finalCents * (tipSplit.platformPercent / 100)) : 0;
   const artistShareCents = Number.isFinite(finalCents) && finalCents > 0 ? finalCents - platformFeeCents : 0;
 
   const send = useMutation({
@@ -9294,7 +9354,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <p className="text-sm text-[var(--dim)]">{track ? tr("For “{a}”", { a: track.title }) : tr("Show love to the artist")}</p>
           </div>
           <button type="button" aria-label={tr("Close tip panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
-            <X size={20} />
+            <X size={20} /> {tr("Close")}
           </button>
         </div>
         {sent ? (
@@ -9302,8 +9362,8 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <BadgeDollarSign size={36} className="mx-auto text-[var(--accent)]" />
             <p className="mt-3 font-semibold">{tr("Tip recorded —")} {money(finalCents)} {tr("for")} {artist.name}.</p>
             <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("keeps (90%)")}</span><span className="font-bold">{money(artistShareCents)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (10%)")}</span><span className="font-bold">{money(platformFeeCents)}</span></p>
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("keeps ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{money(artistShareCents)}</span></p>
+              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-2 border-t pt-2 flex justify-between"><span>{tr("Total tip")}</span><span className="font-bold">{money(finalCents)}</span></p>
             </div>
             <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's in the platform ledger now with the split locked in. Payouts go live when Stripe is connected.")}</p>
@@ -9312,6 +9372,18 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
           </div>
         ) : (
           <form onSubmit={submit} className="mt-4">
+            {!signedIn && onGoSignup ? (
+              <div className="mb-3">
+                <p className="text-sm font-bold">{tr("Sign up free first to keep your tips and badges with you.")}</p>
+                <p className="mt-1 flex flex-wrap gap-2">
+                  <button type="button" onClick={onGoSignup} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Create my free profile")}</button>
+                  {onNeedLogin && <button type="button" onClick={onNeedLogin} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">{tr("Log in")}</button>}
+                  <span className="inline-flex min-h-11 items-center px-1 py-2 text-sm text-[var(--dim)]">{tr("or tip as guest below")}</span>
+                </p>
+              </div>
+            ) : (
+              <p className="mb-3 text-sm text-[var(--dim)]">{tr("No account needed to tip. Sign up free anytime to keep your name and badges.")}</p>
+            )}
             <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Tip amount")}>
               {TIP_PRESETS.map((cents) => (
                 <button
@@ -9341,9 +9413,9 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
               <input id="tip-message" {...FIELDS.sendTip.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Keep pushing…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
             <div aria-label={tr("Tip split")} className="mt-3 px-3 py-2.5 text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("gets (90%)")}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (10%)")}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(platformFeeCents) : "—"}</span></p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes 10% of each tip — the artist keeps the other 90%.")}</p>
+              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("gets ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
+              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(platformFeeCents) : "—"}</span></p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Platform takes {a}% of each tip — the artist keeps the other {b}%.", { a: tipSplit.platformPercent, b: tipSplit.artistPercent })}</p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
@@ -9358,7 +9430,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
 }
 
 function BoostPanel({
-  ownStation,
+  ownStationName,
   paymentsEnabled,
   track,
   initialHostId,
@@ -9370,7 +9442,7 @@ function BoostPanel({
   defaultName,
   onClose,
 }: {
-  ownStation: boolean;
+  ownStationName: string | null;
   paymentsEnabled: boolean;
   track: Track;
   // Preselected station (e.g. boosting the song playing in a live room);
@@ -9408,7 +9480,7 @@ function BoostPanel({
       setAmount(tiers[0]?.amountCents ?? 500);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [host?.id]);
+  }, [host?.id, activeTiers.map((t) => t.amountCents).join(",")]);
 
   const send = useMutation({
     mutationFn: () =>
@@ -9455,7 +9527,7 @@ function BoostPanel({
             <p className="text-sm text-[var(--dim)]">“{track.title}{tr("” by")} {track.artistName}</p>
           </div>
           <button type="button" aria-label={tr("Close boost panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
-            <X size={20} />
+            <X size={20} /> {tr("Close")}
           </button>
         </div>
         {sent ? (
@@ -9474,8 +9546,8 @@ function BoostPanel({
         ) : hosts.length === 0 ? (
           <div className="py-6 text-center">
             <Radio size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{ownStation ? tr("Your station is the only one right now.") : tr("No host stations yet.")}</p>
-            <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{ownStation ? tr("You can't boost on your own station. Boosts open up when another host joins.") : tr("Boosts land on a host's station, so a host has to sign up first. Become a Host from the Live tab or your profile — $2.99/month and the station is live.")}</p>
+            <p className="mt-3 font-semibold">{ownStationName ? tr("Your station {a} is the only one right now.", { a: ownStationName }) : tr("No host stations yet.")}</p>
+            <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{ownStationName ? tr("You can't boost on your own station. Boosts ({a}) open up when another host joins.", { a: priceRangeLabel }) : tr("Boosts land on a host's station, so a host has to sign up first. Become a Host from the Live tab or your profile — $2.99/month and the station is live.")}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Got it")}</button>
           </div>
@@ -9531,7 +9603,7 @@ function BoostPanel({
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
             <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-              <Zap size={17} /> {send.isPending ? tr("Boosting…") : tr("Boost — {a} {b}", { a: money(amount), b: tierName })}
+              <Zap size={17} /> {send.isPending ? tr("Boosting…") : tr("Boost on {a} — {b} {c}", { a: host?.stationName || host?.name || "", b: money(amount), c: tierName })}
             </button>
           </form>
         )}
@@ -9582,7 +9654,7 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
             <p className="text-sm text-[var(--dim)]">“{track.title}{tr("” by")} {track.artistName}</p>
           </div>
           <button type="button" aria-label={tr("Close report panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
-            <X size={20} />
+            <X size={20} /> {tr("Close")}
           </button>
         </div>
         {sent ? (
@@ -10298,18 +10370,14 @@ function BattleMatchup({
     <div className="border-t pt-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg">{tr(battle.genre).toUpperCase()}</h3>
-        <span className="text-[11px] font-bold text-[var(--dim)]">{tr("ROUND")} {battle.round}</span>
+        <span className="text-[11px] font-bold text-[var(--dim)]">{tr("ROUND {a}", { a: battle.round })}</span>
         {battle.status === "active" ? (
-          <span className="text-[11px] font-bold text-[var(--accent)]">{tr("LIVE —")} {battle.totalVotes.toLocaleString(currentLocale())} {pluralNoun(battle.totalVotes, "VOTE IN", "VOTES IN")}</span>
+          <span className="word-gaps text-[11px] font-bold text-[var(--accent)]">{countLabel(battle.totalVotes, "LIVE — {a} VOTE IN", "LIVE — {a} VOTES IN", { a: battle.totalVotes.toLocaleString(currentLocale()) })}</span>
         ) : (
           <span className="text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
         )}
       </div>
 
-      {battle.status === "active" && (
-        <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
-          <MousePointerClick size={18} className="shrink-0" /> {tr("Tap TAP TO VOTE under the song you ride for — that's your vote. Play just plays it.")}</p>
-      )}
 
       {decidedInfo && (
         <div className="mt-3 flex items-start gap-2" role="status">
@@ -10317,7 +10385,7 @@ function BattleMatchup({
           <p className="text-sm text-[#e8d9cf]">
             <span className="font-bold text-white">{decidedInfo.winnerTitle} {tr("takes it —")} {decidedInfo.winnerVotes.toLocaleString(currentLocale())} {tr("to")} {decidedInfo.loserVotes.toLocaleString(currentLocale())}.</span>{" "}
              {tr("First to")} {voteGoal.toLocaleString(currentLocale())}  {tr("wins, and the winner stays champion. The next song in this category is already stepping up below.")}</p>
-          <button type="button" aria-label={tr("Dismiss battle result")} onClick={() => setDecidedInfo(null)} className="ml-auto shrink-0 text-[var(--dim)]"><X size={16} /></button>
+          <button type="button" aria-label={tr("Dismiss battle result")} onClick={() => setDecidedInfo(null)} className="ml-auto shrink-0 text-[var(--dim)]"><X size={16} /> {tr("Dismiss")}</button>
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm font-semibold text-[var(--accent)]">{error}</p>}
@@ -10386,7 +10454,7 @@ function BattleMatchup({
           </div>
         </div>
       ) : (
-        <p className="mt-4 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === battle.genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("No songs in this category yet."); })()}</p>
+        <p className="mt-4 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === battle.genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? countLabel(inCat.length, "Crown open — {a} song here, {b} with battles on.", "Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("No songs in this category yet."); })()}</p>
       )}
       {champ && chall && myVote && (
         <p className="mt-3 text-xs text-[var(--dim)]">{tr("You voted for")} {myVote.trackId === champ.trackId ? champ.trackTitle : chall.trackTitle} {tr("in this matchup. When it ends, the winner stays champion and you can vote again on the next song.")}</p>
@@ -10396,6 +10464,7 @@ function BattleMatchup({
 }
 
 function BattlesTab({
+  signedIn,
   viewerArtistId,
   battles,
   weeklyCharts,
@@ -10413,6 +10482,8 @@ function BattlesTab({
   playing,
   onGoListen,
   onOpenArtist,
+  onGoSignup,
+  onNeedLogin,
 }: {
   signedIn: boolean;
   viewerArtistId: number | null;
@@ -10432,6 +10503,8 @@ function BattlesTab({
   playing: boolean;
   onGoListen: () => void;
   onOpenArtist: (artistId: number) => void;
+  onGoSignup: () => void;
+  onNeedLogin: () => void;
 }) {
   const ordered = [...battles].sort((a, b) => {
     const ia = GENRES.indexOf(a.genre);
@@ -10463,7 +10536,7 @@ function BattlesTab({
         {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
       </HowItWorks>
 
-      <p className="mt-3 text-sm text-[var(--dim)]">{tr("{a} battles live · {b} votes cast · {c} decided", { a: stats.activeBattleCount, b: stats.battleVoteCount.toLocaleString(currentLocale()), c: stats.battlesDecidedCount })}</p>
+      <p className="mt-3 text-sm text-[var(--dim)]">{countLabel(stats.activeBattleCount, "{a} battle live", "{a} battles live")} · {countLabel(stats.battleVoteCount, "{a} vote cast", "{a} votes cast", { a: stats.battleVoteCount.toLocaleString(currentLocale()) })} · {tr("{a} decided", { a: stats.battlesDecidedCount })}</p>
 
       <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE OR COLD — THIS WEEK")}</h3>
       <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate FIRE or COLD while a song plays in a live queue. Monday to Sunday, Central time.")}</p>
@@ -10496,7 +10569,7 @@ function BattlesTab({
               <MessageCircle size={15} /> {tr("Show love — comment")}
             </button>
             {(() => { const a = artists.find((x) => x.id === weeklyCharts.coldestBoost!.artistId); return a && viewerArtistId !== a.id ? (
-              <FollowButton artist={a} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} compact />
+              <FollowButton artist={a} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} compact signedIn={signedIn} onGoSignup={onGoSignup} onNeedLogin={onNeedLogin} />
             ) : null; })()}
           </p>
         </div>
@@ -10582,7 +10655,7 @@ function BattlesTab({
                   )}
                 </p>
               ) : (
-                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("Crown open"); })()}</p>
+                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? countLabel(inCat.length, "Crown open — {a} song here, {b} with battles on.", "Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("Crown open"); })()}</p>
               )}
             </li>
           );
@@ -10668,7 +10741,7 @@ function BattlesTab({
                 <span className="font-display shrink-0 text-sm">
                   {r.outcome === "withdrawn"
                     ? r.winnerTitle
-                      ? tr("{a} – {b} votes in", { a: r.winnerVotes.toLocaleString(currentLocale()), b: r.loserVotes.toLocaleString(currentLocale()) })
+                      ? countLabel(r.loserVotes, "{a} – {b} vote in", "{a} – {b} votes in", { a: r.winnerVotes.toLocaleString(currentLocale()), b: r.loserVotes.toLocaleString(currentLocale()) })
                       : countLabel(r.loserVotes, "{a} vote in", "{a} votes in", { a: r.loserVotes.toLocaleString(currentLocale()) })
                     : `${r.winnerVotes.toLocaleString(currentLocale())} – ${r.loserVotes.toLocaleString(currentLocale())}`}
                 </span>
