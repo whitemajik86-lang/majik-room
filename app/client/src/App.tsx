@@ -995,6 +995,19 @@ export function App() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Publish fixed player height so content clearance matches wrap height.
+  useLayoutEffect(() => {
+    const publish = () => {
+      const el = document.querySelector<HTMLElement>("[data-player-bar]");
+      if (el) document.documentElement.style.setProperty("--player-h", `${el.offsetHeight}px`);
+    };
+    publish();
+    const ro = new ResizeObserver(publish);
+    const el = document.querySelector<HTMLElement>("[data-player-bar]");
+    if (el) ro.observe(el);
+    const t = window.setTimeout(publish, 300);
+    return () => { ro.disconnect(); window.clearTimeout(t); };
+  });
   // Language: re-render the whole tree when the dictionary loads/changes.
   useSyncExternalStore(subscribeLang, langVersion);
   // Auto-translate preference: re-render (menu toggle, message bodies)
@@ -1816,7 +1829,7 @@ export function App() {
         <HearRoomStrip track={hearTrack} isCurrent={!!hearTrack && currentId === hearTrack.id} playing={playing} onPlay={playTrack} onOpenArtist={(artistId) => openProfile(artistId)} />
       )}
 
-      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-40" : "pb-16"}`}>
+      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-[calc(var(--player-h,10rem)+4rem)]" : "pb-16"}`}>
         {authView?.kind === "forgot" && (
           <ForgotPasswordPage onBackToLogin={() => { goTab("listen"); openLogin("profile"); }} />
         )}
@@ -1824,9 +1837,9 @@ export function App() {
           <ResetPasswordPage token={authView.token} onRequestNew={openForgotPassword} onDone={handlePasswordReset} />
         )}
         {!authView && welcome && (
-          <div role="status" className="mt-3 flex items-start justify-between gap-3 px-3 py-2.5">
+          <div role="status" className="pointer-events-none relative z-0 mt-3 flex items-start justify-between gap-3 px-3 py-2.5">
             <p className="text-[13px] font-semibold text-[var(--text)]">{welcome}</p>
-            <button type="button" aria-label={tr("Dismiss")} onClick={() => setWelcome("")} className="shrink-0 p-0.5 text-[var(--dim)]">
+            <button type="button" aria-label={tr("Dismiss")} onClick={() => setWelcome("")} className="pointer-events-auto min-h-11 shrink-0 p-0.5 text-[var(--dim)]">
               <X size={16} />
             </button>
           </div>
@@ -2020,7 +2033,7 @@ export function App() {
           ~90px + safe-area (seek row 16 + controls 48 + padding 24 +
           border 2); main pb-40 (160px) + this spacer (112px +
           safe-area) clears it with room to spare in every view. */}
-      {currentTrack && <div aria-hidden="true" className="h-[calc(7rem+env(safe-area-inset-bottom))]" />}
+      {currentTrack && <div aria-hidden="true" className="h-[calc(var(--player-h,10rem)+env(safe-area-inset-bottom)+2rem)]" />}
 
       {loginOpen && (
         <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onForgotPassword={openForgotPassword} notice={loginNotice} onLoggedIn={handleLoggedIn} />
@@ -4191,7 +4204,7 @@ function PlayerBar({
 }) {
   const shownDuration = duration > 0 ? duration : (track.durationSec ?? 0);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] pb-safe shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur">
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] pb-safe shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur" data-player-bar="true">
       <div className="mx-auto max-w-5xl px-4 pt-2 sm:px-6">
         {error && <p role="alert" className="pb-1 text-sm font-semibold text-[#ff5a6e]">{error}</p>}
         <div className="flex items-center gap-2 text-[11px] text-[var(--dim)]">
@@ -4663,7 +4676,7 @@ function ProfileView({
           const isOwnProfile = viewer?.artistId === artist.id;
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
-            <article key={artist.id} className="scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] overflow-hidden">
+            <article key={artist.id} className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] overflow-hidden pt-2">
               {artist.bannerUrl && (
                 <div className="relative h-28 w-full overflow-hidden sm:h-36">
                   <img src={artist.bannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" />
@@ -4674,7 +4687,7 @@ function ProfileView({
               <div className="flex items-start gap-3">
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "h-20 w-20" : ""}`} />
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] break-words text-lg leading-tight">{artist.name}</h3>
+                  <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] break-words pt-1 text-lg leading-tight">{artist.name}</h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                       {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={11} className="shrink-0" /> {tr("{a} CHAMPION", { a: artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ") })}</span>}
@@ -5344,7 +5357,9 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
     const t = tracks.find((x) => x.id === initialEditingTrackId);
     if (t) {
       setEditingTrack(t);
-      window.setTimeout(() => document.getElementById(`manage-track-${t.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+      const scrollToEditor = () => document.getElementById(`track-edit-${t.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.setTimeout(scrollToEditor, 120);
+      window.setTimeout(scrollToEditor, 450);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEditingTrackId]);
@@ -5588,7 +5603,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
               </div>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 pl-[52px]">
-              <button type="button" aria-label={tr("Edit {a} — title, category and more", { a: track.title })} aria-expanded={editingTrack?.id === track.id} onClick={() => setEditingTrack(editingTrack?.id === track.id ? null : track)} className="inline-flex min-h-11 items-center gap-1 py-2 text-xs font-bold text-[var(--accent)]">
+              <button type="button" aria-label={tr("Edit {a} — title, category and more", { a: track.title })} aria-expanded={editingTrack?.id === track.id} onClick={() => { const opening = editingTrack?.id !== track.id; setEditingTrack(opening ? track : null); if (opening) window.setTimeout(() => document.getElementById(`track-edit-${track.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); }} className="inline-flex min-h-11 items-center gap-1 py-2 text-xs font-bold text-[var(--accent)]">
                 <Pencil size={14} /> {tr("Edit")}
               </button>
               <button
@@ -6043,7 +6058,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-display text-lg">{isOwner ? tr("YOUR SHOP") : tr("SHOP")}</h3>
-        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("ARTIST KEEPS")} {shopSplit.artistPercent}{tr("% · PLATFORM")} {shopSplit.platformPercent}%</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("ARTIST KEEPS {a}% · PLATFORM {b}%", { a: shopSplit.artistPercent, b: shopSplit.platformPercent })}</span>
         {isOwner && (
           <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <Plus size={16} />  {tr("Price a song")}</button>
@@ -6648,7 +6663,7 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
   };
 
   return (
-    <form onSubmit={submit} className="mt-3 p-3">
+    <form id={`track-edit-${track.id}`} onSubmit={submit} className="mt-3 scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+0.75rem)] p-3">
       <div className="space-y-3">
         <div>
           <label htmlFor={`track-title-${track.id}`} className="text-sm font-medium">{tr("Title")}</label>
@@ -9407,7 +9422,7 @@ function BoostPanel({
           <div className="py-6 text-center">
             <Radio size={36} className="mx-auto text-[var(--accent)]" />
             <p className="mt-3 font-semibold">{tr("No host stations yet.")}</p>
-            <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{tr("Boosts land on a host's station, so a host has to sign up first. Check the Host tab — $2.99/month and the station is live.")}</p>
+            <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{tr("Boosts land on a host's station, so a host has to sign up first. Become a Host from the Live tab or your profile — $2.99/month and the station is live.")}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Got it")}</button>
           </div>
@@ -10422,11 +10437,11 @@ function BattlesTab({
           { label: tr("Votes cast"), value: stats.battleVoteCount.toLocaleString(currentLocale()), sub: tr("Across every battle, all time") },
           { label: tr("Battles decided"), value: String(stats.battlesDecidedCount), sub: tr("First to {a} takes the crown", { a: voteGoal.toLocaleString(currentLocale()) }) },
         ].map((stat) => (
-          <div key={stat.label}>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{stat.label}</p>{" "}
-            <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{stat.value}</p>{" "}
-            <p className="mt-1 text-[11px] leading-snug text-[var(--dim)]">{stat.sub}</p>
-          </div>
+          <p key={stat.label}>
+            <span className="block text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{stat.label}</span>{" "}
+            <span className="font-display mt-1 block text-xl leading-none sm:text-2xl">{stat.value}</span>{" "}
+            <span className="mt-1 block text-[11px] leading-snug text-[var(--dim)]">{stat.sub}</span>
+          </p>
         ))}
       </div>
 
@@ -10462,7 +10477,7 @@ function BattlesTab({
                   )}
                 </p>
               ) : (
-                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const n = categoryCharts.find((c) => c.genre === genre)?.top.length ?? 0; return n > 0 ? countLabel(n, "No champion yet — crown is open. {a} song is in this category — turn battles on for a song to enter.", "No champion yet — crown is open. {a} songs are in this category — turn battles on for a song to enter.") : tr("No champion yet — crown is open"); })()}</p>
+                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? tr("No champion yet — crown is open. {a} songs chart in this category and {b} have battles on — a battle starts when 2 songs here have battles on.", { a: inCat.length, b: opted }) : tr("No champion yet — crown is open"); })()}</p>
               )}
             </li>
           );

@@ -51,7 +51,7 @@
 html {
   background: var(--bg);
   scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
-  scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(var(--player-h, 10rem) + 2rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* The page scroller is the generated-space root, not the window:
@@ -60,7 +60,7 @@ html {
    header, and focused/bottom content must clear the fixed player. */
 [data-generated-space-root] {
   scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
-  scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(var(--player-h, 10rem) + 2rem + env(safe-area-inset-bottom, 0px));
 }
 
 body {
@@ -80,7 +80,10 @@ body {
 
 .font-display {
   font-family: var(--font-display);
+  word-spacing: 0.14em;
 }
+/* Uppercase multi-word labels: keep word gaps obvious at phone size. */
+.uppercase { word-spacing: 0.14em; }
 
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {

@@ -159,7 +159,7 @@ const dict: Record<string, string> = {
  "Boosting…": "Boost en cours…",
  "Boosts are guaranteed play": "Les boosts, c'est une diffusion garantie",
  "Boosts go to a host's station — pick an artist with a HOST badge.": "Les boosts vont sur la station d'un hôte — choisis un artiste avec un badge HÔTE.",
- "Boosts land on a host's station, so a host has to sign up first. Check the Host tab — $2.99/month and the station is live.": "Les boosts atterrissent sur la station d'un hôte, donc un hôte doit d'abord s'inscrire. Consulte l'onglet Hôte — $2.99/mois et la station est en ligne.",
+ "Boosts land on a host's station, so a host has to sign up first. Become a Host from the Live tab or your profile — $2.99/month and the station is live.": "Les boosts atterrissent sur la station d'un hôte, donc un hôte doit d'abord s'inscrire. Devenez hôte depuis l'onglet Live ou votre profil — $2.99/mois et la station est en ligne.",
  "Boosts on this station run $5 to $50 — pick a tier.": "Les boosts sur cette station vont de $5 à $50 — choisis un palier.",
  "Boosts on this station:": "Boosts sur cette station :",
  "Boosts on your station": "Boosts sur ta station",
@@ -1825,8 +1825,6 @@ const dict: Record<string, string> = {
  "FIRST TO {a} VOTE WINS": "LE PREMIER À {a} VOTE GAGNE",
  "FIRST TO {a} VOTES WINS": "LE PREMIER À {a} VOTES GAGNE",
  "TROPHY CASE — {a} EARNED": "VITRINE À TROPHÉES — {a} GAGNÉS",
- "No champion yet — crown is open. {a} song is in this category — turn battles on for a song to enter.": "Pas encore de champion — la couronne est libre. Il y a {a} chanson dans cette catégorie — activez les battles sur une chanson pour participer.",
- "No champion yet — crown is open. {a} songs are in this category — turn battles on for a song to enter.": "Pas encore de champion — la couronne est libre. Il y a {a} chansons dans cette catégorie — activez les battles sur une chanson pour participer.",
  "Private to you — nobody else sees these numbers unless you share them.": "Privé pour vous — personne d'autre ne voit ces chiffres sauf si vous les partagez.",
  "That's a wrap — here's how your show did. Private to you unless you share it.": "C'est terminé — voici comment s'est passé votre show. Privé pour vous sauf si vous le partagez.",
  "Price a song": "Fixez le prix d'une chanson",
@@ -1850,5 +1848,7 @@ const dict: Record<string, string> = {
  "Clean orphan files": "Nettoyer les fichiers orphelins",
  "Cleaned {a} orphan file{b} — freed {c}.": "{a} fichier{b} orphelin(s) nettoyé(s) — {c} libérés.",
  "Couldn't clean orphan files.": "Impossible de nettoyer les fichiers orphelins.",
+ "ARTIST KEEPS {a}% · PLATFORM {b}%": "L'ARTISTE GARDE {a}% · PLATEFORME {b}%",
+ "No champion yet — crown is open. {a} songs chart in this category and {b} have battles on — a battle starts when 2 songs here have battles on.": "Pas encore de champion — la couronne est libre. Il y a {a} chansons dans cette catégorie et {b} ont les battles activées — un battle commence quand 2 chansons ici ont les battles activées.",
 };
 export default dict;
