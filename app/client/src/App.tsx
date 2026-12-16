@@ -922,6 +922,20 @@ export function App() {
   });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
   const [menuOpen, setMenuOpen] = useState(false);
+  // Publish the sticky header's real height as a CSS var so sticky
+  // sub-bars and scroll offsets sit exactly below it at every width
+  // (the three-row header changes height with viewport/language).
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const publish = () =>
+      document.documentElement.style.setProperty("--app-header-h", `${el.offsetHeight}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // Language: re-render the whole tree when the dictionary loads/changes.
   useSyncExternalStore(subscribeLang, langVersion);
   // Auto-translate preference: re-render (menu toggle, message bodies)
@@ -1575,7 +1589,7 @@ export function App() {
 
       {/* Sticky app header — Loudman-style three rows: brand + live + bell +
           avatar, a wide Upload-a-song pill, then the segmented tab bar. */}
-      <div className="sticky top-0 z-30 border-b border-[var(--border)] bg-[#140a20f5] shadow-[0_10px_36px_rgba(185,103,255,0.16)] backdrop-blur">
+      <div ref={headerRef} className="sticky top-0 z-30 border-b border-[var(--border)] bg-[#140a20f5] shadow-[0_10px_36px_rgba(185,103,255,0.16)] backdrop-blur">
         {/* Row 1: logo, wordmark, live now, notifications, menu */}
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 pt-2 min-[420px]:gap-1.5 min-[420px]:px-3 sm:px-6">
           <button type="button" onClick={() => goTab("listen")} aria-label={tr("The Majik Room — home")} className="flex shrink-0 items-center gap-1.5">
@@ -1662,7 +1676,7 @@ export function App() {
             <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
             <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={(data?.stats.liveNowCount ?? 0) === 1 ? tr("{a} station live now", { a: 1 }) : tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
             <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} badge={tab === "community" ? 0 : (data?.communityUnreadCount ?? 0)} badgeLabel={countLabel(data?.communityUnreadCount ?? 0, "{a} new community message", "{a} new community messages")} />
-            <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={(data?.stats.activeBattleCount ?? 0) === 1 ? tr("{a} battle live now", { a: 1 }) : tr("{a} battles live now", { a: data?.stats.activeBattleCount ?? 0 })} />
+            <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={(data?.stats.activeBattleCount ?? 0) === 1 ? tr("{a} battle in progress", { a: 1 }) : tr("{a} battles in progress", { a: data?.stats.activeBattleCount ?? 0 })} />
           </div>
         </nav>
       </div>
@@ -2715,9 +2729,11 @@ function TrackRow({
             </button>
           </>
         )}
-        <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
-          <Flag size={16} className="text-[var(--accent)]" />
-        </button>
+        {!isOwnTrack && (
+          <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text)]">
+            <Flag size={16} className="text-[var(--accent)]" />
+          </button>
+        )}
         <button
           type="button"
           aria-label={tr("Share {a}", { a: track.title })}
@@ -4271,6 +4287,41 @@ function ProfileView({
     return () => window.clearTimeout(t);
   }, [highlightTrackId, activeTab, effectiveId]);
 
+  // Opening a section (Studio/Upload, Stats, …) brings it into view
+  // below the sticky header + sub-tab bar instead of leaving it below
+  // the fold. The default Songs landing stays at the profile top; a
+  // specifically requested section scrolls on arrival too.
+  // Publish the sticky sub-tab bar's height (it wraps to 2-3 rows for
+  // owners) so section scroll offsets clear it exactly.
+  useLayoutEffect(() => {
+    const el = document.getElementById("profile-subtabs");
+    if (!el) return;
+    const publish = () =>
+      document.documentElement.style.setProperty("--profile-tabs-h", `${el.offsetHeight}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [effectiveId]);
+  const sectionScrollInitRef = useRef(true);
+  const sectionScrollProfileRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (activeTab == null) return;
+    const first = sectionScrollInitRef.current;
+    sectionScrollInitRef.current = false;
+    const profileChanged = sectionScrollProfileRef.current !== effectiveId;
+    sectionScrollProfileRef.current = effectiveId;
+    // Landing on a profile (first mount or a different artist) stays at
+    // the top unless a specific section was asked for.
+    if ((first || profileChanged) && (initialTab == null || initialTab === "songs")) return;
+    if (highlightTrackId != null && activeTab === "songs") return;
+    const t = window.setTimeout(() => {
+      document.getElementById("profile-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, effectiveId, initialTabNonce]);
+
   if (!artist) {
     if (!viewer) {
       // A guest tapping Profile gets the invitation, not a login wall:
@@ -4370,7 +4421,12 @@ function ProfileView({
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
             <article key={artist.id} className="overflow-hidden">
-              {artist.bannerUrl && <img src={artist.bannerUrl} alt="" className="h-28 w-full bg-[var(--surface2)] object-contain sm:h-36" />}
+              {artist.bannerUrl && (
+                <div className="relative h-28 w-full overflow-hidden sm:h-36">
+                  <img src={artist.bannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" />
+                  <img src={artist.bannerUrl} alt="" className="relative h-full w-full object-cover object-[50%_35%]" />
+                </div>
+              )}
               <div className="p-4">
               <div className="flex items-start gap-3">
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "-mt-10 h-20 w-20 ring-4 ring-[var(--bg)]" : ""}`} />
@@ -4468,11 +4524,25 @@ function ProfileView({
         </div>
       )}
 
-      <div role="tablist" aria-label={tr("Profile sections")} className="mt-4 flex flex-wrap gap-1 rounded-[24px] border border-[var(--border)] bg-[var(--surface)] p-1">
+      <div id="profile-subtabs" role="tablist" aria-label={tr("Profile sections")} className="sticky top-[var(--app-header-h,8.625rem)] z-20 -mx-4 mt-4 flex flex-wrap gap-x-4 gap-y-1 bg-[#0d0716f2] px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6">
         {profileTabs.map((t) => (
-          <TabButton key={t.id} active={activeTab === t.id} onClick={() => setActiveTab(t.id)} icon={t.icon} label={t.label} badge={t.badge} badgeLabel={t.badgeLabel} />
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={activeTab === t.id}
+            onClick={() => setActiveTab(t.id)}
+            className={`relative inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-1 text-[13px] font-bold ${activeTab === t.id ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}
+          >
+            {t.icon}
+            {t.label}
+            {t.badge != null && t.badge > 0 && (
+              <span aria-label={t.badgeLabel ?? tr("{a} waiting", { a: t.badge })} className="text-[11px] font-bold text-[var(--accent)]">{t.badge}</span>
+            )}
+            {activeTab === t.id && <span aria-hidden="true" className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-[var(--accent)]" />}
+          </button>
         ))}
       </div>
+      <div id="profile-section" className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+0.5rem)]" />
 
       {activeTab === "about" && (
         <div className="mt-4">
@@ -6588,7 +6658,7 @@ function LiveTab({
       )}
 
       {/* LIVE NOW list */}
-      <h3 className="font-display mt-6 text-lg">{tr("LIVE NOW — WHO'S ON AIR")}</h3>
+      <h3 className="font-display mt-6 text-lg">{liveArtists.length > 0 ? tr("LIVE NOW — WHO'S ON AIR") : tr("STATIONS — WHO'S ON AIR")}</h3>
       {liveArtists.length === 0 && (
         <div className="mt-3 rounded-[var(--radius)] border border-dashed border-[var(--border)] px-4 py-8 text-center">
           <RadioTower size={30} className="mx-auto text-[var(--dim)]" />

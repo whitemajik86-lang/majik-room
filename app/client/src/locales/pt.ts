@@ -433,6 +433,7 @@ const dict: Record<string, string> = {
  "LIVE": "AO VIVO",
  "LIVE NOW": "AO VIVO AGORA",
  "LIVE NOW — WHO'S ON AIR": "AO VIVO AGORA — QUEM ESTÁ NO AR",
+ "STATIONS — WHO'S ON AIR": "ESTAÇÕES — QUEM ESTÁ NO AR",
  "LIVE —": "AO VIVO —",
  "LOG IN": "ENTRAR",
  "Language": "Idioma",
@@ -1331,8 +1332,6 @@ const dict: Record<string, string> = {
  "{a} Champion": "Campeão {a}",
  "{a} Shop purchases": "{a} compras na Loja",
  "{a} actions across the platform": "{a} ações por toda a plataforma",
- "{a} battle live now": "{a} batalha ao vivo agora",
- "{a} battles live now": "{a} batalhas ao vivo agora",
  "{a} boosted": "{a} com boost",
  "{a} comments": "{a} comentários",
  "{a} comments on their tracks": "{a} comentários nas faixas dele",
@@ -1655,5 +1654,7 @@ const dict: Record<string, string> = {
  "Your {a} song is hosted here free — uploading never costs anything.": "Sua {a} música está hospedada aqui de graça — enviar nunca custa nada.",
  "All {a} of your songs are hosted here free — uploading never costs anything.": "Todas as suas {a} músicas estão hospedadas aqui de graça — enviar nunca custa nada.",
  "The $2.99/month Host plan is separate: it only pays for running your own live station, never for putting songs up.": "O plano Host de $2.99/mês é separado: ele só paga pela sua própria estação ao vivo, nunca por enviar músicas.",
+ "{a} battle in progress": "{a} batalha em andamento",
+ "{a} battles in progress": "{a} batalhas em andamento",
 };
 export default dict;

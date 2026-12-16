@@ -50,7 +50,7 @@
 
 html {
   background: var(--bg);
-  scroll-padding-top: 9.5rem;
+  scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
   scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -59,7 +59,7 @@ html {
    track, profile banner) must land below the sticky three-row
    header, and focused/bottom content must clear the fixed player. */
 [data-generated-space-root] {
-  scroll-padding-top: 9.5rem;
+  scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
   scroll-padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -141,12 +141,17 @@ input[type="range"].seek::-moz-range-thumb {
     linear-gradient(to bottom, #040209 0%, #0a0508 55%, #160702 100%);
 }
 
-/* Vignette that keeps the edges of the room dark and the middle lit. */
+/* Readability scrim: the skyline stays behind everything (z-0,
+   pointer-events none; content sits at z-10), and this dark veil —
+   deepest at the burning horizon where the silhouettes and glow are
+   brightest — keeps dim text readable over the lower page. */
 .skyline-bg::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(120% 90% at 50% 38%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+  background:
+    linear-gradient(to top, rgba(8, 5, 14, 0.82) 0%, rgba(8, 5, 14, 0.55) 26%, rgba(8, 5, 14, 0.28) 52%, rgba(8, 5, 14, 0.12) 78%),
+    radial-gradient(120% 90% at 50% 38%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
 }
 
 /* Horizon fire glow — the city burning below the skyline. */
@@ -156,7 +161,7 @@ input[type="range"].seek::-moz-range-thumb {
   right: -10%;
   bottom: 0;
   height: 300px;
-  background: radial-gradient(55% 100% at 50% 100%, rgba(255, 96, 26, 0.42), rgba(255, 60, 10, 0.16) 55%, transparent 78%);
+  background: radial-gradient(55% 100% at 50% 100%, rgba(255, 96, 26, 0.30), rgba(255, 60, 10, 0.11) 55%, transparent 78%);
   filter: blur(2px);
 }
 
@@ -171,7 +176,7 @@ input[type="range"].seek::-moz-range-thumb {
   background-repeat: repeat-x;
   background-size: 1200px 130px;
   background-position: bottom left;
-  opacity: 0.9;
+  opacity: 0.55;
 }
 .skyline-near {
   position: absolute;
@@ -183,6 +188,7 @@ input[type="range"].seek::-moz-range-thumb {
   background-repeat: repeat-x;
   background-size: 1200px 180px;
   background-position: bottom left;
+  opacity: 0.7;
 }
 
 /* Columns of firelight rising off the burning city. */
