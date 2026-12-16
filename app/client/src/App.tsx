@@ -678,7 +678,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
   };
 
   return (
-    <section id="home-signup" aria-label={tr("Sign up")} className="scroll-mt-32 pt-3">
+    <section id="home-signup" aria-label={tr("Sign up")} className="scroll-mt-40 pt-3">
       <div className="p-3 sm:p-4">
         <h2 className="font-display text-lg">{tr("JOIN THE MAJIK ROOM")}</h2>
         <p className="mt-0.5 text-[13px] text-[var(--dim)]">{tr("Sign up as an Artist or a Host. Listening stays free for everybody — this is only for running your profile, uploads, shop, and station.")}</p>
@@ -1699,7 +1699,7 @@ export function App() {
         <HearRoomStrip track={hearTrack} isCurrent={currentId === hearTrack.id} playing={playing} onPlay={playTrack} />
       )}
 
-      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "scroll-pb-40 pb-56" : "pb-16"}`}>
+      <main className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 ${currentTrack ? "pb-40" : "pb-16"}`}>
         {authView?.kind === "forgot" && (
           <ForgotPasswordPage onBackToLogin={() => { goTab("listen"); openLogin("profile"); }} />
         )}
@@ -1893,6 +1893,10 @@ export function App() {
         </footer>
         )}
       </main>
+      {/* Fixed player clearance: reserves real scroll height after the
+          content so the last buttons/footer can always scroll clear of
+          the player, even on short pages at rest. */}
+      {currentTrack && <div aria-hidden="true" className="h-36" />}
 
       {loginOpen && (
         <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onForgotPassword={openForgotPassword} notice={loginNotice} onLoggedIn={handleLoggedIn} />
@@ -2093,6 +2097,18 @@ function LiveBadge() {
       </span>
        {tr("ON AIR")}</span>
   );
+}
+
+// One source of truth for live-queue counts, used by the station card,
+// the room queue header, the host console and Your Station so the
+// numbers can never disagree: upNext excludes the track playing now
+// and everything already played; waitingSubmissions are the unplayed,
+// not-yet-playing submissions that carry the must-play promise.
+function liveQueueCounts(queue: { isCurrent: boolean; played: boolean; isSubmission: boolean }[]) {
+  return {
+    upNext: queue.filter((q) => !q.isCurrent && !q.played).length,
+    waitingSubmissions: queue.filter((q) => q.isSubmission && !q.isCurrent && !q.played).length,
+  };
 }
 
 // One clear state per queue item, never contradictory badges:
@@ -6458,6 +6474,11 @@ function LiveTab({
   const myWaitingSubmissions = myStation
     ? offlineSubmissions.filter((sub) => sub.hostArtistId === myStation.id && sub.status === "pending")
     : [];
+  // Waiting submissions already inside the live queue — labeled here too,
+  // not just in the room/console queue views.
+  const myLiveWaitingSubmissions = mySession
+    ? mySession.queue.filter((q) => q.isSubmission && !q.isCurrent && !q.played)
+    : [];
   const scrollToHostConsole = () => {
     document.getElementById("live-host-console")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -6491,6 +6512,22 @@ function LiveTab({
           >
             <RadioTower size={16} /> {myStation.isLive || mySession ? tr("Manage station") : tr("Go live")}
           </button>
+          {myLiveWaitingSubmissions.length > 0 && (
+            <div className="w-full border-t border-[var(--border)] pt-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
+                {tr("Submissions waiting in your live queue (")}{myLiveWaitingSubmissions.length})
+              </p>
+              <ul className="mt-1 space-y-1">
+                {myLiveWaitingSubmissions.map((q) => (
+                  <li key={q.id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="min-w-0 break-words"><span className="font-semibold">{q.trackTitle ?? tr("Untitled track")}</span>
+                    <span className="text-[var(--dim)]"> · {q.trackArtistName ?? ""}</span></span>
+                    <QueueStateBadges q={q} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {myWaitingSubmissions.length > 0 && (
             <div className="w-full border-t border-[var(--border)] pt-2">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
@@ -6548,7 +6585,7 @@ function LiveTab({
         {liveArtists.map((artist) => {
           const session = sessions.find((s) => s.hostArtistId === artist.id);
           const nowPlaying = session?.queue.find((q) => q.isCurrent);
-          const upNext = session?.queue.filter((q) => !q.isCurrent && !q.played).length ?? 0;
+          const upNext = session ? liveQueueCounts(session.queue).upNext : 0;
           const pendingRequests = songRequests.filter((r) => r.hostArtistId === artist.id && r.status === "pending").length;
           const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
           return (
@@ -6569,7 +6606,7 @@ function LiveTab({
                   {session && (
                     <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
                       {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span>  {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : tr("Live on this platform · ")}
-                      {session.autoDj && <>{tr("Auto DJ is running this station ·")}</>}
+                      {session.autoDj && <>{tr("Auto DJ is running this station ·")}{" "}</>}
                       {upNext}  {tr(upNext === 1 ? "track" : "tracks")}  {tr("in the queue ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow}  {tr("listening now")}</span> · {session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")}  {tr("total")} {pendingRequests > 0 && <> · {pendingRequests}  {tr(pendingRequests === 1 ? "song request" : "song requests")}  {tr("waiting")}</>}
                     </p>
                   )}
@@ -6675,7 +6712,7 @@ function LiveTab({
         </ul>
       )}
 
-      <div id="live-host-console" className="scroll-mt-24">
+      <div id="live-host-console" className="scroll-mt-40">
         <GoLivePanel ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
       </div>
 
@@ -7733,6 +7770,12 @@ function LiveRoom({
           className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3"
           icon={<ListMusic size={15} className="shrink-0 text-[var(--accent)]" />}
           title={tr("The live queue")}
+          badge={
+            <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
+              {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
+              {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}
+            </span>
+          }
         >
           {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span>  {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over, so the station never goes quiet.")}</p>}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing queued yet — submit a track and get it in line.")}</p>}
@@ -8079,8 +8122,9 @@ function GoLivePanel({
                 title={tr("Your live queue")}
                 titleClassName="text-sm font-bold text-white"
                 badge={
-                  <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">
-                    {session.queue.filter((q) => !q.played).length}  {tr("TO PLAY")}</span>
+                  <span className="shrink-0 rounded-full border border-[var(--border)] px-2 py-0.5 text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
+                    {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
+                    {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}</span>
                 }
               >
               <div className="flex flex-col gap-2 sm:flex-row">

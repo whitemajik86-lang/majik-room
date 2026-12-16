@@ -853,6 +853,7 @@ const dict: Record<string, string> = {
  "Studio": "Studio",
  "Submissions full": "Einreichungen voll",
  "Submissions land in the host's queue in order": "Einreichungen landen der Reihe nach in der Warteschlange des Hosts",
+ "Submissions waiting in your live queue (": "Einreichungen in deiner Live-Warteschlange (",
  "Submissions waiting for your next live show (": "Einreichungen warten auf deine nächste Live-Show (",
  "Submit a track": "Track einreichen",
  "Submit a track to": "Track einreichen an",

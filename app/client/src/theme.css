@@ -50,6 +50,17 @@
 
 html {
   background: var(--bg);
+  scroll-padding-top: 9.5rem;
+  scroll-padding-bottom: 8.5rem;
+}
+
+/* The page scroller is the generated-space root, not the window:
+   anchored jumps (host console, sign-up, edit form, highlighted
+   track, profile banner) must land below the sticky three-row
+   header, and focused/bottom content must clear the fixed player. */
+[data-generated-space-root] {
+  scroll-padding-top: 9.5rem;
+  scroll-padding-bottom: 8.5rem;
 }
 
 body {
