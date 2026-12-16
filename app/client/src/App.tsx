@@ -5007,7 +5007,7 @@ function ProfileView({
       )}
 
       {activeTab === "host" && isOwnProfile && (
-        <HostSection data={data} artist={artist} onGoLive={onGoLive} viewerEmail={viewer?.email} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
+        <HostSection data={data} artist={artist} onGoLive={onGoLive} viewerEmail={viewer?.email} />
       )}
 
       {activeTab === "shows" && isOwnProfile && (artist.isHost || artist.isFounder) && (
@@ -6208,7 +6208,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions }: { artist: Art
   );
 }
 
-function HostSection({ data, artist, onGoLive, viewerEmail, listenerName, onListenerNameChange }: { data: Platform; artist: Artist; onGoLive: () => void; viewerEmail?: string; listenerName: string; onListenerNameChange: (n: string) => void }) {
+function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; artist: Artist; onGoLive: () => void; viewerEmail?: string }) {
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
   const freeGrant = data.freeHostMonths.find((g) => g.artistId === artist.id && g.status === "active") ?? null;
   if (!artist.isHost) {
@@ -6224,7 +6224,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail, listenerName, onList
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” — run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} />
-      <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
+      <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
       {boosts.length > 0 && (
@@ -7010,10 +7010,6 @@ function LiveTab({
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
         <span className="text-sm text-[var(--dim)]">{liveArtists.length} {tr(liveArtists.length === 1 ? "station" : "stations")}</span>
-        {sessions.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
-            <Headphones size={11} /> {sessions.reduce((sum, s) => sum + s.listeningNow, 0)}  {tr("listening now")}</span>
-        )}
       </div>
       {tunedSession && (
         <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onTip={onTip} onBoost={onBoost} />
@@ -7031,7 +7027,7 @@ function LiveTab({
         <p className="mt-4 text-sm text-[var(--dim)]">{tr("Nobody's live right now.")}</p>
       )}
       <ul className="mt-3 space-y-3">
-        {liveArtists.map((artist) => {
+        {liveArtists.filter((a) => !tunedSession || a.id !== tunedSession.hostArtistId).map((artist) => {
           const session = sessions.find((s) => s.hostArtistId === artist.id);
           const nowPlaying = session?.queue.find((q) => q.isCurrent);
           const upNext = session ? liveQueueCounts(session.queue).upNext : 0;
@@ -7046,7 +7042,6 @@ function LiveTab({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
                     <button type="button" onClick={() => onOpenArtist(artist.id)} className="min-w-0 break-words py-1 text-left font-semibold">{artist.stationName || artist.name}</button> <LiveBadge />
-                    {session && <span className="max-w-full break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                     {session?.autoDj && <span className="inline-flex max-w-full items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-snug text-[var(--accent)] underline underline-offset-4 decoration-2"><Bot size={10} /> {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
@@ -7057,12 +7052,12 @@ function LiveTab({
                   {session && (
                     <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
                       {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : null}
-                      {countLabel(upNext, "{a} track to play ·", "{a} tracks to play ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow} {tr("listening now")}</span> · {session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")} {tr("total")} {pendingRequests > 0 && <> · {pendingRequests} {tr(pendingRequests === 1 ? "song request" : "song requests")} {tr("waiting")}</>}
+                      {countLabel(upNext, "{a} track to play ·", "{a} tracks to play ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow} {tr("listening now")}</span>
                     </p>
                   )}
                   {!session && (
                     <p className="mt-0.5 text-xs text-[var(--dim)]">
-                      {tr("Streaming on their own channel — watch from the links. Chat is on their stream.")} {pendingRequests > 0 && <> · {pendingRequests}  {tr(pendingRequests === 1 ? "song request" : "song requests")}  {tr("waiting")}</>}
+                      {tr("Streaming on their own channel — watch from the links. Chat is on their stream.")}
                     </p>
                   )}
                 </div>
@@ -7097,6 +7092,7 @@ function LiveTab({
                   ) : (
                     <StreamLinkButtons artist={artist} showWatchLabel />
                   )}
+                  {session && (artist.twitchUrl || artist.tiktokUrl || artist.youtubeUrl) && <StreamLinkButtons artist={artist} />}
                   {session && nowPlaying && viewerArtistId !== artist.id && (() => {
                     const boostTrack = tracks.find((t) => t.id === nowPlaying.trackId) ?? null;
                     return boostTrack ? (
@@ -7129,7 +7125,7 @@ function LiveTab({
       </ul>
 
       <div id="live-host-console" className="scroll-mt-40">
-        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} />
+        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} />
       </div>
 
       {myStation && myWaitingSubmissions.length > 0 && (
@@ -7168,7 +7164,7 @@ function LiveTab({
       >
       {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations yet — hosts get a station page with their stream links here.")}</p>}
       <ul className="mt-3 space-y-2">
-        {hosts.map((a) => {
+        {hosts.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off").map((a) => {
           const offlineAccepting = stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) === "off" && a.acceptOfflineSubmissions;
           const pendingOffline = offlineSubmissions.filter((s) => s.hostArtistId === a.id && s.status === "pending").length;
           const status = offlineAccepting ? submissionStatusFor(a, sessions, offlineSubmissions, listenerName) : null;
@@ -8204,13 +8200,8 @@ function LiveRoom({
       <audio ref={audioRef} preload="auto" className="hidden" />
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}</h3>
-        {session.autoDj && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-            <Bot size={11} />  {tr("AUTO DJ ON")}</span>
-        )}
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-bold text-[#ff5a6e]">
           <Headphones size={11} /> {listeningNow}  {tr("listening now")}</span>
-        <span className="text-xs text-[#f0d4d8]">{session.tunedInCount} {pluralNoun(session.tunedInCount, "tune-in total", "tune-ins total")}</span>
         <button type="button" onClick={onLeave} className="ml-auto px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
       </div>
       {session.title && <p className="mt-1 text-sm font-semibold text-white">“{session.title}”</p>}
@@ -8288,6 +8279,7 @@ function LiveRoom({
       <div className="mt-3">
         <LiveChatPanel session={session} listenerName={listenerName} onListenerNameChange={onListenerNameChange} canModerate={viewerArtistId === session.hostArtistId || artists.some((a) => a.id === viewerArtistId && a.isFounder)} />
       </div>
+      {viewerArtistId !== session.hostArtistId && (
       <div className="mt-3">
         <LiveSection
           id="room-queue"
@@ -8304,7 +8296,7 @@ function LiveRoom({
           {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. It runs on the server, so the station keeps playing even with no browser open.")}</p>}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing queued yet — submit a track and get it in line.")}</p>}
           <ul className="mt-2 space-y-1.5">
-            {session.queue.map((q) => (
+            {session.queue.filter((q) => !q.isCurrent).map((q) => (
               <li key={q.id} className={`flex flex-wrap items-center gap-2 px-2 py-1.5 text-sm ${q.isCurrent ? "bg-[#e8112d26] font-bold text-white" : q.played ? "text-[var(--dim)]" : "text-[#d8d8dc]"}`}>
                 <img src={q.coverUrl ?? defaultCover} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                 <span className="min-w-0 flex-1 basis-40 break-words">{q.trackTitle ?? tr("Untitled track")} <span className="text-xs font-normal text-[var(--dim)]">· {q.trackArtistName ?? ""}</span></span>
@@ -8331,12 +8323,6 @@ function LiveRoom({
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)]"
             >
               <Disc3 size={15} />  {tr("Request a song")}</button>
-            <button
-              type="button"
-              onClick={onUpload}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-bold"
-            >
-              <Upload size={15} />  {tr("Upload a song")}</button>
           </div>
           {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} />}
           {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
@@ -8350,6 +8336,7 @@ function LiveRoom({
           </LiveSection>
         </LiveSection>
       </div>
+      )}
     </div>
   );
 }
@@ -8360,8 +8347,6 @@ function GoLivePanel({
   sessions,
   songRequests,
   tracks,
-  listenerName,
-  onListenerNameChange,
   surface = "live",
 }: {
   ownerArtistId: number | null;
@@ -8369,8 +8354,6 @@ function GoLivePanel({
   sessions: LiveSession[];
   songRequests: SongRequest[];
   tracks: Track[];
-  listenerName: string;
-  onListenerNameChange: (n: string) => void;
   // Canonical console is the Live tab; the profile Host tab keeps its
   // own copy with distinct collapse/input ids so the two never fight.
   surface?: "live" | "profile";
@@ -8629,13 +8612,10 @@ function GoLivePanel({
                 id={`${surface}-console-now-playing`}
                 className="mt-3"
                 icon={<Radio size={15} className="shrink-0 text-[#ff4d5e]" />}
-                title={tr("Now playing & controls")}
+                title={tr("Host controls")}
                 titleClassName="text-sm font-bold text-white"
               >
-                <p className="text-sm text-[#f0d4d8]">
-                  {nowPlaying ? <>{tr("Now playing for the room:")} <span className="font-bold text-white">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("— listeners tuned in hear it with you.")}</> : tr("Nothing's playing yet — start a track from your queue and the whole room hears it.")}
-                  {" "}{session.tunedInCount} {tr(session.tunedInCount === 1 ? "tune-in" : "tune-ins")}  {tr("so far ·")} {countLabel(session.chat.length, "{a} chat message shown", "{a} chat messages shown")}.
-                </p>
+                {!nowPlaying && <p className="text-sm text-[#f0d4d8]">{tr("Nothing's playing yet — start a track from your queue and the whole room hears it.")}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" onClick={() => { setError(""); advanceMut.mutate(); }} disabled={advanceMut.isPending} className="inline-flex min-h-11 items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                     <SkipForward size={15} /> {nowPlaying ? tr("Next track") : tr("Start the queue")}
@@ -8644,9 +8624,8 @@ function GoLivePanel({
                 <p className="mt-2 text-xs text-[#f0d4d8]">{tr("Fairness rule runs live too: a track marked SUBMISSION was sent in by a listener — it gets played, same as any submission to your station.")}{session.autoDj ? tr(" With Auto DJ on, the Next button still works — it just hands the controls back to Auto DJ when the track you picked ends.") : ""}</p>
               </LiveSection>
 
-              <div className="mt-3">
-                <LiveChatPanel sectionId={`${surface}-console-chat`} session={session} listenerName={listenerName || host?.name || session.hostName} onListenerNameChange={onListenerNameChange} canModerate />
-              </div>
+              {/* One live chat only: it lives in the tuned-in room above,
+                  where listeners and the host talk in the same room. */}
 
               {/* Auto DJ */}
               <LiveSection
@@ -8745,7 +8724,7 @@ function GoLivePanel({
             defaultOpen={false}
             className="p-3"
             icon={<Disc3 size={15} className="shrink-0 text-[var(--accent)]" />}
-            title={<>{tr("Song requests —")} {host ? (host.stationName || host.name) : tr("your station")}</>}
+            title={tr("Song requests for this station")}
             badge={
               host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
                 <span className="shrink-0 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
