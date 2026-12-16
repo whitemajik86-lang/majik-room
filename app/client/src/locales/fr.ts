@@ -1865,5 +1865,10 @@ const dict: Record<string, string> = {
  "{a} battles live · {b} votes cast · {c} decided": "{a} batailles en direct · {b} votes · {c} décidées",
  "{a} fire": "{a} fire",
  "{a} cold": "{a} cold",
+ "Comments ({a})": "Commentaires ({a})",
+ "No messages yet — say the first word to {a}.": "Pas encore de messages — dis le premier mot à {a}.",
+ " · your station": " · ta station",
+ "HOST CONSOLE": "CONSOLE DE L'HÔTE",
+ "Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep": "Anime-la en direct d'ici, fixe tes propres prix de boost et règles d'envoi, et regarde les boosts arriver. Un boost met un titre en avant en haut de ta station avec lecture garantie — tu gardes",
 };
 export default dict;

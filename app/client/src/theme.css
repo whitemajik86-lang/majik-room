@@ -134,6 +134,19 @@ input[type="range"].seek::-moz-range-thumb {
   overflow: hidden;
   pointer-events: none;
 }
+/* No background layer ever eats a tap (2026-12-16 Battles headings). */
+.skyline-bg * {
+  pointer-events: none;
+}
+
+/* Dialogs (tip/boost/buy/report/login/playlist) never run off the
+   phone screen: the panel itself caps at the viewport and scrolls,
+   so its bottom buttons are always reachable. */
+[role="dialog"] > div {
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 
 /* Night sky: near-black up top, warming toward the burning horizon. */
 .skyline-bg::before {
