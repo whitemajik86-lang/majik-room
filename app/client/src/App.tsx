@@ -139,6 +139,23 @@ type SubmissionStatus = {
   limitReason: string | null;
 };
 
+// iOS Safari grays out real MP3s in the file picker when the input
+// carries accept="audio/*" (files from iCloud/Files often have no
+// recognized type), so the song input has NO accept restriction and
+// we validate here instead: a known audio extension counts even when
+// the phone reports no type at all. The server re-checks type + size.
+const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "m4b", "aac", "wav", "wave", "ogg", "oga", "opus", "flac", "aif", "aiff", "caf", "amr"]);
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp"]);
+function fileExtension(file: File): string {
+  return file.name.split(".").pop()?.toLowerCase() ?? "";
+}
+function isAudioFile(file: File): boolean {
+  return file.type.toLowerCase().startsWith("audio/") || AUDIO_EXTENSIONS.has(fileExtension(file));
+}
+function isImageFile(file: File): boolean {
+  return file.type.toLowerCase().startsWith("image/") || IMAGE_EXTENSIONS.has(fileExtension(file));
+}
+
 function startOfTodayUtc(): Date {
   const d = new Date();
   d.setUTCHours(0, 0, 0, 0);
@@ -5553,9 +5570,9 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
     if (!title.trim()) errs.title = tr("Give the track a title first.");
     if (!genre) errs.genre = tr("Tap a category — every song needs one, it's your battle category.");
     if (!audioFile) errs.audio = tr("Pick the audio file first.");
-    else if (audioFile.type && !audioFile.type.startsWith("audio/")) errs.audio = tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).");
+    else if (!isAudioFile(audioFile)) errs.audio = tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).");
     else if (audioFile.size > 25_000_000) errs.audio = tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (audioFile.size / 1_000_000).toFixed(1) });
-    if (coverFile && coverFile.type && !coverFile.type.startsWith("image/")) errs.cover = tr("That file isn't a picture — upload an image file (JPG, PNG…).");
+    if (coverFile && !isImageFile(coverFile)) errs.cover = tr("That file isn't a picture — upload an image file (JPG, PNG…).");
     else if (coverFile && coverFile.size > 8_000_000) errs.cover = tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (coverFile.size / 1_000_000).toFixed(1) });
     if (!rightsConfirmed) errs.rights = tr("Confirm you own this music or have the rights to upload it — no copyrighted music allowed.");
     setFieldErrors(errs);
@@ -5624,14 +5641,17 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
           <div>
             <label htmlFor="upload-audio" className="text-sm font-medium">{tr("Audio file")}</label>
             <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Song file — MP3, WAV, M4A and other audio, up to 25 MB. MP3 or M4A fits best — WAV files are usually too big.")}</p>
-            <input id="upload-audio" type="file" accept="audio/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; setAudioFile(f); setFieldErrors((prev) => ({ ...prev, audio: f && f.size > 25_000_000 ? tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            {/* No accept attribute on purpose: accept="audio/*" makes
+                iOS gray out real MP3s from iCloud/Files. Validation
+                happens on pick + submit (isAudioFile) and server-side. */}
+            <input id="upload-audio" type="file" onChange={(e) => { const f = e.target.files?.[0] ?? null; setAudioFile(f); setFieldErrors((prev) => ({ ...prev, audio: f && !isAudioFile(f) ? tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).") : f && f.size > 25_000_000 ? tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
             {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)} {tr("MB")}</p>}
             {fieldErrors.audio && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.audio}</p>}
           </div>
           <div>
             <label htmlFor="upload-cover" className="text-sm font-medium">{tr("Cover art (optional)")}</label>
             <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Picture file — JPG, PNG and other images, up to 8 MB.")}</p>
-            <input id="upload-cover" type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; setCoverFile(f); setFieldErrors((prev) => ({ ...prev, cover: f && f.size > 8_000_000 ? tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            <input id="upload-cover" type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; setCoverFile(f); setFieldErrors((prev) => ({ ...prev, cover: f && !isImageFile(f) ? tr("That file isn't a picture — upload an image file (JPG, PNG…).") : f && f.size > 8_000_000 ? tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
             {coverFile && <p className="mt-1 text-xs text-[var(--dim)]">{coverFile.name} · {(coverFile.size / 1_000_000).toFixed(1)} {tr("MB")}</p>}
             {fieldErrors.cover && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.cover}</p>}
           </div>

@@ -73,12 +73,37 @@ function decodedSizeBytes(dataBase64: string): number {
   return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
 }
 
+// The client infers the type from the extension when a phone reports
+// none (iOS MP3s), so the declared type alone can't be trusted — check
+// the file's opening bytes are really a known audio/image container.
+function hasKnownSignature(dataBase64: string, kind: "audio" | "image"): boolean {
+  const head = Buffer.from(dataBase64.replace(/\s/g, "").slice(0, 48), "base64");
+  const ascii = (from: number, to: number) => head.subarray(from, to).toString("latin1");
+  if (kind === "audio") {
+    if (ascii(0, 3) === "ID3" || ascii(0, 8) === "APETAGEX") return true; // MP3 with tags
+    if (head.length >= 2 && head[0] === 0xff && ((head[1] ?? 0) & 0xe0) === 0xe0) return true; // MP3/AAC frame sync
+    if (ascii(4, 8) === "ftyp") return true; // M4A/MP4 audio
+    if ((ascii(0, 4) === "RIFF" || ascii(0, 4) === "RIFX" || ascii(0, 4) === "RF64") && ascii(8, 12) === "WAVE") return true;
+    if (ascii(0, 4) === "OggS" || ascii(0, 4) === "fLaC" || ascii(0, 4) === "caff") return true;
+    if (ascii(0, 4) === "FORM" && ascii(8, 12).startsWith("AIFF")) return true;
+    if (ascii(0, 5) === "#!AMR") return true;
+    return false;
+  }
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return true; // JPEG
+  if (ascii(1, 4) === "PNG" || ascii(0, 3) === "GIF" || ascii(0, 2) === "BM") return true;
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return true;
+  if (ascii(4, 8) === "ftyp") return true; // HEIC/HEIF/AVIF
+  const text = head.toString("utf8").trimStart().toLowerCase();
+  if (text.startsWith("<") && text.includes("<svg")) return true;
+  return false;
+}
+
 function requireUploadFile(file: { dataBase64: string; mimeType: string }, kind: "audio" | "image"): void {
   const mime = file.mimeType.trim().toLowerCase();
-  if (kind === "audio" && !mime.startsWith("audio/")) {
+  if (kind === "audio" && (!mime.startsWith("audio/") || !hasKnownSignature(file.dataBase64, kind))) {
     throw new Error("That file isn't audio — upload a song file (MP3, WAV, M4A…).");
   }
-  if (kind === "image" && !mime.startsWith("image/")) {
+  if (kind === "image" && (!mime.startsWith("image/") || !hasKnownSignature(file.dataBase64, kind))) {
     throw new Error("That file isn't a picture — upload an image file (JPG, PNG…).");
   }
   const cap = kind === "audio" ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
