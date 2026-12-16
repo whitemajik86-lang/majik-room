@@ -673,17 +673,18 @@ function ResetPasswordPage({ token, onRequestNew, onDone }: {
 // (free) or as a Host ($2.99/mo). Signing up creates (or claims) their
 // artist profile server-side and Hosts get the host plan straight away —
 // then they land right on their profile, no extra tap.
-function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
+function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initialRole = "artist" }: {
   onOpenProfile: (artistId: number | null, welcome: string) => void;
   onGoLogin: () => void;
   onForgotPassword: () => void;
+  initialRole?: "artist" | "host";
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState<"artist" | "host">("artist");
+  const [role, setRole] = useState<"artist" | "host">(initialRole);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -750,10 +751,13 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
                 className={`min-h-11 px-2.5 py-2 text-left ${role === "host" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
               >
                 <span className="block text-[13px] font-bold">{tr("Host — $2.99/mo")}</span>
-                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Your own station, live")}</span>
+                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Your own station — go live, take submissions, keep 90% of boosts")}</span>
               </button>
             </div>
           </div>
+          {role === "host" && (
+            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. No charge today — billing starts when Stripe is connected. Cancel anytime and you keep your free artist account and all your tracks.")}</p>
+          )}
           <div>
             <label htmlFor="home-signup-email" className="text-[13px] font-medium">{tr("Email")}</label>
             <input id="home-signup-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@email.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
@@ -791,13 +795,15 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword }: {
 // Signed-in Home (item: no sign-up form for people already in): a slim
 // welcome strip with the four doors they actually use. Signed-out Home
 // keeps the sign-up form exactly as it was.
-function HomeWelcomeStrip({ name, unread, onProfile, onUpload, onMessages, onGoLive }: {
+function HomeWelcomeStrip({ name, unread, isHost, onProfile, onUpload, onMessages, onGoLive, onBecomeHost }: {
   name: string;
   unread: number;
+  isHost: boolean;
   onProfile: () => void;
   onUpload: () => void;
   onMessages: () => void;
   onGoLive: () => void;
+  onBecomeHost: () => void;
 }) {
   const shortcut = "inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4";
   return (
@@ -817,9 +823,15 @@ function HomeWelcomeStrip({ name, unread, onProfile, onUpload, onMessages, onGoL
               <span className="flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]" aria-label={countLabel(unread, "{a} unread message", "{a} unread messages")}>{unread}</span>
             )}
           </button>
-          <button type="button" onClick={onGoLive} className={shortcut}>
-            <RadioTower size={15} className="text-[var(--accent)]" /> {tr("Go live")}
-          </button>
+          {isHost ? (
+            <button type="button" onClick={onGoLive} className={shortcut}>
+              <RadioTower size={15} className="text-[var(--accent)]" /> {tr("Go live")}
+            </button>
+          ) : (
+            <button type="button" onClick={onBecomeHost} className={shortcut}>
+              <RadioTower size={15} className="text-[var(--accent)]" /> {tr("Become a Host — $2.99/mo")}
+            </button>
+          )}
         </div>
       </div>
     </section>
@@ -1323,7 +1335,9 @@ export function App() {
     const t = window.setTimeout(() => setWelcome(""), 12000);
     return () => window.clearTimeout(t);
   }, [welcome]);
-  const goToSignup = () => {
+  const [signupRole, setSignupRole] = useState<"artist" | "host">("artist");
+  const goToSignup = (role: "artist" | "host" = "artist") => {
+    setSignupRole(role === "host" ? "host" : "artist");
     setLoginOpen(false);
     setMenuOpen(false);
     goTab("listen");
@@ -1715,16 +1729,18 @@ export function App() {
           <HomeWelcomeStrip
             name={viewerName}
             unread={dmUnread}
+            isHost={!!data?.artists.find((a) => a.id === viewer.artistId)?.isHost}
             onProfile={() => openMyProfile()}
             onUpload={goUploadSong}
             onMessages={() => openMessages()}
             onGoLive={() => goTab("live")}
+            onBecomeHost={() => openMyProfile("host")}
           />
         </div>
       )}
       {!authView && tab === "listen" && !viewer && (data || platform.error) && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <HomeSignupSection onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
+          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
         </div>
       )}
 
@@ -1748,7 +1764,7 @@ export function App() {
               <button type="button" onClick={() => goTab("live")} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                 <Radio size={14} />  {tr("Your station")}</button>
             ) : (
-              <button type="button" onClick={() => { if (viewer) openMyProfile(); else goToSignup(); }} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+              <button type="button" onClick={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                 <Radio size={14} />  {tr("Become a Host — $2.99/mo")}</button>
             )}
           </div>
@@ -1899,6 +1915,7 @@ export function App() {
             onTuneIn={tuneIn}
             onLeave={leaveLive}
             onUpload={goUploadSong}
+            onBecomeHost={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }}
             onTip={(artist, track) => setTipTarget({ artist, track })}
             onBoost={(track, hostArtistId) => setBoostTarget({ track, hostArtistId })}
           />
@@ -2091,7 +2108,7 @@ export function App() {
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <ShoppingBag size={17} />  {tr("My Shop")}</button>
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("host"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
-                    <RadioTower size={17} />  {tr("Host controls")}</button>
+                    <RadioTower size={17} />  {data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? tr("Host controls") : tr("Become a Host — $2.99/mo")}</button>
                   {viewer.artistId != null && !data?.artists.find((a) => a.id === viewer.artistId)?.isFounder && (
                     <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("about"); window.setTimeout(() => document.getElementById("delete-my-profile")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-[#ff5a6e]">
                       <Trash2 size={17} />  {tr("Delete my profile")}</button>
@@ -4443,7 +4460,7 @@ function ProfileView({
       { id: "studio", label: tr("Studio"), icon: <Upload size={16} /> },
       { id: "tips", label: tr("Tips"), icon: <BadgeDollarSign size={16} /> },
       { id: "stats", label: tr("Stats"), icon: <BarChart3 size={16} /> },
-      { id: "host", label: tr("Host"), icon: <RadioTower size={16} /> },
+      { id: "host", label: artist.isHost ? tr("Host") : tr("Become a Host"), icon: <RadioTower size={16} /> },
     );
     if (artist.isHost || artist.isFounder) {
       profileTabs.push({ id: "shows", label: tr("Shows"), icon: <ListOrdered size={16} /> });
@@ -5436,6 +5453,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant }: { artist
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("BECOME A HOST —")} {price}/MO</h3>
       <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station, artists submit songs to your queue, and you set your boost prices. Uploading your own songs stays free — hosting only pays for running the station.")}</p>
       {done ? (
         <div className="mt-3 p-4 text-center">
           <Radio size={32} className="mx-auto text-[var(--accent)]" />
@@ -6600,6 +6618,7 @@ function LiveTab({
   onTuneIn,
   onLeave,
   onUpload,
+  onBecomeHost,
   onTip,
   onBoost,
 }: {
@@ -6615,6 +6634,7 @@ function LiveTab({
   onTuneIn: (id: number) => void;
   onLeave: () => void;
   onUpload: () => void;
+  onBecomeHost: () => void;
   onTip: (artist: Artist, track: Track | null) => void;
   onBoost: (track: Track, hostArtistId: number) => void;
 }) {
@@ -6701,6 +6721,15 @@ function LiveTab({
               </ul>
             </div>
           )}
+        </div>
+      )}
+      {!myStation && (
+        <div className="mb-4">
+          <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, no charge today — billing starts when Stripe is connected — and cancel anytime keeping your free artist account and tracks.")}</p>
+          <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+            <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
+          </button>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3">
