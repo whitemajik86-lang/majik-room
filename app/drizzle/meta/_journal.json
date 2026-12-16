@@ -281,6 +281,13 @@
       "when": 1797442000000,
       "tag": "0040_offline_submissions_default_on",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797444000000,
+      "tag": "0041_host_free_boosts",
+      "breakpoints": true
     }
   ]
 }

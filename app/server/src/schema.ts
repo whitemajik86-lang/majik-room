@@ -25,6 +25,12 @@ export const artists = sqliteTable("artists", {
   // submissions queue in `offline_submissions` and join the live queue
   // the next time the host goes live on the platform.
   acceptOfflineSubmissions: integer("accept_offline_submissions").notNull().default(1),
+  // Host blessing (White, 2026-12-16): signing up as a host grants 5
+  // free boosts, spent before any paid boost. Granted once ever —
+  // cancel and rejoin does not grant again. Existing hosts (the
+  // founder included) were granted theirs by migration 0041.
+  freeBoostsBalance: integer("free_boosts_balance").notNull().default(0),
+  freeBoostsGranted: integer("free_boosts_granted").notNull().default(0),
   // Host-set submission limits, NULL = no limit on that one. `max_submissions`
   // caps the host's outstanding submissions (pending offline ones plus
   // unplayed submission items in the live session);
@@ -166,6 +172,9 @@ export const boosts = sqliteTable("boosts", {
   hostShareCents: integer("host_share_cents").notNull().default(0),
   tierName: text("tier_name").notNull().default(""),
   message: text("message").notNull().default(""),
+  // 'ledger' = recorded, never charged (Stripe not connected);
+  // 'paid' = Stripe checkout completed; 'refunded' = charge refunded;
+  // 'free' = one of a host's 5 free signup boosts (amount 0, no split).
   paymentStatus: text("payment_status").notNull().default("ledger"),
   stripeSessionId: text("stripe_session_id"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),

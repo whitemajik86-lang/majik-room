@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 import { detectLang, hasLetters, translateText } from "./translate";
@@ -11,6 +11,8 @@ const fileInput = z.object({
 });
 
 const HOST_PRICE_CENTS = 299;
+// Host blessing (White, 2026-12-16): 5 free boosts on host signup.
+const HOST_FREE_BOOSTS = 5;
 const FREE_MONTH_DAYS = 30;
 const TIP_PLATFORM_PERCENT = 10;
 const BOOST_PLATFORM_PERCENT = 10;
@@ -434,6 +436,8 @@ const boostOut = z.object({
   hostShareCents: z.number(),
   tierName: z.string(),
   message: z.string(),
+  // 'free' marks a host's free signup boost in the ledger.
+  paymentStatus: z.string(),
   createdAt: z.string(),
 });
 
@@ -885,6 +889,9 @@ const platformResponse = z.object({
       email: z.string(),
       displayName: z.string(),
       artistId: z.number().nullable(),
+      // The viewer's own free host boosts left (0 for guests and
+      // non-hosts) — private, only ever sent to the account itself.
+      freeBoostsBalance: z.number(),
     })
     .nullable(),
   artists: z.array(artistOut),
@@ -1150,6 +1157,19 @@ function isSelfFollowName(artistName: string, followerName: string): boolean {
 }
 
 type Db = ReturnType<Ctx["db"]>;
+
+// Grant the 5 free host boosts exactly once ever per artist: the
+// granted flag is the guard, so cancel/rejoin, a free month rolling
+// onto the paid plan, or a Stripe webhook replay can never double it.
+async function grantHostFreeBoosts(db: Db, artistId: number): Promise<void> {
+  const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  const artist = rows[0];
+  if (!artist || artist.freeBoostsGranted === 1) return;
+  await db
+    .update(schema.artists)
+    .set({ freeBoostsGranted: 1, freeBoostsBalance: sql`${schema.artists.freeBoostsBalance} + ${HOST_FREE_BOOSTS}` })
+    .where(and(eq(schema.artists.id, artistId), eq(schema.artists.freeBoostsGranted, 0)));
+}
 type TrackRow = typeof schema.tracks.$inferSelect;
 type BattleRow = typeof schema.battles.$inferSelect;
 type BattleResultRow = typeof schema.battleResults.$inferSelect;
@@ -1657,6 +1677,7 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
       status: "pending_stripe",
     });
     await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, g.artistId));
+    await grantHostFreeBoosts(db, g.artistId);
   }
   return grants;
 }
@@ -2693,8 +2714,15 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // and the numbers never reach anyone else's browser at all. Public counts
   // (tracks, plays, followers) stay: plays already show on every track row
   // and follower names already show on the profile.
+  const viewerArtistRow = viewerArtistId != null ? artistRows.find((a) => a.id === viewerArtistId) : undefined;
   const viewer = ctx.user
-    ? { id: ctx.user.id, email: ctx.user.email, displayName: ctx.user.displayName, artistId: ctx.user.artistId }
+    ? {
+        id: ctx.user.id,
+        email: ctx.user.email,
+        displayName: ctx.user.displayName,
+        artistId: ctx.user.artistId,
+        freeBoostsBalance: viewerArtistRow?.freeBoostsBalance ?? 0,
+      }
     : null;
   for (const a of artists) {
     // Owner and founder see the money; everyone else gets zeros.
@@ -2896,6 +2924,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         hostShareCents: split.hostShareCents,
         tierName: b.tierName || tierNameForAmount(b.amountCents),
         message: b.message,
+        paymentStatus: b.paymentStatus,
         createdAt: b.createdAt.toISOString(),
       };
     }),
@@ -3868,6 +3897,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         });
       }
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: meta.stationName ?? "" }).where(eq(schema.artists.id, artistId));
+      await grantHostFreeBoosts(db, artistId);
     }
     return;
   }
@@ -3880,6 +3910,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     if (sub && sub.status !== "cancelled") {
       await db.update(schema.hostSubscriptions).set({ status: "active" }).where(eq(schema.hostSubscriptions.id, sub.id));
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, sub.artistId));
+      await grantHostFreeBoosts(db, sub.artistId);
     }
     return;
   }
@@ -3946,6 +3977,8 @@ export const Actions = {
           location: "",
           isFounder: 1,
           isHost: 1,
+          freeBoostsBalance: HOST_FREE_BOOSTS,
+          freeBoostsGranted: 1,
           stationName: "Majik Made Live",
         })
         .returning();
@@ -4303,7 +4336,7 @@ export const Actions = {
   }),
 
   becomeHost: defineAction({
-    description: "Signs an artist up for the Host plan at $2.99/month — records the subscription as pending until Stripe billing is connected, and turns on the host badge and station name.",
+    description: "Signs an artist up for the Host plan at $2.99/month — records the subscription as pending until Stripe billing is connected, turns on the host badge and station name, and grants 5 free boosts (once ever).",
     request: z.object({
       artistId: z.number().int().positive(),
       subscriberName: z.string().trim().min(1).max(80),
@@ -4346,6 +4379,7 @@ export const Actions = {
       }
       if (live) {
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+        await grantHostFreeBoosts(db, args.artistId);
         ctx.invalidateQueries();
         return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null };
       }
@@ -4363,6 +4397,7 @@ export const Actions = {
         .returning();
       if (!row) throw new Error("becomeHost: insert returned no rows");
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+      await grantHostFreeBoosts(db, args.artistId);
       ctx.invalidateQueries();
       return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null };
     },
@@ -4436,6 +4471,7 @@ export const Actions = {
         .returning();
       if (!row) throw new Error("grantFreeHostMonth: insert returned no rows");
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
+      await grantHostFreeBoosts(db, args.artistId);
       ctx.invalidateQueries();
       return { id: row.id, endsAt: row.endsAt.toISOString() };
     },
@@ -4685,7 +4721,7 @@ export const Actions = {
   }),
 
   sendBoost: defineAction({
-    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. Recorded in the ledger until Stripe payouts are connected.",
+    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, guaranteed play the same, ledger marked free, and a free boost may land on their own station. Recorded in the ledger until Stripe payouts are connected.",
     request: z.object({
       trackId: z.number().int().positive(),
       hostArtistId: z.number().int().positive(),
@@ -4703,6 +4739,9 @@ export const Actions = {
       tierName: z.string(),
       hostPercent: z.number(),
       checkoutUrl: z.string().nullable().default(null),
+      // True when one of the booster's free host boosts paid for this.
+      freeBoostUsed: z.boolean().default(false),
+      freeBoostsLeft: z.number().default(0),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -4712,7 +4751,19 @@ export const Actions = {
       if (trackRows[0]!.profileOnly === 1) {
         throw new Error("That song is profile-only — it can't be boosted onto a station until it's public.");
       }
-      if (ctx.user?.artistId === args.hostArtistId) {
+      // Free host boosts are spent first: a signed-in host with balance
+      // left boosts free, and a free boost may land on their own
+      // station (the paid own-station ban below still stands).
+      const boosterArtistRows =
+        ctx.user?.artistId != null
+          ? await db.select().from(schema.artists).where(eq(schema.artists.id, ctx.user.artistId)).limit(1)
+          : [];
+      const boosterArtist = boosterArtistRows[0];
+      const useFreeBoost =
+        boosterArtist != null &&
+        (boosterArtist.isHost === 1 || boosterArtist.isFounder === 1) &&
+        boosterArtist.freeBoostsBalance > 0;
+      if (ctx.user?.artistId === args.hostArtistId && !useFreeBoost) {
         throw new Error("That's your own station — you can't boost on your own station.");
       }
       const host = hostRows[0];
@@ -4745,8 +4796,50 @@ export const Actions = {
 
       const { platformFeeCents, hostShareCents } = splitBoost(args.amountCents);
       const boosterName = await resolveListenerName(ctx, args.boosterName);
-      if (boosterName.trim().toLowerCase() === host.name.trim().toLowerCase()) {
+      if (!useFreeBoost && boosterName.trim().toLowerCase() === host.name.trim().toLowerCase()) {
         throw new Error("That's your own station — you can't boost on your own station.");
+      }
+      if (useFreeBoost && boosterArtist) {
+        // Spend one free boost, guarded on balance so two taps at once
+        // can't spend the same one twice. No charge, no split — the
+        // ledger row is marked free at $0, guaranteed play the same.
+        const spent = await db
+          .update(schema.artists)
+          .set({ freeBoostsBalance: sql`${schema.artists.freeBoostsBalance} - 1` })
+          .where(and(eq(schema.artists.id, boosterArtist.id), gt(schema.artists.freeBoostsBalance, 0)))
+          .returning();
+        if (spent.length === 0) {
+          throw new Error("Your free boosts just ran out — try that boost again.");
+        }
+        const [freeRow] = await db
+          .insert(schema.boosts)
+          .values({
+            trackId: args.trackId,
+            hostArtistId: args.hostArtistId,
+            boosterName,
+            ownerKey: callerIdentity(ctx, args.voterKey),
+            amountCents: 0,
+            platformFeeCents: 0,
+            hostShareCents: 0,
+            tierName,
+            message: args.message,
+            paymentStatus: "free",
+          })
+          .returning();
+        if (!freeRow) throw new Error("sendBoost: insert returned no rows");
+        await enqueueBoostGuaranteedPlay(db, args.hostArtistId, args.trackId, boosterName);
+        ctx.invalidateQueries();
+        return {
+          id: freeRow.id,
+          amountCents: 0,
+          platformFeeCents: 0,
+          hostShareCents: 0,
+          tierName: freeRow.tierName,
+          hostPercent: 100 - BOOST_PLATFORM_PERCENT,
+          checkoutUrl: null,
+          freeBoostUsed: true,
+          freeBoostsLeft: spent[0]?.freeBoostsBalance ?? 0,
+        };
       }
       if (paymentsEnabled()) {
         // Guaranteed play starts when payment confirms (webhook),
@@ -4766,7 +4859,7 @@ export const Actions = {
             message: args.message,
           },
         });
-        return { id: 0, amountCents: args.amountCents, platformFeeCents, hostShareCents, tierName, hostPercent: 100 - BOOST_PLATFORM_PERCENT, checkoutUrl: checkout.url };
+        return { id: 0, amountCents: args.amountCents, platformFeeCents, hostShareCents, tierName, hostPercent: 100 - BOOST_PLATFORM_PERCENT, checkoutUrl: checkout.url, freeBoostUsed: false, freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0 };
       }
       const [row] = await db
         .insert(schema.boosts)
@@ -4795,6 +4888,8 @@ export const Actions = {
         tierName: row.tierName,
         hostPercent: 100 - BOOST_PLATFORM_PERCENT,
         checkoutUrl: null,
+        freeBoostUsed: false,
+        freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0,
       };
     },
   }),

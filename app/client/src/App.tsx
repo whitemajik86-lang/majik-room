@@ -769,7 +769,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
         try {
           const hostResult = await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
           if (goToCheckout(hostResult.checkoutUrl)) return;
-          welcome = tr("You're in — welcome to The Majik Room. Your Host plan is on — $2.99/mo, and your station is ready.");
+          welcome = tr("You're in — welcome to The Majik Room. Your Host plan is on — $2.99/mo, your station is ready, and 5 free boosts are on your account.");
         } catch {
           welcome = tr("You're in — welcome to The Majik Room. Your host plan didn't start — finish it from the Host section on your profile.");
         }
@@ -815,7 +815,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
             </div>
           </div>
           {role === "host" && (
-            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. No charge today — billing starts when Stripe is connected. Cancel anytime and you keep your free artist account and all your tracks.")}</p>
+            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. No charge today — billing starts when Stripe is connected. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
           )}
           <div>
             <label htmlFor="home-signup-email" className="text-[13px] font-medium">{tr("Email")}</label>
@@ -2106,7 +2106,9 @@ export function App() {
           paymentsEnabled={data.paymentsEnabled}
           track={boostTarget.track}
           initialHostId={boostTarget.hostArtistId}
-          hosts={data.artists.filter((a) => a.isHost && a.id !== viewer?.artistId)}
+          hosts={data.artists.filter((a) => a.isHost && (a.id !== viewer?.artistId || (viewer?.freeBoostsBalance ?? 0) > 0))}
+          ownArtistId={viewer?.artistId ?? null}
+          freeBoostsBalance={viewer?.freeBoostsBalance ?? 0}
           boostTiers={data.boostTiers}
           hostPercent={data.boostSplit.hostPercent}
           platformPercent={data.boostSplit.platformPercent}
@@ -2442,7 +2444,7 @@ function PlatformRules() {
     {
       icon: <RadioTower size={20} />,
       title: tr("Hosting is $2.99/month"),
-      body: tr("Become a host and run your own station for $2.99/month. Cancel anytime — you keep your free artist account and all your tracks."),
+      body: tr("Become a host and run your own station for $2.99/month. Plus 5 free boosts when you sign up as a host. Cancel anytime — you keep your free artist account and all your tracks."),
     },
     {
       icon: <BadgeDollarSign size={20} />,
@@ -2472,7 +2474,7 @@ function PlatformRules() {
     {
       icon: <Flame size={20} />,
       title: tr("Boosts are guaranteed play"),
-      body: tr("Boost a track on a host's station and it's featured up top with guaranteed play. Not a maybe — a guarantee."),
+      body: tr("Boost a track on a host's station and it's featured up top with guaranteed play. Not a maybe — a guarantee. Hosts get 5 free boosts at signup, spent first."),
     },
     {
       icon: <Swords size={20} />,
@@ -5822,7 +5824,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
   );
 }
 
-function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmail }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null; viewerEmail?: string }) {
+function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmail, freeBoostsBalance = 0 }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null; viewerEmail?: string; freeBoostsBalance?: number }) {
   const queryClient = useQueryClient();
   const [subscriberName, setSubscriberName] = useState(artist.name);
   const [email, setEmail] = useState(viewerEmail ?? "");
@@ -5833,6 +5835,9 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
 
   const price = money(hostPlan.priceCents); // $2.99
   const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
+  const freeBoostsLine = artist.isHost ? (
+    <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: freeBoostsBalance })}</p>
+  ) : null;
 
   const become = useMutation({
     mutationFn: async () =>
@@ -5874,6 +5879,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
     return (
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("FREE HOST MONTH")}</h3>
+        {freeBoostsLine}
         <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” is free this month — a gift from the founder. Free until")} {freeEnds}{tr(". After that, the")} {price}/month Host plan applies — no charge today, billing starts when Stripe is connected.</p>
         <p className="mt-2 text-sm text-[#cfcfd4]">{tr("There is no paid plan to cancel yet, so there is nothing to cancel here. On {a} this rolls onto the {b}/month Host plan (still no charge until Stripe is connected) and a Cancel host plan button appears right here. Want hosting ended before then? Ask the founder to revoke the free month.", { a: freeEnds, b: price })}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
@@ -5894,6 +5900,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
       <div className="mt-8 p-4 text-center" role="status">
         <Radio size={32} className="mx-auto text-[var(--accent)]" />
         <p className="mt-2 font-semibold">{tr("You're in — host badge is on.")}</p>
+        <p className="mt-1 text-sm font-bold text-[var(--accent)]">{tr("5 free boosts are on your account.")}</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your station “")}{stationName || liveSub?.stationName || artist.stationName || artist.name}{tr("” is recorded at")} {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
         <button type="button" onClick={() => setDone(false)} className="mt-3 inline-flex min-h-11 items-center px-4 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("See my host plan")}</button>
       </div>
@@ -5904,6 +5911,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
     return (
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("YOUR HOST PLAN —")} {price}/MO</h3>
+        {freeBoostsLine}
         <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{liveSub.stationName}{tr("” is on the")} {price}/month plan — {liveSub.status === "pending_stripe" ? tr("pending, starts charging when Stripe connects") : liveSub.status}{tr(". Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
         {confirmCancelId === liveSub.id ? (
@@ -5924,6 +5932,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
     return (
       <div className="mt-4 p-4">
         <p className="text-sm text-[#cfcfd4]">{tr("Your station is set up as a host station — no host sign-up needed, and no paid host plan to cancel. Run it from the Live tab host console.")}</p>
+        {freeBoostsLine}
       </div>
     );
   }
@@ -5932,7 +5941,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("BECOME A HOST —")} {price}/MO</h3>
       <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
-      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station, artists submit songs to your queue, and you set your boost prices. Uploading your own songs stays free — hosting only pays for running the station.")}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station, artists submit songs to your queue, and you set your boost prices. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
       {done ? (
         <div className="mt-3 p-4 text-center">
           <Radio size={32} className="mx-auto text-[var(--accent)]" />
@@ -6417,7 +6426,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
   const freeGrant = data.freeHostMonths.find((g) => g.artistId === artist.id && g.status === "active") ?? null;
   if (!artist.isHost) {
-    return <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} />;
+    return <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />;
   }
   return (
     <div className="mt-8">
@@ -6427,8 +6436,9 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
         <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[#ff5a6e]">
           <RadioTower size={13} />  {tr("Open the Live tab")}</button>
       </div>
+      <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: data.viewer?.freeBoostsBalance ?? 0 })}</p>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
-      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} />
+      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
@@ -6440,9 +6450,9 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
               <li key={boost.id} className="px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="text-sm"><span className="font-bold">{boost.boosterName}</span> {tr("boosted")} <span className="font-semibold">{boost.trackTitle ?? tr("a track")}</span></p>
-                  <span className="font-display shrink-0 text-[var(--accent)]">{money(boost.amountCents)}</span>
+                  <span className="font-display shrink-0 text-[var(--accent)]">{boost.paymentStatus === "free" ? tr("FREE") : money(boost.amountCents)}</span>
                 </div>
-                <p className="mt-1 text-xs text-[var(--dim)]">{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Guaranteed play on the station")}</p>
+                <p className="mt-1 text-xs text-[var(--dim)]">{boost.paymentStatus === "free" ? <>{boost.tierName} {tr("tier · Free host boost · Guaranteed play on the station")}</> : <>{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Guaranteed play on the station")}</>}</p>
                 {boost.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{boost.message}”</p>}
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(boost.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
               </li>
@@ -7359,7 +7369,7 @@ function LiveTab({
       {!myStation && (
         <div className="mt-8">
           <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, no charge today — billing starts when Stripe is connected — and cancel anytime keeping your free artist account and tracks.")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, no charge today — billing starts when Stripe is connected — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
           <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
           </button>
@@ -9435,6 +9445,8 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
 }
 
 function BoostPanel({
+  ownArtistId,
+  freeBoostsBalance,
   ownStationName,
   paymentsEnabled,
   track,
@@ -9447,6 +9459,8 @@ function BoostPanel({
   defaultName,
   onClose,
 }: {
+  ownArtistId: number | null;
+  freeBoostsBalance: number;
   ownStationName: string | null;
   paymentsEnabled: boolean;
   track: Track;
@@ -9462,13 +9476,15 @@ function BoostPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const initialHost = hosts.find((h) => h.id === initialHostId) ?? hosts[0];
+  const initialHost = hosts.find((h) => h.id === initialHostId) ?? hosts.find((h) => h.id !== ownArtistId) ?? hosts[0];
+  const useFreeBoost = freeBoostsBalance > 0;
   const [hostId, setHostId] = useState<number>(initialHost?.id ?? 0);
   const [amount, setAmount] = useState<number>(initialHost?.boostTiers[0]?.amountCents ?? boostTiers[0]?.amountCents ?? 500);
   const [name, setName] = useState(defaultName);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
+  const [sentFreeLeft, setSentFreeLeft] = useState<number | null>(null);
 
   const host = hosts.find((h) => h.id === hostId) ?? hosts[0];
   const activeTiers = host?.boostTiers && host.boostTiers.length > 0 ? host.boostTiers : boostTiers;
@@ -9499,6 +9515,7 @@ function BoostPanel({
       }),
     onSuccess: (result) => {
       if (goToCheckout(result.checkoutUrl)) return;
+      if (result.freeBoostUsed) setSentFreeLeft(result.freeBoostsLeft);
       setSent(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -9531,6 +9548,7 @@ function BoostPanel({
             <h3 className="font-display text-lg">{tr("BOOST THIS TRACK")}</h3>
             <p className="text-sm text-[var(--dim)]">{tr("“{a}” by {b}", { a: track.title, b: track.artistName })}</p>
             <p className="mt-1 text-sm font-bold text-[var(--accent)]">{host ? tr("Station: {a}", { a: stationLabelFor(host) }) : ownStationName ? tr("Your station: {a}", { a: ownStationName }) : tr("No host station yet.")}</p>
+            {useFreeBoost && !sent && <p className="mt-1 text-sm font-bold">{tr("Free boosts left: {a} — this one is free, no charge.", { a: freeBoostsBalance })}</p>}
           </div>
           <button type="button" aria-label={tr("Close boost panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
             <X size={20} /> {tr("Close")}
@@ -9539,13 +9557,16 @@ function BoostPanel({
         {sent ? (
           <div className="py-6 text-center">
             <Zap size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{tr("Boosted —")} {money(amount)} {tierName} {tr("boost on")} {host?.stationName || host?.name}.</p>
+            <p className="mt-3 font-semibold">{sentFreeLeft != null ? tr("Boosted free — {a} boost on {b}.", { a: tierName, b: host?.stationName || host?.name || "" }) : <>{tr("Boosted —")} {money(amount)} {tierName} {tr("boost on")} {host?.stationName || host?.name}.</>}</p>
+            {sentFreeLeft != null && <p className="mt-1 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: sentFreeLeft })}</p>}
+            {sentFreeLeft == null && (
             <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total boost")}</span><span className="font-bold">{money(amount)}</span></p>
             </div>
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. The boost is in the ledger now; payouts go live when Stripe is connected.")}</p>
+            )}
+            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{sentFreeLeft != null ? tr("The track is featured up top on the station and must be played — guaranteed play is the rule here. No charge: that was one of your free host boosts.") : tr("The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. The boost is in the ledger now; payouts go live when Stripe is connected.")}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
@@ -9563,7 +9584,7 @@ function BoostPanel({
               <label htmlFor="boost-host" className="text-sm font-medium">{tr("Host station")}</label>
               <select id="boost-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
                 {hosts.map((h) => (
-                  <option key={h.id} value={h.id}>{stationLabelFor(h)} {tr("— hosted by")} {h.name}{h.usesCustomBoostPricing ? tr(" · host's own prices") : ""}</option>
+                  <option key={h.id} value={h.id}>{stationLabelFor(h)} {tr("— hosted by")} {h.name}{h.id === ownArtistId ? tr(" · your station") : ""}{h.usesCustomBoostPricing ? tr(" · host's own prices") : ""}</option>
                 ))}
               </select>
               <p className="mt-1 text-xs text-[var(--dim)]">
@@ -9601,15 +9622,19 @@ function BoostPanel({
               <label htmlFor="boost-message" className="text-sm font-medium">{tr("Message (optional)")}</label>
               <input id="boost-message" {...FIELDS.sendBoost.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Run this one up…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
+            {useFreeBoost ? (
+              <p className="mt-3 px-3 py-2.5 text-sm font-semibold">{tr("Free host boost — no charge. Featured on the station plus guaranteed play.")}</p>
+            ) : (
             <div aria-label={tr("Boost split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Featured on the station plus guaranteed play.")}</p>
             </div>
+            )}
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
+            {!useFreeBoost && <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>}
             <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-              <Zap size={17} /> {send.isPending ? tr("Boosting…") : tr("Boost on {a} — {b} {c}", { a: host?.stationName || host?.name || "", b: money(amount), c: tierName })}
+              <Zap size={17} /> {send.isPending ? tr("Boosting…") : useFreeBoost ? tr("Use 1 free boost on {a} — {b}", { a: host?.stationName || host?.name || "", b: tierName }) : tr("Boost on {a} — {b} {c}", { a: host?.stationName || host?.name || "", b: money(amount), c: tierName })}
             </button>
           </form>
         )}
