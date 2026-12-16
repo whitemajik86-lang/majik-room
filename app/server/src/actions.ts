@@ -44,8 +44,10 @@ const COMMUNITY_DEFAULT_PIN = "Welcome home — AI music has a home with us. —
 // Uploads and track edits must land in one of these, never free text,
 // so a typo can't invent a 23rd battle category.
 const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"] as const;
-const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+// Plain decimal MB, same math the upload form shows the artist —
+// "25 MB" means 25,000,000 bytes on both sides, no surprise gap.
+const MAX_AUDIO_BYTES = 25_000_000;
+const MAX_IMAGE_BYTES = 8_000_000;
 // Auto DJ anti-grief: a listener-driven advance only lands once the
 // current track has had a real chance to play (the server stores no
 // duration, so this age floor stands in for it). The host's own room
@@ -80,12 +82,38 @@ function requireUploadFile(file: { dataBase64: string; mimeType: string }, kind:
     throw new Error("That file isn't a picture — upload an image file (JPG, PNG…).");
   }
   const cap = kind === "audio" ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
-  if (decodedSizeBytes(file.dataBase64) > cap) {
+  const size = decodedSizeBytes(file.dataBase64);
+  if (size > cap) {
+    const mb = (size / 1_000_000).toFixed(1);
     throw new Error(
       kind === "audio"
-        ? "That song file is too big — songs can be up to 25 MB."
-        : "That picture is too big — pictures can be up to 8 MB.",
+        ? `This song file is ${mb} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.`
+        : `This picture is ${mb} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.`,
     );
+  }
+}
+
+// If anything after a blob write fails, the written files must not stay
+// behind as orphans eating the storage volume.
+async function putBlobsOrRollback(
+  ctx: Ctx,
+  files: { key: string; file: { dataBase64: string; mimeType: string } }[],
+): Promise<void> {
+  const written: string[] = [];
+  try {
+    for (const f of files) {
+      await ctx.blobs.put(f.key, decodeBase64(f.file.dataBase64), { contentType: f.file.mimeType });
+      written.push(f.key);
+    }
+  } catch (err) {
+    for (const key of written) await ctx.blobs.delete(key).catch(() => {});
+    throw err;
+  }
+}
+
+async function deleteBlobsQuietly(ctx: Ctx, keys: (string | null | undefined)[]): Promise<void> {
+  for (const key of keys) {
+    if (key) await ctx.blobs.delete(key).catch(() => {});
   }
 }
 
@@ -951,6 +979,19 @@ async function requireOwnTrack(ctx: Ctx, trackId: number): Promise<AuthUser> {
 
 // The Review tab is the platform owner's moderation queue — only the
 // founder's account can resolve reports or hand out free host months.
+// Every blob key some live row points at. Anything stored but not in
+// this set is an orphan (replaced picture, failed upload) safe to clean.
+async function referencedBlobKeys(ctx: Ctx): Promise<Set<string>> {
+  const db = ctx.db<typeof schema>();
+  const keys = new Set<string>();
+  const add = (key: string | null | undefined) => { if (key) keys.add(key); };
+  for (const a of await db.select().from(schema.artists)) { add(a.avatarBlobKey); add(a.bannerBlobKey); }
+  for (const t of await db.select().from(schema.tracks)) { add(t.audioBlobKey); add(t.coverBlobKey); }
+  for (const p of await db.select().from(schema.artistPhotos)) add(p.blobKey);
+  for (const p of await db.select().from(schema.shopProducts)) add(p.imageBlobKey);
+  return keys;
+}
+
 async function requireFounder(ctx: Ctx): Promise<AuthUser> {
   const user = requireAuth(ctx);
   if (user.artistId == null) throw new Error("Only the platform owner can do that.");
@@ -3491,16 +3532,14 @@ export const Actions = {
       if (existingNames.some((a) => a.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
         throw new Error("An artist with that name already exists on the platform.");
       }
-      let avatarBlobKey: string | null = null;
-      if (args.avatar) {
-        avatarBlobKey = `avatars/${crypto.randomUUID()}`;
-        await ctx.blobs.put(avatarBlobKey, decodeBase64(args.avatar.dataBase64), { contentType: args.avatar.mimeType });
-      }
-      let bannerBlobKey: string | null = null;
-      if (args.banner) {
-        bannerBlobKey = `banners/${crypto.randomUUID()}`;
-        await ctx.blobs.put(bannerBlobKey, decodeBase64(args.banner.dataBase64), { contentType: args.banner.mimeType });
-      }
+      if (args.avatar) requireUploadFile(args.avatar, "image");
+      if (args.banner) requireUploadFile(args.banner, "image");
+      const avatarBlobKey = args.avatar ? `avatars/${crypto.randomUUID()}` : null;
+      const bannerBlobKey = args.banner ? `banners/${crypto.randomUUID()}` : null;
+      await putBlobsOrRollback(ctx, [
+        ...(args.avatar && avatarBlobKey ? [{ key: avatarBlobKey, file: args.avatar }] : []),
+        ...(args.banner && bannerBlobKey ? [{ key: bannerBlobKey, file: args.banner }] : []),
+      ]);
       const [row] = await db
         .insert(schema.artists)
         .values({
@@ -3515,7 +3554,10 @@ export const Actions = {
           isFounder: 0,
         })
         .returning();
-      if (!row) throw new Error("createArtist: insert returned no rows");
+      if (!row) {
+        await deleteBlobsQuietly(ctx, [avatarBlobKey, bannerBlobKey]);
+        throw new Error("createArtist: insert returned no rows");
+      }
       // The new profile belongs to this account from the start.
       await db.update(schema.users).set({ artistId: row.id }).where(eq(schema.users.id, user.id));
       ctx.invalidateQueries();
@@ -3573,21 +3615,37 @@ export const Actions = {
         website: args.website,
         spotifyUrl: args.spotifyUrl,
       };
+      if (args.avatar) requireUploadFile(args.avatar, "image");
+      if (args.banner) requireUploadFile(args.banner, "image");
+      const current = others.find((a) => a.id === args.id);
+      const newFiles: { key: string; file: { dataBase64: string; mimeType: string } }[] = [];
       if (args.avatar) {
         const key = `avatars/${crypto.randomUUID()}`;
-        await ctx.blobs.put(key, decodeBase64(args.avatar.dataBase64), { contentType: args.avatar.mimeType });
+        newFiles.push({ key, file: args.avatar });
         patch.avatarBlobKey = key;
       } else if (args.removeAvatar) {
         patch.avatarBlobKey = null;
       }
       if (args.banner) {
         const key = `banners/${crypto.randomUUID()}`;
-        await ctx.blobs.put(key, decodeBase64(args.banner.dataBase64), { contentType: args.banner.mimeType });
+        newFiles.push({ key, file: args.banner });
         patch.bannerBlobKey = key;
       } else if (args.removeBanner) {
         patch.bannerBlobKey = null;
       }
-      await db.update(schema.artists).set(patch).where(eq(schema.artists.id, args.id));
+      await putBlobsOrRollback(ctx, newFiles);
+      try {
+        await db.update(schema.artists).set(patch).where(eq(schema.artists.id, args.id));
+      } catch (err) {
+        await deleteBlobsQuietly(ctx, newFiles.map((f) => f.key));
+        throw err;
+      }
+      // Replaced or removed pictures: delete the old files so they don't
+      // sit on the volume forever as orphans.
+      await deleteBlobsQuietly(ctx, [
+        args.avatar || args.removeAvatar ? current?.avatarBlobKey : null,
+        args.banner || args.removeBanner ? current?.bannerBlobKey : null,
+      ]);
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -3610,13 +3668,17 @@ export const Actions = {
       if (existing.length >= MAX_ARTIST_PHOTOS) {
         throw new Error(`A profile gallery holds up to ${MAX_ARTIST_PHOTOS} pictures — remove one first.`);
       }
+      requireUploadFile(args.photo, "image");
       const blobKey = `artist-photos/${crypto.randomUUID()}`;
-      await ctx.blobs.put(blobKey, decodeBase64(args.photo.dataBase64), { contentType: args.photo.mimeType });
+      await putBlobsOrRollback(ctx, [{ key: blobKey, file: args.photo }]);
       const [row] = await db
         .insert(schema.artistPhotos)
         .values({ artistId: args.artistId, blobKey, caption: args.caption, sortOrder: existing.length })
         .returning();
-      if (!row) throw new Error("addArtistPhoto: insert returned no rows");
+      if (!row) {
+        await deleteBlobsQuietly(ctx, [blobKey]);
+        throw new Error("addArtistPhoto: insert returned no rows");
+      }
       ctx.invalidateQueries();
       return { id: row.id };
     },
@@ -3669,28 +3731,36 @@ export const Actions = {
       if (args.cover) requireUploadFile(args.cover, "image");
       const stamp = crypto.randomUUID();
       const audioBlobKey = `tracks/${stamp}/audio`;
-      await ctx.blobs.put(audioBlobKey, decodeBase64(args.audio.dataBase64), { contentType: args.audio.mimeType });
-      let coverBlobKey: string | null = null;
-      if (args.cover) {
-        coverBlobKey = `tracks/${stamp}/cover`;
-        await ctx.blobs.put(coverBlobKey, decodeBase64(args.cover.dataBase64), { contentType: args.cover.mimeType });
+      const coverBlobKey = args.cover ? `tracks/${stamp}/cover` : null;
+      await putBlobsOrRollback(ctx, [
+        { key: audioBlobKey, file: args.audio },
+        ...(args.cover && coverBlobKey ? [{ key: coverBlobKey, file: args.cover }] : []),
+      ]);
+      let row;
+      try {
+        [row] = await db
+          .insert(schema.tracks)
+          .values({
+            artistId: args.artistId,
+            title: args.title,
+            genre: args.genre,
+            description: args.description,
+            explicit: args.explicit ? 1 : 0,
+            battleOptIn: args.battleOptIn ? 1 : 0,
+            durationSec: args.durationSec ?? null,
+            audioBlobKey,
+            audioMime: args.audio.mimeType,
+            coverBlobKey,
+          })
+          .returning();
+      } catch (err) {
+        await deleteBlobsQuietly(ctx, [audioBlobKey, coverBlobKey]);
+        throw err;
       }
-      const [row] = await db
-        .insert(schema.tracks)
-        .values({
-          artistId: args.artistId,
-          title: args.title,
-          genre: args.genre,
-          description: args.description,
-          explicit: args.explicit ? 1 : 0,
-          battleOptIn: args.battleOptIn ? 1 : 0,
-          durationSec: args.durationSec ?? null,
-          audioBlobKey,
-          audioMime: args.audio.mimeType,
-          coverBlobKey,
-        })
-        .returning();
-      if (!row) throw new Error("uploadTrack: insert returned no rows");
+      if (!row) {
+        await deleteBlobsQuietly(ctx, [audioBlobKey, coverBlobKey]);
+        throw new Error("uploadTrack: insert returned no rows");
+      }
       ctx.invalidateQueries();
       return { id: row.id };
     },
@@ -4011,6 +4081,75 @@ export const Actions = {
         .where(isNull(schema.artistSpotlights.clearedAt));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  getStorageUsage: defineAction({
+    description: "Founder-only: storage meter for the Review tab — volume total/free/used, uploaded-file totals, and orphan files no profile, song, photo, or shop listing points at anymore.",
+    request: z.object({}),
+    response: z.object({
+      volumeTotalBytes: z.number().nullable(),
+      volumeFreeBytes: z.number().nullable(),
+      volumeUsedBytes: z.number().nullable(),
+      blobCount: z.number(),
+      blobBytes: z.number(),
+      orphanCount: z.number(),
+      orphanBytes: z.number(),
+      byKind: z.array(z.object({ kind: z.string(), count: z.number(), bytes: z.number() })),
+    }),
+    async handler(ctx) {
+      await requireFounder(ctx);
+      const usage = ctx.blobs.storageUsage ? await ctx.blobs.storageUsage() : null;
+      const blobs = await ctx.blobs.list();
+      const referenced = await referencedBlobKeys(ctx);
+      const kinds = new Map<string, { kind: string; count: number; bytes: number }>();
+      let orphanCount = 0;
+      let orphanBytes = 0;
+      for (const b of blobs) {
+        const kind = b.key.split("/")[0] ?? "other";
+        const row = kinds.get(kind) ?? { kind, count: 0, bytes: 0 };
+        row.count += 1;
+        row.bytes += b.sizeBytes;
+        kinds.set(kind, row);
+        if (!referenced.has(b.key)) {
+          orphanCount += 1;
+          orphanBytes += b.sizeBytes;
+        }
+      }
+      return {
+        volumeTotalBytes: usage?.totalBytes ?? null,
+        volumeFreeBytes: usage?.freeBytes ?? null,
+        volumeUsedBytes: usage?.usedBytes ?? null,
+        blobCount: blobs.length,
+        blobBytes: blobs.reduce((sum, b) => sum + b.sizeBytes, 0),
+        orphanCount,
+        orphanBytes,
+        byKind: [...kinds.values()].sort((a, b) => b.bytes - a.bytes),
+      };
+    },
+  }),
+
+  cleanupOrphanBlobs: defineAction({
+    description: "Founder-only: deletes uploaded files nothing points at anymore (replaced pictures, failed uploads) that are at least a day old. Referenced files are never touched.",
+    request: z.object({}),
+    response: z.object({ deletedCount: z.number(), freedBytes: z.number() }),
+    async handler(ctx): Promise<{ deletedCount: number; freedBytes: number }> {
+      await requireFounder(ctx);
+      const referenced = await referencedBlobKeys(ctx);
+      const blobs = await ctx.blobs.list();
+      // A day of grace: a file written seconds ago may belong to an
+      // upload still finishing — only settled orphans are deleted.
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      let deletedCount = 0;
+      let freedBytes = 0;
+      for (const b of blobs) {
+        if (referenced.has(b.key) || b.createdAtMs > cutoff) continue;
+        await ctx.blobs.delete(b.key);
+        deletedCount += 1;
+        freedBytes += b.sizeBytes;
+      }
+      ctx.invalidateQueries();
+      return { deletedCount, freedBytes };
     },
   }),
 
@@ -4513,10 +4652,9 @@ export const Actions = {
         }
       }
       if (args.image) requireUploadFile(args.image, "image");
-      let imageBlobKey: string | null = null;
-      if (args.image) {
-        imageBlobKey = `shop/${crypto.randomUUID()}`;
-        await ctx.blobs.put(imageBlobKey, decodeBase64(args.image.dataBase64), { contentType: args.image.mimeType });
+      const imageBlobKey = args.image ? `shop/${crypto.randomUUID()}` : null;
+      if (args.image && imageBlobKey) {
+        await putBlobsOrRollback(ctx, [{ key: imageBlobKey, file: args.image }]);
       }
       const [row] = await db
         .insert(schema.shopProducts)
@@ -4531,7 +4669,10 @@ export const Actions = {
           active: 1,
         })
         .returning();
-      if (!row) throw new Error("createShopProduct: insert returned no rows");
+      if (!row) {
+        await deleteBlobsQuietly(ctx, [imageBlobKey]);
+        throw new Error("createShopProduct: insert returned no rows");
+      }
       ctx.invalidateQueries();
       return { id: row.id };
     },

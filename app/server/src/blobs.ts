@@ -14,11 +14,11 @@
 // seek.
 
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
-import type { BlobClient, BlobMetadata, BlobPutData, BlobPutOptions, BlobUrlOptions } from "./sdk";
+import type { BlobClient, BlobMetadata, BlobPutData, BlobPutOptions, BlobStorageUsage, BlobUrlOptions } from "./sdk";
 
 interface ManifestEntry {
   key: string;
@@ -118,11 +118,45 @@ export class BlobStore implements BlobClient {
     return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   }
 
+  async storageUsage(): Promise<BlobStorageUsage | null> {
+    try {
+      const fs = await statfs(this.mediaDir);
+      const totalBytes = Number(fs.blocks) * Number(fs.bsize);
+      const freeBytes = Number(fs.bavail) * Number(fs.bsize);
+      if (!Number.isFinite(totalBytes) || totalBytes <= 0) return null;
+      return { totalBytes, freeBytes, usedBytes: Math.max(0, totalBytes - freeBytes) };
+    } catch {
+      return null;
+    }
+  }
+
   async put(key: string, data: BlobPutData, options?: BlobPutOptions): Promise<void> {
     const file = this.filePath(key);
     const bytes = await this.toBuffer(data);
     await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, bytes);
+    // Refuse before writing when the volume cannot hold this file plus a
+    // small reserve for the database — a half-written song and a raw
+    // ENOSPC error help nobody. The message says exactly what happened.
+    const usage = await this.storageUsage();
+    const RESERVE_BYTES = 10 * 1024 * 1024;
+    if (usage && usage.freeBytes < bytes.length + RESERVE_BYTES) {
+      throw new Error(
+        "The Majik Room storage is full, so this upload can't be saved right now. Nothing was uploaded. The founder needs to grow the storage volume, then try again.",
+      );
+    }
+    try {
+      await writeFile(file, bytes);
+    } catch (err) {
+      // Never leave a partial file behind eating the volume.
+      await rm(file, { force: true }).catch(() => {});
+      const code = (err as { code?: string })?.code;
+      if (code === "ENOSPC" || code === "EDQUOT") {
+        throw new Error(
+          "The Majik Room storage is full, so this upload can't be saved right now. Nothing was uploaded. The founder needs to grow the storage volume, then try again.",
+        );
+      }
+      throw err;
+    }
     const contentType = options?.contentType ?? "application/octet-stream";
     await this.db.run(sql`
       INSERT INTO blob_meta (key, content_type, size_bytes, created_at_ms)

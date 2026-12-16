@@ -394,6 +394,8 @@ export const FIELDS: ActionFields<typeof Actions> = {
     }
   },
   "clearSpotlight": {},
+  "getStorageUsage": {},
+  "cleanupOrphanBlobs": {},
   "sendTip": {
     "artistId": {
       "name": "artistId",

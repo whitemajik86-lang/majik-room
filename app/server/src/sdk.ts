@@ -42,8 +42,16 @@ export interface BlobMetadata {
   readonly public: boolean;
 }
 
+export interface BlobStorageUsage {
+  readonly totalBytes: number;
+  readonly freeBytes: number;
+  readonly usedBytes: number;
+}
+
 export interface BlobClient {
   put(key: string, data: BlobPutData, options?: BlobPutOptions): Promise<void>;
+  /** Filesystem capacity for the volume holding the blobs, when known. */
+  storageUsage?(): Promise<BlobStorageUsage | null>;
   getUrl(key: string, options?: BlobUrlOptions): Promise<string>;
   delete(key: string): Promise<void>;
   head(key: string): Promise<BlobMetadata | null>;

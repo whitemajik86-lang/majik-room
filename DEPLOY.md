@@ -154,6 +154,21 @@ White already has a Railway account (created 2026-12-10, workspace
    Custom Domain, add `themajikroom.com`, then at the registrar add the
    CNAME Railway shows. Railway provisions HTTPS automatically.
 
+### Storage full / uploads failing
+
+The founder Review tab has a STORAGE meter (volume used/free, uploaded
+files, orphan files with a one-tap cleanup). Railway volume caps by
+plan: **Trial/Free 0.5 GB, Hobby 5 GB**, Pro larger. Songs run
+~3–10 MB each, so a trial volume fills after roughly 50–150 songs —
+when it fills, uploads are refused with a plain "storage is full"
+message and nothing half-saves. To grow it: Railway → project →
+`majik-room` service → the volume → **Live Resize** (paid plans; a
+trial workspace must upgrade to Hobby first — the volume does not grow
+on its own when the plan changes, resize it after upgrading). Volumes
+can grow but never shrink, and storage bills on bytes used, so headroom
+is cheap. Resize before 100% — at 100% Railway forces an offline
+resize with a restart.
+
 ### If the first deploy fails
 - Build-stage failure: check the log for which step (`bun install`,
   `gen:fields`, `build:client`) failed. All three were verified locally.

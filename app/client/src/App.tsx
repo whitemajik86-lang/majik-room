@@ -5437,9 +5437,9 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
     if (!genre) errs.genre = tr("Tap a category — every song needs one, it's your battle category.");
     if (!audioFile) errs.audio = tr("Pick the audio file first.");
     else if (audioFile.type && !audioFile.type.startsWith("audio/")) errs.audio = tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).");
-    else if (audioFile.size > 25_000_000) errs.audio = tr("That song file is too big — songs can be up to 25 MB.");
+    else if (audioFile.size > 25_000_000) errs.audio = tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (audioFile.size / 1_000_000).toFixed(1) });
     if (coverFile && coverFile.type && !coverFile.type.startsWith("image/")) errs.cover = tr("That file isn't a picture — upload an image file (JPG, PNG…).");
-    else if (coverFile && coverFile.size > 8_000_000) errs.cover = tr("That picture is too big — pictures can be up to 8 MB.");
+    else if (coverFile && coverFile.size > 8_000_000) errs.cover = tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (coverFile.size / 1_000_000).toFixed(1) });
     if (!rightsConfirmed) errs.rights = tr("Confirm you own this music or have the rights to upload it — no copyrighted music allowed.");
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -5506,15 +5506,15 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
           </div>
           <div>
             <label htmlFor="upload-audio" className="text-sm font-medium">{tr("Audio file")}</label>
-            <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Song file — MP3, WAV, M4A and other audio, up to 25 MB.")}</p>
-            <input id="upload-audio" type="file" accept="audio/*" onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Song file — MP3, WAV, M4A and other audio, up to 25 MB. MP3 or M4A fits best — WAV files are usually too big.")}</p>
+            <input id="upload-audio" type="file" accept="audio/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; setAudioFile(f); setFieldErrors((prev) => ({ ...prev, audio: f && f.size > 25_000_000 ? tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
             {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)} {tr("MB")}</p>}
             {fieldErrors.audio && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.audio}</p>}
           </div>
           <div>
             <label htmlFor="upload-cover" className="text-sm font-medium">{tr("Cover art (optional)")}</label>
             <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Picture file — JPG, PNG and other images, up to 8 MB.")}</p>
-            <input id="upload-cover" type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            <input id="upload-cover" type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; setCoverFile(f); setFieldErrors((prev) => ({ ...prev, cover: f && f.size > 8_000_000 ? tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
             {coverFile && <p className="mt-1 text-xs text-[var(--dim)]">{coverFile.name} · {(coverFile.size / 1_000_000).toFixed(1)} {tr("MB")}</p>}
             {fieldErrors.cover && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.cover}</p>}
           </div>
@@ -9569,6 +9569,61 @@ function toLocalInputValue(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function formatMb(bytes: number): string {
+  return bytes >= 1_000_000_000 ? `${(bytes / 1_000_000_000).toFixed(2)} GB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+function StorageMeter() {
+  const queryClient = useQueryClient();
+  const [confirmClean, setConfirmClean] = useState(false);
+  const [notice, setNotice] = useState("");
+  const storage = useQuery({ queryKey: ["storageUsage"], queryFn: () => api.getStorageUsage({}) });
+  const clean = useMutation({
+    mutationFn: () => api.cleanupOrphanBlobs({}),
+    onSuccess: (res) => {
+      setNotice(tr("Cleaned {a} orphan file{b} — freed {c}.", { a: res.deletedCount, b: res.deletedCount === 1 ? "" : "s", c: formatMb(res.freedBytes) }));
+      setConfirmClean(false);
+      void queryClient.invalidateQueries({ queryKey: ["storageUsage"] });
+    },
+    onError: (e) => setNotice(e instanceof Error ? tr(e.message) : tr("Couldn't clean orphan files.")),
+  });
+  const d = storage.data;
+  const pct = d?.volumeTotalBytes && d.volumeUsedBytes != null ? Math.min(100, Math.round((d.volumeUsedBytes / d.volumeTotalBytes) * 100)) : null;
+  return (
+    <div className="mt-6">
+      <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("STORAGE")}</h3>
+      {storage.isPending && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Checking storage…")}</p>}
+      {storage.isError && <p className="mt-2 text-sm text-[var(--accent)]">{tr("Couldn't check storage.")}</p>}
+      {d && (
+        <div className="mt-2 space-y-1 text-sm">
+          {d.volumeTotalBytes != null && d.volumeFreeBytes != null && d.volumeUsedBytes != null ? (
+            <p className="font-semibold">{tr("Volume: {a} used of {b} — {c} free ({d}% full)", { a: formatMb(d.volumeUsedBytes), b: formatMb(d.volumeTotalBytes), c: formatMb(d.volumeFreeBytes), d: pct ?? 0 })}</p>
+          ) : (
+            <p className="font-semibold">{tr("Volume size unknown on this server.")}</p>
+          )}
+          <p className="text-[var(--dim)]">{tr("Uploaded files: {a} files, {b} total.", { a: d.blobCount, b: formatMb(d.blobBytes) })}{" "}{d.byKind.map((k) => `${k.kind} ${formatMb(k.bytes)}`).join(" · ")}</p>
+          <p className="text-[var(--dim)]">{tr("Orphan files (nothing points at them): {a} files, {b}.", { a: d.orphanCount, b: formatMb(d.orphanBytes) })}</p>
+          {pct != null && pct >= 80 && (
+            <p className="font-semibold text-[var(--accent)]">{tr("Storage is nearly full — uploads will start failing. Grow the volume in Railway: project → majik-room service → volume → Live Resize. Trial volumes cap at 0.5 GB; the Hobby plan allows 5 GB.")}</p>
+          )}
+          {d.orphanCount > 0 && (
+            confirmClean ? (
+              <button type="button" disabled={clean.isPending} onClick={() => clean.mutate()} className="inline-flex min-h-11 items-center text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                {tr("Tap again to delete {a} orphan file{b} older than a day", { a: d.orphanCount, b: d.orphanCount === 1 ? "" : "s" })}
+              </button>
+            ) : (
+              <button type="button" onClick={() => setConfirmClean(true)} className="inline-flex min-h-11 items-center text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                {tr("Clean orphan files")}
+              </button>
+            )
+          )}
+          {notice && <p role="status" className="text-sm font-semibold text-[var(--accent)]">{notice}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths, founderSpotlight, onPlayTrack }: { reports: Report[]; communityReports: CommunityReport[]; artists: Artist[]; tracks: Track[]; freeHostMonths: FreeHostMonth[]; founderSpotlight: Spotlight | null; onPlayTrack: (trackId: number) => void }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
@@ -9736,6 +9791,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
       <h2 className="font-display text-xl">{tr("REVIEW QUEUE")} {pending.length + communityPending.length > 0 ? tr("({a} waiting)", { a: pending.length + communityPending.length }) : tr("— clear")}</h2>
       <p className="mt-2 max-w-2xl text-sm text-[var(--dim)]">
         {tr("Every report filed on a track lands here for the platform owner. Listen, check it, then pull the track or dismiss the report. Removing a track takes it off the platform for good.")}</p>
+      <StorageMeter />
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
 
       <h3 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Waiting for review (")}{pending.length})</h3>
