@@ -345,6 +345,7 @@ const trackOut = z.object({
   // it step up as champion or challenger in Battle of the Songs. New
   // uploads default to false — battles are the artist's choice only.
   battleOptIn: z.boolean(),
+  durationSec: z.number().nullable(),
   audioUrl: z.string().nullable(),
   coverUrl: z.string().nullable(),
   boostCount: z.number(),
@@ -1502,6 +1503,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       // gets the row and can play it.
       profileOnly: t.profileOnly === 1,
       battleOptIn: t.battleOptIn === 1,
+      durationSec: t.durationSec ?? null,
       audioUrl: await ctx.blobs.getUrl(t.audioBlobKey),
       coverUrl: t.coverBlobKey ? await ctx.blobs.getUrl(t.coverBlobKey) : null,
       boostCount: allBoosts.filter((b) => b.trackId === t.id).length,

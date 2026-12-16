@@ -222,9 +222,9 @@ function CategoryPicker({ value, onChange }: { value: string; onChange: (g: stri
             role="radio"
             aria-checked={value === g}
             onClick={() => onChange(g)}
-            className={`min-h-11 py-2 text-left text-sm ${value === g ? "font-bold text-[var(--accent)] underline decoration-2 underline-offset-4" : "text-[var(--dim)]"}`}
+            className={`min-h-11 break-words py-2 text-left text-sm ${value === g ? "font-bold text-[var(--accent)] underline decoration-2 underline-offset-4" : "text-[var(--dim)]"}`}
           >
-            {value === g ? "✓ " : ""}{tr(g)}
+            {value === g ? `● ${tr(g)} — ${tr("selected")}` : `○ ${tr(g)}`}
           </button>
         ))}
       </div>
@@ -859,7 +859,7 @@ function HearRoomStrip({ track, isCurrent, playing, onPlay, onOpenArtist }: {
   const isPlayingThis = !!track && isCurrent && playing;
   return (
     <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-      <div className="mt-3 flex items-center gap-3 py-1.5">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
         <span className="font-display shrink-0 text-[13px] uppercase tracking-wide text-[var(--accent)]">{tr("Hear the room")}</span>
         {track ? (
           <>
@@ -867,7 +867,7 @@ function HearRoomStrip({ track, isCurrent, playing, onPlay, onOpenArtist }: {
               type="button"
               onClick={() => onPlay(track)}
               aria-label={isPlayingThis ? tr("Pause {a}", { a: track.title }) : tr("Play {a} by {b}", { a: track.title, b: track.artistName })}
-              className="flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+              className="flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
             >
               {isPlayingThis ? <Pause size={17} /> : <Play size={17} className="ml-0.5" />}
               {isPlayingThis ? tr("Pause") : tr("Play")}
@@ -876,7 +876,7 @@ function HearRoomStrip({ track, isCurrent, playing, onPlay, onOpenArtist }: {
               type="button"
               onClick={() => onOpenArtist(track.artistId)}
               aria-label={tr("Open {a}'s profile", { a: track.artistName })}
-              className="min-w-0 flex-1 text-left text-sm leading-snug"
+              className="min-w-[10rem] flex-1 text-left text-sm leading-snug"
             >
               <span className="font-semibold break-words">{track.title}</span>
               <span className="text-[var(--dim)] break-words"> — {track.artistName}</span>
@@ -1563,7 +1563,9 @@ export function App() {
     setPlaybackError("");
     setCurrentId(track.id);
     setCurrentTime(0);
+    setDuration(track.durationSec ?? 0);
     audio.src = track.audioUrl;
+    audio.load();
     // A play only counts once playback actually starts — a failed or
     // blocked start must not inflate the count.
     audio.play().then(() => {
@@ -1624,12 +1626,14 @@ export function App() {
     audio.addEventListener("pause", onPause);
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("loadedmetadata", onMeta);
+    audio.addEventListener("durationchange", onMeta);
     audio.addEventListener("ended", onEnd);
     return () => {
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("timeupdate", onTime);
       audio.removeEventListener("loadedmetadata", onMeta);
+      audio.removeEventListener("durationchange", onMeta);
       audio.removeEventListener("ended", onEnd);
       audio.removeEventListener("error", onError);
     };
@@ -1749,7 +1753,7 @@ export function App() {
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
-          <div className="flex gap-0.5 p-0.5">
+          <div className="grid grid-cols-6 gap-0.5 p-0.5">
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile"} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
@@ -2077,7 +2081,7 @@ export function App() {
       )}
 
       {menuOpen && (
-        <div className="fixed inset-0 z-50">
+        <div className="fixed inset-x-0 bottom-0 top-[var(--app-header-h,8.625rem)] z-50">
           <button type="button" aria-label={tr("Close menu")} onClick={() => setMenuOpen(false)} className="absolute inset-0 bg-black/60" />
           <aside className="absolute right-0 top-0 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex items-center justify-between">
@@ -2208,10 +2212,10 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       {icon}
       <span className="flex items-center gap-1">
         <span className="whitespace-nowrap">{label}</span>
-        {/* Compact (main tab bar): badge floats at the corner so it never
-            steals label width. Profile tabs keep the inline badge. */}
+        {/* Badge sits inline right after the label — never floated to a
+            corner where it reads as outside the tab (2026-12-15 check). */}
         {badge != null && badge > 0 && (
-          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className={`${compact ? "absolute right-0.5 top-0.5" : ""} flex h-4 min-w-4 shrink-0 items-center justify-center px-1 text-[10px] font-bold leading-none ${active ? " text-[var(--accent)]" : " text-[var(--accent)] underline underline-offset-4 decoration-2"}`}>
+          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className="flex h-4 min-w-4 shrink-0 items-center justify-center px-0.5 text-[10px] font-bold leading-none text-[var(--accent)]">
             {badge}
           </span>
         )}
@@ -2832,7 +2836,7 @@ function TrackRow({
               <span className="ml-2 px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--accent)]">{tr("PROFILE ONLY")}</span>
             )}
             {championGenre && (
-              <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr(championGenre).toUpperCase()}{" "}{tr("CHAMPION")}</span>
+              <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 align-middle text-[11px] font-bold text-[#ffb38a]"><Crown size={10} /> {tr("{a} CHAMPION", { a: tr(championGenre).toUpperCase() })}</span>
             )}
           </p>
           <button type="button" onClick={onArtist} className="block break-words text-left text-xs text-[var(--accent)]">
@@ -2871,10 +2875,10 @@ function TrackRow({
         </button>
         {!isOwnTrack && (
           <>
-            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={onTip} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
               <BadgeDollarSign size={16} /> {tr("Tip")}
             </button>
-            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-bold text-[var(--accent)]">
+            <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={onBoost} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
               <Zap size={16} /> {tr("Boost")}
             </button>
             <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
@@ -3325,7 +3329,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
         <div key={c.genre} className="mb-2 flex items-center gap-3 px-3 py-2.5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={20} /></span>
           <div className="min-w-0 flex-1">
-            <p className="font-display text-sm text-white">{tr(c.genre).toUpperCase()}{" "}{tr("BATTLE CHAMPION")}</p>
+            <p className="font-display text-sm text-white">{tr("{a} BATTLE CHAMPION", { a: tr(c.genre).toUpperCase() })}</p>
             <p className="break-words text-xs text-[#e8d9cf]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""} {tr("· crown sits on this profile while they defend it")}</p>
           </div>
           <Trophy size={18} className="shrink-0 text-[var(--accent)]" />
@@ -3333,7 +3337,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
       ))}
       <div className="px-3 py-2.5">
         <p className="flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--dim)]">
-          <Trophy size={13} className="text-[var(--accent)]" /> {tr("TROPHY CASE —")} {artist.badges.length + artist.crowns.length} {tr("EARNED")} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins} {tr(artist.battleWins === 1 ? "battle win" : "battle wins")}</span>}
+          <Trophy size={13} className="text-[var(--accent)]" /> {tr("TROPHY CASE — {a} EARNED", { a: artist.badges.length + artist.crowns.length })} {artist.battleWins > 0 && <span className="font-semibold normal-case text-[var(--dim)]">· {artist.battleWins} {tr(artist.battleWins === 1 ? "battle win" : "battle wins")}</span>}
         </p>
         <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {/* Crowns are listed rows too, so rows in the case = the count. */}
@@ -3343,7 +3347,7 @@ function TrophyCase({ artist }: { artist: Artist }) {
                 <Crown size={13} />
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-bold">{tr(c.genre)}{" "}{tr("BATTLE CHAMPION")}</span>
+                <span className="block break-words text-xs font-bold">{tr("{a} BATTLE CHAMPION", { a: tr(c.genre) })}</span>
                 <span className="block text-[11px] leading-snug text-[var(--dim)]">“{c.trackTitle}{tr("” holds the crown")}{c.streak >= 2 ? tr(" — {a} straight wins", { a: c.streak }) : ""}</span>
               </span>
             </li>
@@ -3451,7 +3455,7 @@ function ArtistsTab({
     <section aria-label={tr("Artists")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("THE ARTISTS")}</h2>
-        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{needle ? <>{results.length} {tr(results.length === 1 ? "ARTIST MATCH" : "ARTIST MATCHES")}</> : <>{sorted.length} {tr(sorted.length === 1 ? "ARTIST IN THE ROOM" : "ARTISTS IN THE ROOM")}</>}</span>
+        <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{needle ? countLabel(results.length, "{a} ARTIST MATCH", "{a} ARTIST MATCHES") : countLabel(sorted.length, "{a} ARTIST IN THE ROOM", "{a} ARTISTS IN THE ROOM")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
       <p className="mt-1">
@@ -4185,42 +4189,43 @@ function PlayerBar({
   onSeek: (value: number) => void;
   error?: string;
 }) {
+  const shownDuration = duration > 0 ? duration : (track.durationSec ?? 0);
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] pb-safe shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur">
       <div className="mx-auto max-w-5xl px-4 pt-2 sm:px-6">
         {error && <p role="alert" className="pb-1 text-sm font-semibold text-[#ff5a6e]">{error}</p>}
         <div className="flex items-center gap-2 text-[11px] text-[var(--dim)]">
-          <span className="w-9 text-right">{fmtTime(currentTime)}</span>
+          <span className="w-9 shrink-0 text-right">{fmtTime(currentTime)}</span>
           <input
             type="range"
             aria-label={tr("Seek through the track")}
             className="seek flex-1"
             min={0}
-            max={duration || 0}
+            max={shownDuration || 0}
             step={0.1}
-            value={Math.min(currentTime, duration || 0)}
+            value={Math.min(currentTime, shownDuration || 0)}
             onChange={(e) => onSeek(Number(e.target.value))}
           />
-          <span className="w-9">{fmtTime(duration)}</span>
+          <span className="w-9 shrink-0">{fmtTime(shownDuration)}</span>
         </div>
-        <div className="flex items-center gap-3 pb-3 pt-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-3 pt-1">
           <img src={track.coverUrl ?? defaultCover} alt="" className="h-11 w-11 rounded-md object-cover" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold leading-tight">{track.title}</p>
             <p className="truncate text-xs text-[var(--dim)]">{track.artistName}{queueCount != null && queueCount > 0 ? tr(" · Up next: {a} ({b} in queue)", { a: nextTitle ?? "queued track", b: queueCount }) : ""}</p>
           </div>
-          <button type="button" aria-label={tr("Previous track")} onClick={onPrev} className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
+          <button type="button" aria-label={tr("Previous track")} onClick={onPrev} className="flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-bold text-[var(--text)]">
             <SkipBack size={20} /> {tr("Prev")}
           </button>
           <button
             type="button"
             aria-label={playing ? tr("Pause") : tr("Play")}
             onClick={onToggle}
-            className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+            className="flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
           >
             {playing ? <Pause size={22} /> : <Play size={22} className="ml-0.5" />} {playing ? tr("Pause") : tr("Play")}
           </button>
-          <button type="button" aria-label={tr("Next track")} onClick={onNext} className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
+          <button type="button" aria-label={tr("Next track")} onClick={onNext} className="flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-1 text-xs font-bold text-[var(--text)]">
             {tr("Next")} <SkipForward size={20} />
           </button>
         </div>
@@ -4658,7 +4663,7 @@ function ProfileView({
           const isOwnProfile = viewer?.artistId === artist.id;
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           return (
-            <article key={artist.id} className="overflow-hidden">
+            <article key={artist.id} className="scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] overflow-hidden">
               {artist.bannerUrl && (
                 <div className="relative h-28 w-full overflow-hidden sm:h-36">
                   <img src={artist.bannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" />
@@ -4669,10 +4674,10 @@ function ProfileView({
               <div className="flex items-start gap-3">
                 <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${artist.bannerUrl ? "h-20 w-20" : ""}`} />
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-display break-words text-lg leading-tight">{artist.name}</h3>
+                  <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] break-words text-lg leading-tight">{artist.name}</h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={11} className="shrink-0" /> {artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ")}{" "}{tr("CHAMPION")}</span>}
+                      {artist.crowns.length > 0 && <span className="inline-flex items-center gap-1 break-words px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)] underline underline-offset-4 decoration-2"><Crown size={11} className="shrink-0" /> {tr("{a} CHAMPION", { a: artist.crowns.map((c) => tr(c.genre).toUpperCase()).join(" · ") })}</span>}
                       {artist.isFounder && <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("FOUNDER")}</span>}
                       {artist.isHost && <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--accent)]">{tr("HOST")}</span>}
                     </div>
@@ -4689,8 +4694,8 @@ function ProfileView({
                   label={tr("Share profile")}
                 />
                 {!isOwnProfile && (
-                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                    <BadgeDollarSign size={16} />  {tr("Tip")} {artist.name.split(" ")[0]}
+                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex min-h-11 max-w-full items-center gap-1 break-words px-3 py-2 text-left text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                    <BadgeDollarSign size={16} className="shrink-0" /> <span className="break-words">{tr("Tip {a}", { a: artist.name.split(" ")[0] })}</span>
                   </button>
                 )}
                 {!isOwnProfile && (
@@ -4770,7 +4775,7 @@ function ProfileView({
         </div>
       )}
 
-      <div id="profile-subtabs" role="tablist" aria-label={tr("Profile sections")} className="sticky top-[var(--app-header-h,8.625rem)] z-20 -mx-4 mt-4 bg-[#0d0716f2] px-4 py-1 backdrop-blur sm:-mx-6 sm:px-6">
+      <div id="profile-subtabs" role="tablist" aria-label={tr("Profile sections")} className="sticky top-[var(--app-header-h,8.625rem)] z-20 -mx-4 mt-4 border-b border-[var(--border)] bg-[#0d0716] px-4 py-1 sm:-mx-6 sm:px-6">
         {[profileTabs.filter((t) => !t.owner), profileTabs.filter((t) => t.owner)].map((group, gi) =>
           group.length === 0 ? null : (
             <div key={gi} className="flex flex-wrap items-center gap-x-3">
@@ -5221,7 +5226,7 @@ function ShowResultsModal({ results, hostName, onClose }: { results: ShowResults
             <X size={16} />
           </button>
         </div>
-        <p className="mt-1 text-sm text-[var(--dim)]">{tr("That's a wrap — here's how your show did. Only you see these numbers.")}</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("That's a wrap — here's how your show did. Private to you unless you share it.")}</p>
         <div className="mt-3">
           <ShowResultsCard results={results} hostName={hostName} />
         </div>
@@ -5247,7 +5252,7 @@ function ShowResultsSection({ artist }: { artist: Artist }) {
   return (
     <div className="relative z-10 mt-8 scroll-mb-40 pb-2">
       <h3 className="font-display text-lg">{tr("YOUR SHOWS")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Only you see these — nobody else's browser even gets the numbers.")}</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Private to you — nobody else sees these numbers unless you share them.")}</p>
       {query.isPending ? (
         <p className="mt-3 text-sm text-[var(--dim)]">{tr("Loading your show results…")}</p>
       ) : query.isError ? (
@@ -6041,7 +6046,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
         <span className="px-3 py-1 text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("ARTIST KEEPS")} {shopSplit.artistPercent}{tr("% · PLATFORM")} {shopSplit.platformPercent}%</span>
         {isOwner && (
           <button type="button" onClick={() => setShowSell((v) => !v)} className="inline-flex items-center gap-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-            <Plus size={16} />  {tr("Sell in the shop")}</button>
+            <Plus size={16} />  {tr("Price a song")}</button>
         )}
       </div>
       {isOwner ? (
@@ -6051,7 +6056,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
       )}
       {showSell && <ShopSellForm artists={[artist]} tracks={ownTracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
       {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
-      {visibleProducts.length === 0 && !showSell && <p className="mt-3 text-sm text-[var(--dim)]">{isOwner ? tr("Nothing listed yet — list a track download or a merch item and it lands in the Shop.") : tr("Nothing in the shop yet.")}</p>}
+      {visibleProducts.length === 0 && !showSell && <p className="mt-3 text-sm text-[var(--dim)]">{isOwner ? tr("Nothing listed yet — tap Price a song, pick your song, set your price.") : tr("Nothing in the shop yet.")}</p>}
       {visibleProducts.length > 0 && (
         <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visibleProducts.map((p) => (
@@ -7387,7 +7392,7 @@ function RequestSongForm({
 
   return (
     <form onSubmit={submit} className="mt-3 space-y-3 p-4">
-      <p className="flex items-center gap-2 text-sm font-semibold"><Disc3 size={15} className="text-[var(--accent)]" /> {tr("Request a song on")} {station} {tr("— live now")}</p>
+      <p className="flex items-center gap-2 text-sm font-semibold"><Disc3 size={15} className="text-[var(--accent)]" /> <span>{tr("Request a song on")} {station} {tr("— live now")}</span></p>
       <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label={tr("How do you want to request?")}>
         <button type="button" aria-pressed={mode === "track"} onClick={() => setMode("track")} className={` p-2.5 text-left text-sm ${mode === "track" ? " bg-[#ff5a1f14]" : ""}`}>
           <span className="font-bold">{tr("Pick a track here")}</span>
@@ -9013,16 +9018,16 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
   const inputCls = "mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
   return (
     <form onSubmit={submit} className="mt-4 p-4">
-      <h3 className="font-display text-base">{tr("SELL IN THE SHOP — SET YOUR OWN PRICE")}</h3>
+      <h3 className="font-display text-base">{tr("PRICE A SONG — SET YOUR OWN PRICE")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("You price every item yourself —")} <span className="font-semibold text-[var(--text)]">{tr("each track and each merch item carries its own price that you set")}</span>{tr(". Want a track at $0.99 and a hoodie at $35? That's your call, item by item. When it sells you keep")} {artistPercent}{tr("%, platform takes")} {platformPercent}%.</p>
       <div className="mt-3 space-y-3">
-        <div>
+        {artists.length > 1 && (<div>
           <label htmlFor="shop-sell-artist" className="text-sm font-medium">{tr("Selling as")}</label>
           <select id="shop-sell-artist" value={artistId} onChange={(e) => { setArtistId(Number(e.target.value)); setTrackId(0); }} className={inputCls}>
             {artists.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
           </select>
           {artists.length === 0 && <p className="mt-1 text-xs text-[var(--dim)]">{tr("No artist profiles yet — add one in Artists first.")}</p>}
-        </div>
+        </div>)}
         <div>
           <p className="text-sm font-medium" id="shop-kind-label">{tr("What are you selling?")}</p>
           <div className="mt-1 grid grid-cols-2 gap-2" role="group" aria-labelledby="shop-kind-label">
@@ -9032,7 +9037,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
         </div>
         {kind === "track" && (
           <div>
-            <label htmlFor="shop-sell-track" className="text-sm font-medium">{tr("Your track")}</label>
+            <label htmlFor="shop-sell-track" className="text-sm font-medium">{tr("Step 1 — pick your song")}</label>
             <select id="shop-sell-track" value={trackId} onChange={(e) => { const id = Number(e.target.value); setTrackId(id); const t = ownTracks.find((x) => x.id === id); if (t) setTitle(t.title); }} className={inputCls}>
               {ownTracks.length === 0 && <option value={0}>{tr("No tracks for this artist yet")}</option>}
               {ownTracks.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
@@ -9049,7 +9054,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
           <textarea id="shop-sell-desc" {...FIELDS.createShopProduct.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder={kind === "track" ? tr("Full track download, yours to keep.") : tr("Sizes, colors, what it is…")} className={inputCls} />
         </div>
         <div>
-          <label htmlFor="shop-sell-price" className="text-sm font-medium">{tr("Your price for this item ($)")}</label>
+          <label htmlFor="shop-sell-price" className="text-sm font-medium">{kind === "track" ? tr("Step 2 — set your price ($)") : tr("Your price for this item ($)")}</label>
           <input id="shop-sell-price" type="number" min={0.5} max={500} step={0.01} value={priceDollars} onChange={(e) => setPriceDollars(e.target.value)} className={inputCls} />
           <p className="mt-1 text-xs text-[var(--dim)]">{tr("This price is only for this item — set a different price on your next track or merch piece. $0.50 to $500.")}</p>
           {priceValid && (
@@ -10340,7 +10345,7 @@ function BattlesTab({
     <section aria-label={tr("Battle of the Songs")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("BATTLE OF THE SONGS")}</h2>
-        <span className="text-xs font-bold text-[var(--accent)]">{tr("FIRST TO")} {voteGoal.toLocaleString(currentLocale())} {pluralNoun(voteGoal, "VOTE WINS", "VOTES WINS")}</span>
+        <span className="text-xs font-bold text-[var(--accent)]">{countLabel(voteGoal, "FIRST TO {a} VOTE WINS", "FIRST TO {a} VOTES WINS", { a: voteGoal.toLocaleString(currentLocale()) })}</span>
       </div>
       <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
         <MousePointerClick size={18} className="shrink-0" /> {signedIn ? tr("TAP TO VOTE under the song you ride for — the Play button on the cover just plays it. You're signed in, so your vote earns toward your badges.") : tr("TAP TO VOTE under the song you ride for — the Play button on the cover just plays it. No name needed.")}</p>
@@ -10362,8 +10367,8 @@ function BattlesTab({
           { label: tr("Battles decided"), value: String(stats.battlesDecidedCount), sub: tr("First to {a} takes the crown", { a: voteGoal.toLocaleString(currentLocale()) }) },
         ].map((stat) => (
           <div key={stat.label}>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{stat.label}</p>
-            <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{stat.value}</p>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{stat.label}</p>{" "}
+            <p className="font-display mt-1 text-xl leading-none sm:text-2xl">{stat.value}</p>{" "}
             <p className="mt-1 text-[11px] leading-snug text-[var(--dim)]">{stat.sub}</p>
           </div>
         ))}
@@ -10401,7 +10406,7 @@ function BattlesTab({
                   )}
                 </p>
               ) : (
-                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{tr("No champion yet — crown is open")}</p>
+                <p className="mt-0.5 py-1 text-sm text-[var(--dim)]">{(() => { const n = categoryCharts.find((c) => c.genre === genre)?.top.length ?? 0; return n > 0 ? countLabel(n, "No champion yet — crown is open. {a} song is in this category — turn battles on for a song to enter.", "No champion yet — crown is open. {a} songs are in this category — turn battles on for a song to enter.") : tr("No champion yet — crown is open"); })()}</p>
               )}
             </li>
           );
