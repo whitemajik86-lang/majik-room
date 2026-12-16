@@ -188,6 +188,10 @@ export const trackReactions = sqliteTable("track_reactions", {
     .notNull()
     .default("fire"),
   reactorName: text("reactor_name").notNull().default(""),
+  // Reaction identity — same owner key as tips (`user:<id>` /
+  // `anon:<browser id>` / `name:<lower name>`), so one listener gets
+  // one reaction per track. Null on rows written before this existed.
+  ownerKey: text("owner_key"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -197,6 +201,9 @@ export const follows = sqliteTable("follows", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),
   followerName: text("follower_name").notNull().default(""),
+  // Follow identity — same owner key as reactions, so changing a typed
+  // name can't follow twice and unfollow only removes your own row.
+  ownerKey: text("owner_key"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

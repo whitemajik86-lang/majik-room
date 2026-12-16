@@ -253,6 +253,13 @@
       "when": 1797369000000,
       "tag": "0036_unstrand_waiting_submissions_retry",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797371000000,
+      "tag": "0037_reaction_follow_owner_key",
+      "breakpoints": true
     }
   ]
 }

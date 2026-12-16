@@ -137,6 +137,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
         "minLength": 1,
         "maxLength": 100
       }
+    },
+    "removeAvatar": {
+      "name": "removeAvatar"
+    },
+    "removeBanner": {
+      "name": "removeBanner"
     }
   },
   "addArtistPhoto": {
@@ -574,6 +580,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "reactorName": {
       "name": "reactorName",
       "maxLength": 60
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "followArtist": {
@@ -589,6 +599,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 60
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "createShopProduct": {
@@ -699,6 +713,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 60
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
     }
   },
   "setStreamLinks": {
@@ -876,8 +894,6 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "submitterName": {
       "name": "submitterName",
-      "minLength": 1,
-      "required": true,
       "maxLength": 60
     }
   },
@@ -954,6 +970,19 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 500
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
+    }
+  },
+  "deleteLiveChatMessage": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
     }
   },
   "tuneInLive": {
