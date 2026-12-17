@@ -388,7 +388,7 @@ function HowItWorks({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="mt-1 inline-flex min-h-10 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] items-center gap-1 py-1 text-sm font-bold text-[var(--accent)]"
+        className="mt-1 inline-flex min-h-10 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))] items-center gap-1 py-1 text-sm font-bold text-[var(--accent)]"
       >
         {open ? tr("Show less") : tr("How it works")}
         <ChevronDown size={15} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
@@ -404,13 +404,20 @@ function HowItWorks({
 function ThinSection({ title, icon, id, children }: { title: string; icon?: ReactNode; id?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <div id={id} className="relative z-10 mt-8 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))]">
+    <div id={id} className="relative z-10 mt-8 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))]">
       {/* Scroll margins live on the BUTTON too, not just the wrapper:
           a tap/scroll targets the button itself, and without its own
           scroll-mt the heading lands flush at the top of the scroller,
           underneath the sticky header — the tap then hits the header
-          and the section looks dead (2026-12-16 artist check). */}
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] items-center gap-2 py-1 text-left">
+          and the section looks dead (2026-12-16 artist check).
+          The scroll-mb fallback is a full player height (10rem, the
+          same floor <main> uses), never 0px: hit-testing at 540px
+          proved the fixed bottom player is the only element that ever
+          intercepts these headings' taps, so the bottom margin must
+          never collapse below a whole player, even before the
+          --player-h measurement publishes (2026-12-16 bottom-sections
+          check). */}
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))] items-center gap-2 py-1 text-left">
         {icon}
         <span className="font-display text-base">{title}</span>
         <ChevronDown size={16} className={`shrink-0 text-[var(--accent)] transition-transform ${open ? "rotate-180" : ""}`} />
@@ -7813,9 +7820,9 @@ function LiveSection({
       return !v;
     });
   return (
-    <div className={`scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] ${className}`}>
+    <div className={`scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))] ${className}`}>
       <div className="flex items-center gap-2">
-        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-11 min-w-0 flex-1 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] flex-wrap items-center gap-x-2 gap-y-0.5 py-2 text-left">
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-11 min-w-0 flex-1 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))] flex-wrap items-center gap-x-2 gap-y-0.5 py-2 text-left">
           {icon}
           <span className={`min-w-0 flex-1 basis-40 break-words ${titleClassName}`}>{title}</span>
           {badge}
@@ -10816,6 +10823,16 @@ function BattlesTab({
         </ol>
       )}
       </ThinSection>
+      {/* Bottom clearance for the page's last headings: hit-testing at
+          540px proved the fixed bottom player is the only element that
+          ever intercepts taps on CATEGORY CHARTS / BATTLE HISTORY (its
+          seek row, title and controls win elementFromPoint whenever a
+          heading sits in the player's band). This spacer — one player
+          height plus a margin, and nothing when no track is loaded —
+          sits below the last section so both headings' resting
+          position at the bottom of the page is a full player height
+          clear of the player's top edge, not just barely above it. */}
+      <div aria-hidden="true" className="h-[calc(var(--player-h,0px)+2rem)]" />
     </section>
   );
 }
