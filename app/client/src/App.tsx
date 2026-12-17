@@ -178,6 +178,33 @@ function stationLabelFor(host: { name: string; stationName?: string | null }): s
   return station && station.toLowerCase() !== host.name.trim().toLowerCase() ? station : tr("{a} station", { a: host.name });
 }
 
+// Avatar with the artist's initials rendered UNDER the photo: the
+// initials are on screen immediately, the photo covers them when it
+// loads, and if the photo is missing or fails the initials stay. The
+// old rows showed a bare <img> — on first load (and for the dark
+// default avatar) that read as a blank circle (2026-12-16 detailed
+// check, Messages list).
+function AvatarImg({ src, name, className }: { src: string | null | undefined; name: string; className: string }) {
+  const [failed, setFailed] = useState(false);
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
+  return (
+    <span className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface2)] ${className}`}>
+      <span aria-hidden="true" className="text-sm font-bold text-[var(--dim)]">{initials}</span>
+      {src && !failed && <img src={src} alt="" onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" />}
+    </span>
+  );
+}
+
+// End-of-tab clearance: one player height plus a margin (and nothing
+// when no track is loaded — --player-h publishes 0px then), so the
+// last content on a tab can always scroll fully clear of the fixed
+// bottom player. Battles got this spacer in b9898eb after hit-testing
+// proved the player eats taps in its band; every other tab gets the
+// same floor here (2026-12-16 detailed check generalization).
+function PlayerClearance() {
+  return <div aria-hidden="true" className="h-[calc(var(--player-h,0px)+2rem)]" />;
+}
+
 function submissionStatusFor(
   host: Artist,
   sessions: LiveSession[],
@@ -270,6 +297,21 @@ function CategoryPicker({ value, onChange }: { value: string; onChange: (g: stri
 
 function money(cents: number): string {
   return (cents / 100).toLocaleString(currentLocale(), { style: "currency", currency: "USD" });
+}
+
+// Dollar string for price INPUTS: always exactly 2 decimals ("1.99").
+// Price fields are text inputs (inputMode decimal), never type=number —
+// a number input's underlying value can surface as a raw float
+// (1.9900000095367432) in the DOM/accessibility tree even when it
+// displays 1.99 (2026-12-16 detailed check). Values are normalized
+// through this helper whenever they are seeded from cents or on blur.
+function dollarsInput(cents: number): string {
+  return (cents / 100).toFixed(2);
+}
+
+function normalizePriceInput(raw: string): string {
+  const n = Number(raw);
+  return Number.isFinite(n) && raw.trim() !== "" ? n.toFixed(2) : raw;
 }
 
 // Singular/plural for every count the room renders ("1 follower", never
@@ -3704,7 +3746,7 @@ function ArtistsTab({
                   <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--accent)]"><Radio size={12} className="shrink-0" /> <span className="min-w-0 truncate">{a.stationName}</span></span>
                 )}
                 <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">
-                  {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} · {countLabel(a.totalPlays, "{a} play", "{a} plays", { a: a.totalPlays.toLocaleString(currentLocale()) })}{(() => { const gs = [...new Set(tracks.filter((t) => t.artistId === a.id && !t.profileOnly && t.genre).map((t) => t.genre))]; const g = gs.length === 1 ? gs[0] : a.genre && a.genre !== "Other" ? a.genre : gs[0] ?? ""; return g ? ` · ${tr(g)}` : ""; })()}
+                  {(() => { const gs = [...new Set(tracks.filter((t) => t.artistId === a.id && !t.profileOnly && t.genre).map((t) => t.genre))]; const g = gs.length === 1 ? gs[0] : a.genre && a.genre !== "Other" ? a.genre : gs[0] ?? ""; return [countLabel(a.trackCount, "{a} track", "{a} tracks"), countLabel(a.followerCount, "{a} follower", "{a} followers"), countLabel(a.totalPlays, "{a} play", "{a} plays", { a: a.totalPlays.toLocaleString(currentLocale()) }), g ? tr(g) : ""].filter(Boolean).join(" · "); })()}
                 </span>
               </span>
               <span className="hidden shrink-0 whitespace-nowrap .5 text-xs font-semibold min-[480px]:inline">{tr("View profile")}</span>
@@ -3774,6 +3816,7 @@ function ArtistsTab({
           ))}
         </ul>
       )}
+      <PlayerClearance />
     </section>
   );
 }
@@ -4349,6 +4392,7 @@ function CommunityTab({
           <p className="mt-4 flex items-start gap-2 text-xs text-[var(--dim)]"><Star size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" /><span>{tr("Reactions are Fire, Love, Hype and Respect — tap one on any track on an artist's profile and the count moves right away. Follows use your name above, so an artist can see exactly who is riding for them.")}</span></p>
         </div>
       </div>
+      <PlayerClearance />
     </section>
   );
 }
@@ -5187,15 +5231,21 @@ function ProfileView({
           </p>
           <p className="mt-3 text-sm text-[#cfcfd4]">
             <span className="font-bold text-white">{tr("Your stats:")}</span>{" "}
-            {countLabel(artist.trackCount, "{a} track", "{a} tracks")} · {countLabel(artist.totalPlays, "{a} play", "{a} plays", { a: artist.totalPlays.toLocaleString(currentLocale()) })} · {countLabel(artist.followerCount, "{a} follower", "{a} followers")} · {money(artist.tipsCents)}  {tr("kept from tips")} {artist.tipsGrossCents > 0 && (
-              <span> ({money(artist.tipsGrossCents)}  {tr("tipped · platform 10%")} {money(artist.platformCutFromTipsCents)})</span>
-            )}
-            {artist.isHost && artist.boostCount > 0 && (
-              <span> · {money(artist.boostEarningsCents)}  {tr("kept from")} {artist.boostCount}  {tr(artist.boostCount === 1 ? "boost" : "boosts")}  {tr("on their station (")}{money(artist.boostsGrossCents)}  {tr("boosted · platform 10%")} {money(artist.platformCutFromBoostsCents)})</span>
-            )}
-            {artist.shopProductCount > 0 && (
-              <span> · {artist.shopProductCount}  {tr(artist.shopProductCount === 1 ? "shop item" : "shop items")}{artist.shopSalesCount > 0 ? tr(" · {a} kept from shop sales ({b} sold · platform 10% {c})", { a: money(artist.shopEarningsCents), b: money(artist.shopGrossCents), c: money(artist.platformCutFromShopCents) }) : ""}</span>
-            )}
+            {(() => {
+              const parts = [
+                countLabel(artist.trackCount, "{a} track", "{a} tracks"),
+                countLabel(artist.totalPlays, "{a} play", "{a} plays", { a: artist.totalPlays.toLocaleString(currentLocale()) }),
+                countLabel(artist.followerCount, "{a} follower", "{a} followers"),
+                `${money(artist.tipsCents)} ${tr("kept from tips")}${artist.tipsGrossCents > 0 ? ` (${money(artist.tipsGrossCents)} ${tr("tipped · platform 10%")} ${money(artist.platformCutFromTipsCents)})` : ""}`,
+              ];
+              if (artist.isHost && artist.boostCount > 0) {
+                parts.push(`${money(artist.boostEarningsCents)} ${tr("kept from")} ${artist.boostCount} ${tr(artist.boostCount === 1 ? "boost" : "boosts")} ${tr("on their station (")}${money(artist.boostsGrossCents)} ${tr("boosted · platform 10%")} ${money(artist.platformCutFromBoostsCents)})`);
+              }
+              if (artist.shopProductCount > 0) {
+                parts.push(`${artist.shopProductCount} ${tr(artist.shopProductCount === 1 ? "shop item" : "shop items")}${artist.shopSalesCount > 0 ? tr(" · {a} kept from shop sales ({b} sold · platform 10% {c})", { a: money(artist.shopEarningsCents), b: money(artist.shopGrossCents), c: money(artist.platformCutFromShopCents) }) : ""}`);
+              }
+              return parts.join(" · ");
+            })()}
           </p>
         </div>
       )}
@@ -5214,6 +5264,7 @@ function ProfileView({
         </div>
       )}
 
+      <PlayerClearance />
     </section>
   );
 }
@@ -6046,7 +6097,6 @@ function SubmitToHostPanel({
   const selectedTrack = publicOwnTracks.find((t) => t.id === trackId) ?? publicOwnTracks[0] ?? null;
   const hostIsLive = host ? sessions.some((s) => s.hostArtistId === host.id) : false;
   const status = host ? submissionStatusFor(host, sessions, offlineSubmissions, submitterName) : null;
-  const stationLabel = hosts.length === 1 ? hosts[0]?.stationName || hosts[0]?.name || "this station" : "a host";
 
   const submitMut = useMutation({
     mutationFn: async () => api.submitTrackToLive({ hostArtistId: host?.id ?? 0, trackId: selectedTrack?.id ?? 0, submitterName: submitterName.trim() }),
@@ -6071,7 +6121,7 @@ function SubmitToHostPanel({
   if (!viewer) {
     return (
       <div className="mt-8 p-4">
-        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
+        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO A HOST STATION")}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue — the host has to play it.")}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {onGoSignup && (
@@ -6090,7 +6140,7 @@ function SubmitToHostPanel({
   if (publicOwnTracks.length === 0) {
     return (
       <div className="mt-8 p-4">
-        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
+        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO A HOST STATION")}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("Upload a track first — submissions send one of your own tracks to a host's live queue.")}</p>
         {onUpload && (
           <button type="button" onClick={onUpload} className="mt-3 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -6103,7 +6153,7 @@ function SubmitToHostPanel({
   if (submittableHosts.length === 0) {
     return (
       <div className="mt-8 p-4">
-        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
+        <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO A HOST STATION")}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("No station is taking submissions right now — submissions open while a host is on air here, or when a host accepts them while offline.")}</p>
         {hosts.length > 0 && (
           <ul className="mt-3 space-y-1 text-sm text-[var(--dim)]">
@@ -6129,7 +6179,7 @@ function SubmitToHostPanel({
 
   return (
     <form onSubmit={submit} className="mt-8 space-y-3 p-4">
-      <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO {a}", { a: stationLabel.toUpperCase() })}</h3>
+      <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO A HOST STATION")}</h3>
       {hosts.length === 1 && hosts[0]?.id === viewer?.artistId && (
         <p className="text-sm font-semibold text-[#e8d9cf]">{tr("You're the only host right now, so your station is the only one listed. Other stations show here as soon as another host joins.")}</p>
       )}
@@ -6949,7 +6999,7 @@ function HostBoostPricingManager({
     setDraft(
       selectedHost.boostTiers.map((t) => ({
         name: t.name,
-        priceDollars: String(t.amountCents / 100),
+        priceDollars: dollarsInput(t.amountCents),
         blurb: t.blurb,
       })),
     );
@@ -6990,7 +7040,7 @@ function HostBoostPricingManager({
   });
 
   const useDefaults = () => {
-    setDraft(defaultTiers.map((t) => ({ name: t.name, priceDollars: String(t.amountCents / 100), blurb: t.blurb })));
+    setDraft(defaultTiers.map((t) => ({ name: t.name, priceDollars: dollarsInput(t.amountCents), blurb: t.blurb })));
     setSavedMsg("");
     setError("");
   };
@@ -7120,12 +7170,11 @@ function HostBoostPricingManager({
                     <label htmlFor={`tier-price-${idx}`} className="text-xs font-medium text-[var(--dim)]">{tr("Price ($)")}</label>
                     <input
                       id={`tier-price-${idx}`}
-                      type="number"
-                      min={1}
-                      max={200}
-                      step={0.01}
+                      type="text"
+                      inputMode="decimal"
                       value={tier.priceDollars}
                       onChange={(e) => { setSavedMsg(""); setDraft((prev) => prev.map((t, i) => (i === idx ? { ...t, priceDollars: e.target.value } : t))); }}
+                      onBlur={() => setDraft((prev) => prev.map((t, i) => (i === idx ? { ...t, priceDollars: normalizePriceInput(t.priceDollars) } : t)))}
                       className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
                     />
                     {valid && <p className="mt-1 text-xs text-[var(--dim)]">{tr("You keep")} {money(hostGets)} {tr("· Platform")} {money(cents - hostGets)}</p>}
@@ -7247,7 +7296,7 @@ function LiveTab({
     <section aria-label={tr("Live stations")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
-        <span className="text-sm text-[var(--dim)]">{liveArtists.length} {tr(liveArtists.length === 1 ? "station" : "stations")}</span>
+        <span className="text-sm text-[var(--dim)]">{`${liveArtists.length} ${tr(liveArtists.length === 1 ? "station" : "stations")}`}</span>
       </div>
       {tunedSession && (
         <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onTip={onTip} onBoost={onBoost} />
@@ -7290,7 +7339,7 @@ function LiveTab({
                   {session && (
                     <p className="mt-0.5 break-words text-xs text-[var(--dim)]">
                       {nowPlaying ? <>{tr("Now playing:")} <span className="font-semibold text-[var(--text)]">{nowPlaying.trackTitle ?? tr("a track")}</span> {tr("by")} {nowPlaying.trackArtistName ?? tr("unknown")} · </> : null}
-                      {countLabel(upNext, "{a} track to play ·", "{a} tracks to play ·")} <span className="font-semibold text-[#ff8fa0]">{session.listeningNow} {tr("listening now")}</span>
+                      {`${countLabel(upNext, "{a} track to play", "{a} tracks to play")} · ${session.listeningNow} ${tr("listening now")}`}
                     </p>
                   )}
                   {!session && (
@@ -7428,9 +7477,7 @@ function LiveTab({
                     {offlineAccepting && <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("ACCEPTING SUBMISSIONS")}</span>}
                   </p>
                   <p className="break-words text-xs text-[var(--dim)]">
-                    {a.name} · {countLabel(a.trackCount, "{a} track", "{a} tracks")} · {countLabel(a.followerCount, "{a} follower", "{a} followers")} {offlineAccepting && pendingOffline > 0 && <> · {pendingOffline}  {tr(pendingOffline === 1 ? "submission" : "submissions")}  {tr("waiting")}</>}
-                    {status?.limitReached && <> {tr("· submissions full")}</>}
-                    {stationSession && <> · {countLabel(liveQueueCounts(stationSession.queue).upNext, "{a} track to play", "{a} tracks to play")}</>}
+                    {`${a.name} · ${countLabel(a.trackCount, "{a} track", "{a} tracks")} · ${countLabel(a.followerCount, "{a} follower", "{a} followers")}${offlineAccepting && pendingOffline > 0 ? ` · ${pendingOffline} ${tr(pendingOffline === 1 ? "submission" : "submissions")} ${tr("waiting")}` : ""}${status?.limitReached ? ` ${tr("· submissions full")}` : ""}${stationSession ? ` · ${countLabel(liveQueueCounts(stationSession.queue).upNext, "{a} track to play", "{a} tracks to play")}` : ""}`}
                   </p>
                 </div>
               </div>
@@ -7461,6 +7508,7 @@ function LiveTab({
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span> {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span> {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
       </HowItWorks>
+      <PlayerClearance />
     </section>
   );
 }
@@ -8238,7 +8286,7 @@ function MessagesView({
           {conversations.map((c: DmConversation) => (
             <li key={c.artistId}>
               <button type="button" onClick={() => onSelectThread(c.artistId)} className="flex w-full items-center gap-3 px-1 py-3 text-left">
-                <img src={c.avatarUrl ?? defaultAvatar} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+                <AvatarImg src={c.avatarUrl} name={c.artistName} className="h-11 w-11" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className="truncate text-sm font-bold">{c.artistName}</span>
@@ -8489,7 +8537,7 @@ function LiveRoom({
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}</h3>
         <span className="inline-flex items-center gap-1.5  text-[11px] font-bold text-[#ff5a6e]">
-          <Headphones size={11} /> {listeningNow}  {tr("listening now")}</span>
+          <Headphones size={11} /> {`${listeningNow} ${tr("listening now")}`}</span>
         <button type="button" onClick={onLeave} className="ml-auto px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
       </div>
       {session.title && <p className="mt-1 text-sm font-semibold text-white">“{session.title}”</p>}
@@ -9220,7 +9268,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
         </div>
         <div>
           <label htmlFor="shop-sell-price" className="text-sm font-medium">{kind === "track" ? tr("Step 2 — set your price ($)") : tr("Your price for this item ($)")}</label>
-          <input id="shop-sell-price" type="number" min={0.5} max={500} step={0.01} value={priceDollars} onChange={(e) => setPriceDollars(e.target.value)} className={inputCls} />
+          <input id="shop-sell-price" type="text" inputMode="decimal" value={priceDollars} onChange={(e) => setPriceDollars(e.target.value)} onBlur={() => setPriceDollars((v) => normalizePriceInput(v))} className={inputCls} />
           <p className="mt-1 text-xs text-[var(--dim)]">{tr("This price is only for this item — set a different price on your next track or merch piece. $0.50 to $500.")}</p>
           {priceValid && (
             <div aria-label={tr("Your price split")} className="mt-2 px-3 py-2.5 text-sm">
@@ -9440,7 +9488,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             </div>
             <div className="mt-3">
               <label htmlFor="tip-custom" className="text-sm font-medium">{tr("Or your own amount ($)")}</label>
-              <input id="tip-custom" type="number" min={0.5} max={1000} step={0.5} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="e.g. 7" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <input id="tip-custom" type="text" inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} onBlur={() => setCustom((v) => normalizePriceInput(v))} placeholder="e.g. 7" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
             <div className="mt-3">
               <label htmlFor="tip-name" className="text-sm font-medium">{tr("Your name")}</label>
@@ -9567,11 +9615,11 @@ function BoostPanel({
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Boost {a} onto a host station", { a: track.title })}>
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
             <h3 className="font-display text-lg">{tr("BOOST THIS TRACK")}</h3>
             <p className="text-sm text-[var(--dim)]">{tr("“{a}” by {b}", { a: track.title, b: track.artistName })}</p>
-            <p className="mt-1 text-sm font-bold text-[var(--accent)]">{host ? tr("Station: {a}", { a: stationLabelFor(host) }) : ownStationName ? tr("Your station: {a}", { a: ownStationName }) : tr("No host station yet.")}</p>
+            <p className="mt-1 break-words text-sm font-bold text-[var(--accent)]">{host ? tr("Station: {a}", { a: stationLabelFor(host) }) : ownStationName ? tr("Your station: {a}", { a: ownStationName }) : tr("No host station yet.")}</p>
             {useFreeBoost && !sent && <p className="mt-1 text-sm font-bold">{tr("Free boosts left: {a} — this one is free, no charge.", { a: freeBoostsBalance })}</p>}
           </div>
           <button type="button" aria-label={tr("Close boost panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
@@ -9606,13 +9654,13 @@ function BoostPanel({
           <form onSubmit={submit} className="mt-4">
             <div>
               <label htmlFor="boost-host" className="text-sm font-medium">{tr("Host station")}</label>
-              <select id="boost-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+              <select id="boost-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
                 {hosts.map((h) => (
-                  <option key={h.id} value={h.id}>{stationLabelFor(h)} {tr("— hosted by")} {h.name}{h.id === ownArtistId ? tr(" · your station") : ""}{h.usesCustomBoostPricing ? tr(" · host's own prices") : ""}</option>
+                  <option key={h.id} value={h.id}>{stationLabelFor(h)}</option>
                 ))}
               </select>
               <p className="mt-1 text-xs text-[var(--dim)]">
-                {tr("The track gets featured on this station and the host must play it.")} {host?.usesCustomBoostPricing ? tr(" {a} set their own boost prices for this station.", { a: host.name }) : tr(" This station is on the platform defaults.")}
+                {host ? `${host.id === ownArtistId ? tr("This is your station.") : tr("Hosted by {a}.", { a: host.name })} ` : ""}{tr("The track gets featured on this station and the host must play it.")} {host?.usesCustomBoostPricing ? tr(" {a} set their own boost prices for this station.", { a: host.name }) : tr(" This station is on the platform defaults.")}
               </p>
             </div>
             <div className="mt-4">
@@ -9663,8 +9711,8 @@ function BoostPanel({
             )}
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             {!useFreeBoost && <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>}
-            <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-              <Zap size={17} /> {send.isPending ? tr("Boosting…") : useFreeBoost ? tr("Use 1 free boost on {a} — {b}", { a: host?.stationName || host?.name || "", b: tierName }) : tr("Boost on {a} — {b} {c}", { a: host?.stationName || host?.name || "", b: money(amount), c: tierName })}
+            <button type="submit" disabled={send.isPending} className="mt-4 inline-flex w-full flex-wrap items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+              <Zap size={17} className="shrink-0" /> <span className="min-w-0 break-words">{send.isPending ? tr("Boosting…") : useFreeBoost ? tr("Use 1 free boost on {a} — {b}", { a: host?.stationName || host?.name || "", b: tierName }) : tr("Boost on {a} — {b} {c}", { a: host?.stationName || host?.name || "", b: money(amount), c: tierName })}</span>
             </button>
           </form>
         )}
@@ -9802,8 +9850,8 @@ function StorageMeter() {
           ) : (
             <p className="font-semibold">{tr("Volume size unknown on this server.")}</p>
           )}
-          <p className="text-[var(--dim)]">{tr("Uploaded files: {a} files, {b} total.", { a: d.blobCount, b: formatMb(d.blobBytes) })}{" "}{d.byKind.map((k) => `${k.kind} ${formatMb(k.bytes)}`).join(" · ")}</p>
-          <p className="text-[var(--dim)]">{tr("Orphan files (nothing points at them): {a} files, {b}.", { a: d.orphanCount, b: formatMb(d.orphanBytes) })}</p>
+          <p className="text-[var(--dim)]">{countLabel(d.blobCount, "Uploaded files: {a} file, {b} total.", "Uploaded files: {a} files, {b} total.", { a: d.blobCount, b: formatMb(d.blobBytes) })}{" "}{d.byKind.map((k) => `${k.kind} ${formatMb(k.bytes)}`).join(" · ")}</p>
+          <p className="text-[var(--dim)]">{countLabel(d.orphanCount, "Orphan files (nothing points at them): {a} file, {b}.", "Orphan files (nothing points at them): {a} files, {b}.", { a: d.orphanCount, b: formatMb(d.orphanBytes) })}</p>
           {pct != null && pct >= 80 && (
             <p className="font-semibold text-[var(--accent)]">{tr("Storage is nearly full — uploads will start failing. Grow the volume in Railway: project → majik-room service → volume → Live Resize. Trial volumes cap at 0.5 GB; the Hobby plan allows 5 GB.")}</p>
           )}
@@ -10354,6 +10402,7 @@ function BattleSideCard({
 
 function BattleMatchup({
   viewerArtistId,
+  guest,
   battle,
   voteGoal,
   tracks,
@@ -10363,6 +10412,7 @@ function BattleMatchup({
   onPlay,
 }: {
   viewerArtistId: number | null;
+  guest?: boolean;
   battle: Battle;
   voteGoal: number;
   tracks: Track[];
@@ -10524,6 +10574,9 @@ function BattleMatchup({
            duplicate the 2026-12-16 artist check flagged. The heading
            and its WAITING FOR A CHALLENGER line carry this section. */
         null
+      )}
+      {champ && chall && guest && battle.status === "active" && (
+        <p className="mt-3 text-xs text-[var(--dim)]">{tr("Tap to vote — no account needed.")}</p>
       )}
       {champ && chall && myVote && (
         <p className="mt-3 text-xs text-[var(--dim)]">{tr("You voted for")} {myVote.trackId === champ.trackId ? champ.trackTitle : chall.trackTitle} {tr("in this matchup. When it ends, the winner stays champion and you can vote again on the next song.")}</p>
@@ -10737,6 +10790,7 @@ function BattlesTab({
           <BattleMatchup
             key={b.id}
             viewerArtistId={viewerArtistId}
+            guest={!signedIn}
             battle={b}
             voteGoal={voteGoal}
             tracks={tracks}
