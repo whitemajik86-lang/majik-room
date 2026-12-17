@@ -8686,6 +8686,35 @@ function LiveRoom({
         </LiveSection>
       </div>
       )}
+      {/* Sticky live-player bar: the Now Playing Listen/Pause control
+          scrolls away with the section, so while tuned in this slim bar
+          stays pinned to the bottom of the screen — stacked directly
+          above the regular PlayerBar when that is also showing
+          (--player-h publishes 0px when it isn't). Rendered only while
+          a track is actually playing in the room. */}
+      {current && <div aria-hidden="true" className="h-16" />}
+      {current && (
+        <div
+          className="fixed inset-x-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur"
+          style={{ bottom: "calc(var(--player-h, 0px) + env(safe-area-inset-bottom))" }}
+        >
+          <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
+            <img src={current.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold leading-tight text-white">{current.trackTitle ?? tr("Untitled track")}</p>
+              <p className="truncate text-xs text-[var(--dim)]">{session.stationName || session.hostName} · {tr("LIVE")}</p>
+            </div>
+            <button
+              type="button"
+              aria-label={audible ? tr("Mute the live station") : tr("Listen to the live station")}
+              onClick={toggleLocal}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[#ff5a6e] underline underline-offset-4 decoration-2"
+            >
+              {audible ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />} {audible ? tr("Pause") : tr("Listen")}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
