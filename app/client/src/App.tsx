@@ -388,7 +388,7 @@ function HowItWorks({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="mt-1 inline-flex min-h-10 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)]"
+        className="mt-1 inline-flex min-h-10 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] items-center gap-1 py-1 text-sm font-bold text-[var(--accent)]"
       >
         {open ? tr("Show less") : tr("How it works")}
         <ChevronDown size={15} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
@@ -405,7 +405,12 @@ function ThinSection({ title, icon, id, children }: { title: string; icon?: Reac
   const [open, setOpen] = useState(false);
   return (
     <div id={id} className="relative z-10 mt-8 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))]">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full items-center gap-2 py-1 text-left">
+      {/* Scroll margins live on the BUTTON too, not just the wrapper:
+          a tap/scroll targets the button itself, and without its own
+          scroll-mt the heading lands flush at the top of the scroller,
+          underneath the sticky header — the tap then hits the header
+          and the section looks dead (2026-12-16 artist check). */}
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] items-center gap-2 py-1 text-left">
         {icon}
         <span className="font-display text-base">{title}</span>
         <ChevronDown size={16} className={`shrink-0 text-[var(--accent)] transition-transform ${open ? "rotate-180" : ""}`} />
@@ -1815,7 +1820,7 @@ export function App() {
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
-          <div className="grid grid-cols-6 gap-0.5 p-0.5">
+          <div className="grid grid-cols-6 [grid-template-columns:repeat(6,minmax(0,1fr))] gap-0.5 p-0.5">
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile" && (profileArtistId == null || profileArtistId === viewer?.artistId)} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
@@ -2270,15 +2275,19 @@ function TabButton({ active, onClick, icon, label, badge, badgeLabel, compact }:
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`relative inline-flex items-center justify-center whitespace-nowrap font-semibold ${compact ? "min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[12px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
+      className={`relative inline-flex items-center justify-center whitespace-nowrap font-semibold ${compact ? "min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[11px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px]" : "shrink-0 gap-1 px-2 py-1.5 text-xs sm:gap-1.5 sm:px-3 sm:text-[13px]"} ${active ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
     >
       {icon}
-      <span className="flex items-center gap-1">
+      <span className="flex min-w-0 items-center gap-0.5">
         <span className="whitespace-nowrap">{label}</span>
         {/* Badge sits inline right after the label — never floated to a
-            corner where it reads as outside the tab (2026-12-15 check). */}
+            corner where it reads as outside the tab (2026-12-15 check).
+            Kept slim (no min-width floor, smaller type) so the longest
+            label + badge — Battles — stays whole inside its column at
+            phone width instead of clipping its last letter
+            (2026-12-16 artist check). */}
         {badge != null && badge > 0 && (
-          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className="flex h-4 min-w-4 shrink-0 items-center justify-center px-0.5 text-[10px] font-bold leading-none text-[var(--accent)]">
+          <span aria-label={badgeLabel ?? tr("{a} waiting", { a: badge })} className="flex h-4 shrink-0 items-center justify-center text-[9px] font-bold leading-none text-[var(--accent)]">
             {badge}
           </span>
         )}
@@ -7804,9 +7813,9 @@ function LiveSection({
       return !v;
     });
   return (
-    <div className={className}>
+    <div className={`scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] ${className}`}>
       <div className="flex items-center gap-2">
-        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-2 text-left">
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-11 min-w-0 flex-1 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,0px)+2rem+env(safe-area-inset-bottom))] flex-wrap items-center gap-x-2 gap-y-0.5 py-2 text-left">
           {icon}
           <span className={`min-w-0 flex-1 basis-40 break-words ${titleClassName}`}>{title}</span>
           {badge}
@@ -8838,7 +8847,7 @@ function GoLivePanel({
               id={`${surface}-console-go-live`}
               className="p-3"
               icon={<RadioTower size={15} className="shrink-0 text-[#ff4d5e]" />}
-              title={tr("Start your stream")}
+              title={tr("GO LIVE")}
             >
              <div className="space-y-4">
               <p className="text-sm text-[#e8d9cf]">{tr("Auto DJ runs on the server — your station keeps playing even with no browser open.")}</p>
@@ -8866,7 +8875,7 @@ function GoLivePanel({
                 <p className="text-sm text-[#f0d4d8]">{tr("Your stream links will be saved first, then you go live.")}</p>
               )}
               <button type="button" onClick={() => { setError(""); goLiveMut.mutate(); }} disabled={goLiveMut.isPending || saveLinks.isPending || (mode === "external" && !hasAnyLink)} className="inline-flex min-h-11 w-full items-center justify-center gap-2 px-4 py-3 font-display text-base text-[#ff5a6e] disabled:opacity-50">
-                <RadioTower size={18} /> {goLiveMut.isPending || saveLinks.isPending ? tr("Going live…") : tr("GO LIVE")}
+                <RadioTower size={18} /> {goLiveMut.isPending || saveLinks.isPending ? tr("Going live…") : tr("Start your stream")}
               </button>
              </div>
             </LiveSection>
@@ -9631,7 +9640,13 @@ function BoostPanel({
               <input id="boost-message" {...FIELDS.sendBoost.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Run this one up…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
             {useFreeBoost ? (
-              <p className="mt-3 px-3 py-2.5 text-sm font-semibold">{tr("Free host boost — no charge. Featured on the station plus guaranteed play.")}</p>
+              <>
+                <p className="mt-3 px-3 py-2.5 text-sm font-semibold">{tr("Free host boost — no charge. Featured on the station plus guaranteed play.")}</p>
+                {/* The split still gets said on a free boost — with no
+                    charge there are no dollars to split, so it is stated
+                    plain, the same split a paid boost uses. */}
+                <p className="px-3 text-xs text-[var(--dim)]">{tr("Paid boosts: {a} keeps ({b}%), platform takes ({c}%).", { a: host?.name ?? "", b: hostPercent, c: platformPercent })}</p>
+              </>
             ) : (
             <div aria-label={tr("Boost split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
@@ -10489,11 +10504,19 @@ function BattleMatchup({
           />
           <div className="flex items-center py-6">
             <p className="text-sm text-[var(--dim)]">
-              {tr("{a} holds the {b} crown for now — this category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.", { a: champ.trackTitle, b: tr(battle.genre) })}</p>
+              {/* The champion fact itself lives in the Winners Circle
+                  above — said once. This line only carries what the
+                  matchup adds: what happens next. */}
+              {tr("This category needs one more song before the next battle starts. When another {b} track lands on the platform, it steps up as the challenger automatically.", { b: tr(battle.genre) })}</p>
           </div>
         </div>
       ) : (
-        <p className="mt-4 text-sm text-[var(--dim)]">{(() => { const inCat = tracks.filter((t) => !t.profileOnly && (t.genre || "Other") === battle.genre); const opted = inCat.filter((t) => t.battleOptIn).length; return inCat.length > 0 ? countLabel(inCat.length, "Crown open — {a} song here, {b} with battles on.", "Crown open — {a} songs here, {b} with battles on.", { a: inCat.length, b: opted }) : tr("No songs in this category yet."); })()}</p>
+        /* No champion and no challenger yet: the crown-open fact and
+           the song counts for this category are already stated in the
+           Winners Circle above — saying them again here was the
+           duplicate the 2026-12-16 artist check flagged. The heading
+           and its WAITING FOR A CHALLENGER line carry this section. */
+        null
       )}
       {champ && chall && myVote && (
         <p className="mt-3 text-xs text-[var(--dim)]">{tr("You voted for")} {myVote.trackId === champ.trackId ? champ.trackTitle : chall.trackTitle} {tr("in this matchup. When it ends, the winner stays champion and you can vote again on the next song.")}</p>
