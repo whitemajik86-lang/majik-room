@@ -446,7 +446,7 @@ function HowItWorks({
 function ThinSection({ title, icon, id, children }: { title: string; icon?: ReactNode; id?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <div id={id} className="relative z-10 mt-8 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))]">
+    <div id={id} className="relative z-20 mt-8 scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))]">
       {/* Scroll margins live on the BUTTON too, not just the wrapper:
           a tap/scroll targets the button itself, and without its own
           scroll-mt the heading lands flush at the top of the scroller,
@@ -458,8 +458,20 @@ function ThinSection({ title, icon, id, children }: { title: string; icon?: Reac
           intercepts these headings' taps, so the bottom margin must
           never collapse below a whole player, even before the
           --player-h measurement publishes (2026-12-16 bottom-sections
-          check). */}
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-11 w-full scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))] items-center gap-2 py-1 text-left">
+          check).
+          Stacking (2026-12-17): the live device browser STILL refused
+          taps on CATEGORY CHARTS / BATTLE HISTORY as covered — mid-
+          screen, player playing — while local Chromium at live scale
+          (12 artists, 33 tracks, 12 battles, real track playing) could
+          NOT reproduce any cover: elementFromPoint at the button's
+          center, text, icon and chevron always returns the button and
+          touch taps always flip it. So the heading is hardened
+          instead: the section rides at z-20 (above every in-flow
+          sibling layer in <main>, below only the header/player chrome
+          at z-30) and the button carries its OWN stacking context
+          (relative z-10 + touch-manipulation), so no ancestor,
+          sibling, or decorative layer can paint or hit-test over it. */}
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="relative z-10 flex min-h-11 w-full touch-manipulation scroll-mt-[calc(var(--app-header-h,8.625rem)+0.75rem)] scroll-mb-[calc(var(--player-h,10rem)+2rem+env(safe-area-inset-bottom))] items-center gap-2 py-1 text-left">
         {icon}
         <span className="font-display text-base">{title}</span>
         <ChevronDown size={16} className={`shrink-0 text-[var(--accent)] transition-transform ${open ? "rotate-180" : ""}`} />
