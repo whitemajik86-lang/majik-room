@@ -25,6 +25,11 @@ export const artists = sqliteTable("artists", {
   // submissions queue in `offline_submissions` and join the live queue
   // the next time the host goes live on the platform.
   acceptOfflineSubmissions: integer("accept_offline_submissions").notNull().default(1),
+  // Auto DJ queue fill (White, 2026-12-18): 1 = when this host's Auto DJ
+  // queue runs dry it refills from every song on the platform. Hosts can
+  // turn it off and run only their own queue. The founder's station
+  // always fills — his Auto DJ stays the way it is.
+  autoDjFillQueue: integer("auto_dj_fill_queue").notNull().default(1),
   // Host blessing (White, 2026-12-16): signing up as a host grants 5
   // free boosts, spent before any paid boost. Granted once ever —
   // cancel and rejoin does not grant again. Existing hosts (the

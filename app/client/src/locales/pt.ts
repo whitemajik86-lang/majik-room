@@ -1947,5 +1947,13 @@ const dict: Record<string, string> = {
  "Free host boost — no charge. Featured on the station plus guaranteed play.": "Boost grátis de anfitrião — sem cobrança. Destaque na estação mais reprodução garantida.",
  "Use 1 free boost on {a} — {b}": "Usar 1 boost grátis em {a} — {b}",
  "Your free boosts just ran out — try that boost again.": "Seus boosts grátis acabaram de acabar — tente esse boost de novo.",
+ "Auto DJ queue fill": "Preenchimento da fila do Auto DJ",
+ "On — when your queue runs out, Auto DJ pulls in music from the whole platform and keeps your station going.": "Ligado — quando sua fila acaba, o Auto DJ puxa música de toda a plataforma e mantém sua estação tocando.",
+ "Off — Auto DJ plays only your queue: your picks, submissions and boosts. When it runs out, the station stops there.": "Desligado — o Auto DJ toca apenas a sua fila: suas escolhas, envios e boosts. Quando ela acaba, a estação para ali.",
+ "Turn queue fill off": "Desligar o preenchimento da fila",
+ "Turn queue fill on": "Ligar o preenchimento da fila",
+ "(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.": "(pagaram por reprodução garantida), depois os envios, depois o resto em ordem — e quando a fila acaba, para ali. O preenchimento da fila está desligado, então o Auto DJ não vai puxar mais música. O Auto DJ roda no servidor — feche tudo e a estação continua passando de faixa em faixa sozinha. Os ouvintes podem sintonizar, conversar e pedir músicas o tempo todo.",
+ "Queue's worked through — when this track ends the station stops there. Add more to your queue, or turn queue fill on.": "A fila acabou — quando esta faixa terminar, a estação para ali. Adicione mais à sua fila, ou ligue o preenchimento da fila.",
+ "— guaranteed play — then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.": "— reprodução garantida — depois os envios, depois o resto em ordem. Quando a fila acaba, para ali — este anfitrião comanda a própria fila. Roda no servidor, então a estação toca sozinha sem nenhum navegador aberto.",
 };
 export default dict;

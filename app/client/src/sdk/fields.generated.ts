@@ -919,6 +919,18 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "max": 100
     }
   },
+  "setAutoDjFillQueue": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "enabled": {
+      "name": "enabled"
+    }
+  },
   "submitTrackToLive": {
     "hostArtistId": {
       "name": "hostArtistId",

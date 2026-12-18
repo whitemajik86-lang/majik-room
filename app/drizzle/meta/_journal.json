@@ -288,6 +288,13 @@
       "when": 1797444000000,
       "tag": "0041_host_free_boosts",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797624000000,
+      "tag": "0042_auto_dj_fill_queue",
+      "breakpoints": true
     }
   ]
 }

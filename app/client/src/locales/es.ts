@@ -1947,5 +1947,13 @@ const dict: Record<string, string> = {
  "Free host boost — no charge. Featured on the station plus guaranteed play.": "Impulso gratis de anfitrión — sin cargo. Destacado en la estación más reproducción garantizada.",
  "Use 1 free boost on {a} — {b}": "Usar 1 impulso gratis en {a} — {b}",
  "Your free boosts just ran out — try that boost again.": "Tus impulsos gratis se acaban de terminar — intenta ese impulso otra vez.",
+ "Auto DJ queue fill": "Relleno de cola de Auto DJ",
+ "On — when your queue runs out, Auto DJ pulls in music from the whole platform and keeps your station going.": "Activado — cuando tu cola se acaba, Auto DJ trae música de toda la plataforma y mantiene tu estación sonando.",
+ "Off — Auto DJ plays only your queue: your picks, submissions and boosts. When it runs out, the station stops there.": "Desactivado — Auto DJ reproduce solo tu cola: tus elecciones, envíos e impulsos. Cuando se acaba, la estación se detiene ahí.",
+ "Turn queue fill off": "Desactivar el relleno de cola",
+ "Turn queue fill on": "Activar el relleno de cola",
+ "(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.": "(pagaron por reproducción garantizada), luego los envíos, luego el resto en orden — y cuando la cola se acaba, se detiene ahí. El relleno de cola está desactivado, así que Auto DJ no traerá más música. Auto DJ corre en el servidor — cierra todo y la estación sigue pasando de canción en canción por sí sola. Los oyentes pueden sintonizar, chatear y pedir canciones todo el tiempo.",
+ "Queue's worked through — when this track ends the station stops there. Add more to your queue, or turn queue fill on.": "La cola se terminó — cuando esta canción acabe, la estación se detiene ahí. Agrega más a tu cola, o activa el relleno de cola.",
+ "— guaranteed play — then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.": "— reproducción garantizada — luego los envíos, luego el resto en orden. Cuando la cola se acaba, se detiene ahí — este anfitrión maneja su propia cola. Corre en el servidor, así que la estación suena por sí sola sin ningún navegador abierto.",
 };
 export default dict;

@@ -8642,7 +8642,7 @@ function LiveRoom({
             </span>
           }
         >
-          {session.autoDj && <p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. It runs on the server, so the station keeps playing even with no browser open.")}</p>}
+          {session.autoDj && (() => { const roomHost = artists.find((a) => a.id === session.hostArtistId); const roomFillOn = !roomHost || roomHost.isFounder || roomHost.autoDjFillQueue; return (<p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {roomFillOn ? tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. It runs on the server, so the station keeps playing even with no browser open.") : tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.")}</p>); })()}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing queued yet — submit a track and get it in line.")}</p>}
           <ul className="mt-2 space-y-1.5">
             {session.queue.filter((q) => !q.isCurrent && !q.played).map((q) => (
@@ -8849,6 +8849,11 @@ function GoLivePanel({
     onSuccess: () => { setError(""); invalidate(); },
     onError: onErr,
   });
+  const autoDjFillMut = useMutation({
+    mutationFn: async (enabled: boolean) => api.setAutoDjFillQueue({ hostArtistId: host?.id ?? 0, enabled }),
+    onSuccess: () => { setError(""); invalidate(); },
+    onError: onErr,
+  });
 
   // Auto DJ driver for the console: a silent metadata probe learns the
   // current track's duration so this console can move the station on when
@@ -9025,7 +9030,7 @@ function GoLivePanel({
                 {session.autoDj ? (
                   <>
                     <p className="mt-1 text-sm text-[#e8d9cf]">
-                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.")}</p>
+                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {(!host || host.isFounder || host.autoDjFillQueue) ? tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.") : tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.")}</p>
                     {(() => {
                       const upNext = session.queue
                         .filter((q) => !q.isCurrent && !q.played)
@@ -9033,7 +9038,7 @@ function GoLivePanel({
                       return upNext ? (
                         <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Up next when this track ends:")} <span className="font-bold text-white">{upNext.trackTitle ?? tr("a track")}</span>{upNext.boostTotalCents > 0 ? <> {tr("— boosted")} {money(upNext.boostTotalCents)}{tr(", plays first")}</> : upNext.isSubmission ? <> {tr("— a submission, must play")}</> : ""}.</p>
                       ) : (
-                        <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Queue's worked through — when this track ends, Auto DJ pulls in more music and keeps going.")}</p>
+                        <p className="mt-1 text-sm text-[#e8d9cf]">{(!host || host.isFounder || host.autoDjFillQueue) ? tr("Queue's worked through — when this track ends, Auto DJ pulls in more music and keeps going.") : tr("Queue's worked through — when this track ends the station stops there. Add more to your queue, or turn queue fill on.")}</p>
                       );
                     })()}
                     <button type="button" onClick={() => { setError(""); autoDjMut.mutate(false); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
@@ -9049,6 +9054,26 @@ function GoLivePanel({
                       <Bot size={15} /> {autoDjMut.isPending ? tr("Turning on…") : tr("Turn on Auto DJ")}
                     </button>
                   </>
+                )}
+                {host && !host.isFounder && (
+                  <div className="mt-4">
+                    <p className="text-sm font-bold text-white">{tr("Auto DJ queue fill")}</p>
+                    {host.autoDjFillQueue ? (
+                      <>
+                        <p className="mt-1 text-sm text-[#e8d9cf]">{tr("On — when your queue runs out, Auto DJ pulls in music from the whole platform and keeps your station going.")}</p>
+                        <button type="button" onClick={() => { setError(""); autoDjFillMut.mutate(false); }} disabled={autoDjFillMut.isPending} className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                          {autoDjFillMut.isPending ? tr("Saving…") : tr("Turn queue fill off")}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Off — Auto DJ plays only your queue: your picks, submissions and boosts. When it runs out, the station stops there.")}</p>
+                        <button type="button" onClick={() => { setError(""); autoDjFillMut.mutate(true); }} disabled={autoDjFillMut.isPending} className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                          {autoDjFillMut.isPending ? tr("Saving…") : tr("Turn queue fill on")}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </LiveSection>
 

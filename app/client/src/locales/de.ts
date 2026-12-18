@@ -1947,5 +1947,13 @@ const dict: Record<string, string> = {
  "Free host boost — no charge. Featured on the station plus guaranteed play.": "Kostenloser Host-Boost — keine Gebühr. Ganz oben auf der Station plus garantierter Play.",
  "Use 1 free boost on {a} — {b}": "1 kostenlosen Boost auf {a} nutzen — {b}",
  "Your free boosts just ran out — try that boost again.": "Deine kostenlosen Boosts sind gerade ausgegangen — versuch den Boost noch einmal.",
+ "Auto DJ queue fill": "Auto-DJ-Warteschlangenfüllung",
+ "On — when your queue runs out, Auto DJ pulls in music from the whole platform and keeps your station going.": "Ein — wenn deine Warteschlange leer ist, holt Auto DJ Musik von der ganzen Plattform und hält deine Station am Laufen.",
+ "Off — Auto DJ plays only your queue: your picks, submissions and boosts. When it runs out, the station stops there.": "Aus — Auto DJ spielt nur deine Warteschlange: deine Auswahl, Einsendungen und Boosts. Wenn sie leer ist, stoppt die Station dort.",
+ "Turn queue fill off": "Warteschlangenfüllung ausschalten",
+ "Turn queue fill on": "Warteschlangenfüllung einschalten",
+ "(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.": "(sie haben für garantierte Wiedergabe bezahlt), dann Einsendungen, dann der Rest in Reihenfolge — und wenn die Warteschlange leer ist, stoppt es dort. Die Warteschlangenfüllung ist aus, also holt Auto DJ keine weitere Musik. Auto DJ läuft auf dem Server — schließe alles und die Station wechselt trotzdem von Song zu Song. Hörer können die ganze Zeit einschalten, chatten und Songs wünschen.",
+ "Queue's worked through — when this track ends the station stops there. Add more to your queue, or turn queue fill on.": "Warteschlange durchgespielt — wenn dieser Song endet, stoppt die Station dort. Füge mehr zu deiner Warteschlange hinzu oder schalte die Warteschlangenfüllung ein.",
+ "— guaranteed play — then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.": "— garantierte Wiedergabe — dann Einsendungen, dann der Rest in Reihenfolge. Wenn die Warteschlange leer ist, stoppt es dort — dieser Host führt seine eigene Warteschlange. Es läuft auf dem Server, also spielt die Station von allein, ohne offenen Browser.",
 };
 export default dict;

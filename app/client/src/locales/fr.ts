@@ -1947,5 +1947,13 @@ const dict: Record<string, string> = {
  "Free host boost — no charge. Featured on the station plus guaranteed play.": "Boost gratuit d'hôte — sans frais. En avant sur la station plus lecture garantie.",
  "Use 1 free boost on {a} — {b}": "Utiliser 1 boost gratuit sur {a} — {b}",
  "Your free boosts just ran out — try that boost again.": "Tes boosts gratuits viennent de s'épuiser — réessaie ce boost.",
+ "Auto DJ queue fill": "Remplissage de la file Auto DJ",
+ "On — when your queue runs out, Auto DJ pulls in music from the whole platform and keeps your station going.": "Activé — quand votre file est épuisée, Auto DJ puise de la musique dans toute la plateforme et fait tourner votre station.",
+ "Off — Auto DJ plays only your queue: your picks, submissions and boosts. When it runs out, the station stops there.": "Désactivé — Auto DJ ne joue que votre file : vos choix, vos envois et vos boosts. Quand elle est épuisée, la station s'arrête là.",
+ "Turn queue fill off": "Désactiver le remplissage de la file",
+ "Turn queue fill on": "Activer le remplissage de la file",
+ "(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.": "(ils ont payé pour une diffusion garantie), puis les envois, puis le reste dans l'ordre — et quand la file est épuisée, tout s'arrête là. Le remplissage de la file est désactivé, donc Auto DJ ne puisera pas plus de musique. Auto DJ tourne sur le serveur — fermez tout et la station continue de passer d'un titre à l'autre toute seule. Les auditeurs peuvent écouter, discuter et demander des titres tout le long.",
+ "Queue's worked through — when this track ends the station stops there. Add more to your queue, or turn queue fill on.": "La file est épuisée — quand ce titre se termine, la station s'arrête là. Ajoutez-en à votre file, ou activez le remplissage de la file.",
+ "— guaranteed play — then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.": "— diffusion garantie — puis les envois, puis le reste dans l'ordre. Quand la file est épuisée, tout s'arrête là — cet hôte gère sa propre file. Ça tourne sur le serveur, donc la station joue toute seule sans navigateur ouvert.",
 };
 export default dict;

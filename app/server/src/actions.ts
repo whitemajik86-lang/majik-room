@@ -320,6 +320,9 @@ const artistOut = z.object({
   // whether they take submissions while offline, and their caps
   // (null = no limit on that one).
   acceptOfflineSubmissions: z.boolean(),
+  // Auto DJ queue fill (White, 2026-12-18): whether this host lets Auto
+  // DJ refill their queue from the whole platform when it runs dry.
+  autoDjFillQueue: z.boolean(),
   maxSubmissions: z.number().nullable(),
   maxSubmissionsPerListenerPerDay: z.number().nullable(),
   followerCount: z.number(),
@@ -1902,6 +1905,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       liveTitle: a.liveTitle ?? "",
       liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
       acceptOfflineSubmissions: a.acceptOfflineSubmissions === 1,
+      autoDjFillQueue: a.autoDjFillQueue === 1,
       maxSubmissions: a.maxSubmissions ?? null,
       maxSubmissionsPerListenerPerDay: a.maxSubmissionsPerListenerPerDay ?? null,
       followerCount: followerNames.length,
@@ -3620,7 +3624,19 @@ async function runAutoDjAdvance(
   let items = await loadItems();
   let unplayed = items.filter((i) => i.played !== 1);
 
+  // Queue fill is the host's choice (White, 2026-12-18): a host can turn
+  // Auto DJ's platform refill off and run only their own queue — their
+  // picks, submissions and boosts, which are already in the queue and
+  // are never gated here. The founder's station always fills: his Auto
+  // DJ stays the way it is.
+  let mayFillQueue = true;
   if (unplayed.length === 0) {
+    const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, session.hostArtistId)).limit(1);
+    const hostRow = hostRows[0];
+    mayFillQueue = !hostRow || hostRow.isFounder === 1 || hostRow.autoDjFillQueue === 1;
+  }
+
+  if (unplayed.length === 0 && mayFillQueue) {
     // Refill from the platform: EVERY song not already in this queue
     // (White's rule, 2026-12-17 — Auto DJ shuffles through all songs on
     // the platform, no top-12, no host-first or most-played picking).
@@ -5908,6 +5924,29 @@ export const Actions = {
           maxSubmissions: args.maxSubmissions,
           maxSubmissionsPerListenerPerDay: args.maxSubmissionsPerListenerPerDay,
         })
+        .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setAutoDjFillQueue: defineAction({
+    description: "Lets a host choose whether Auto DJ refills their queue from every song on the platform when it runs dry (on), or plays only their own queue — their picks, submissions and boosts — and stops at the end (off). On by default. The founder's station always fills regardless of this setting.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      enabled: z.boolean(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts run Auto DJ — become a host first.");
+      await db
+        .update(schema.artists)
+        .set({ autoDjFillQueue: args.enabled ? 1 : 0 })
         .where(eq(schema.artists.id, args.hostArtistId));
       ctx.invalidateQueries();
       return { ok: true };
