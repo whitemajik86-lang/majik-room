@@ -47,8 +47,8 @@ const COMMUNITY_DEFAULT_PIN = "Welcome home — AI music has a home with us. —
 // so a typo can't invent a 23rd battle category.
 const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"] as const;
 // Plain decimal MB, same math the upload form shows the artist —
-// "25 MB" means 25,000,000 bytes on both sides, no surprise gap.
-const MAX_AUDIO_BYTES = 25_000_000;
+// "60 MB" means 60,000,000 bytes on both sides, no surprise gap.
+const MAX_AUDIO_BYTES = 60_000_000;
 const MAX_IMAGE_BYTES = 8_000_000;
 // Auto DJ anti-grief: a listener-driven advance only lands once the
 // current track has had a real chance to play (the server stores no
@@ -114,7 +114,7 @@ function requireUploadFile(file: { dataBase64: string; mimeType: string }, kind:
     const mb = (size / 1_000_000).toFixed(1);
     throw new Error(
       kind === "audio"
-        ? `This song file is ${mb} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.`
+        ? `This song file is ${mb} MB — the limit is 60 MB. Export a smaller copy and upload that.`
         : `This picture is ${mb} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.`,
     );
   }

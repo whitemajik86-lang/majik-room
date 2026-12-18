@@ -5706,7 +5706,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
     if (!genre) errs.genre = tr("Tap a category — every song needs one, it's your battle category.");
     if (!audioFile) errs.audio = tr("Pick the audio file first.");
     else if (!isAudioFile(audioFile)) errs.audio = tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).");
-    else if (audioFile.size > 25_000_000) errs.audio = tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (audioFile.size / 1_000_000).toFixed(1) });
+    else if (audioFile.size > 60_000_000) errs.audio = tr("This song file is {a} MB — the limit is 60 MB. Export a smaller copy and upload that.", { a: (audioFile.size / 1_000_000).toFixed(1) });
     if (coverFile && !isImageFile(coverFile)) errs.cover = tr("That file isn't a picture — upload an image file (JPG, PNG…).");
     else if (coverFile && coverFile.size > 8_000_000) errs.cover = tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (coverFile.size / 1_000_000).toFixed(1) });
     if (!rightsConfirmed) errs.rights = tr("Confirm you own this music or have the rights to upload it — no copyrighted music allowed.");
@@ -5764,11 +5764,11 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
           </div>
           <div>
             <label htmlFor="upload-audio" className="text-sm font-medium">{tr("Audio file")}</label>
-            <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Song file — MP3, WAV, M4A and other audio, up to 25 MB. MP3 or M4A fits best — WAV files are usually too big.")}</p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Song file — MP3, WAV, M4A and other audio, up to 60 MB. WAV welcome.")}</p>
             {/* No accept attribute on purpose: accept="audio/*" makes
                 iOS gray out real MP3s from iCloud/Files. Validation
                 happens on pick + submit (isAudioFile) and server-side. */}
-            <input id="upload-audio" type="file" onChange={(e) => { const f = e.target.files?.[0] ?? null; setAudioFile(f); setFieldErrors((prev) => ({ ...prev, audio: f && !isAudioFile(f) ? tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).") : f && f.size > 25_000_000 ? tr("This song file is {a} MB — the limit is 25 MB. Export it as MP3 or M4A (WAV files are huge) and upload that copy.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            <input id="upload-audio" type="file" onChange={(e) => { const f = e.target.files?.[0] ?? null; setAudioFile(f); setFieldErrors((prev) => ({ ...prev, audio: f && !isAudioFile(f) ? tr("That file isn't audio — upload a song file (MP3, WAV, M4A…).") : f && f.size > 60_000_000 ? tr("This song file is {a} MB — the limit is 60 MB. Export a smaller copy and upload that.", { a: (f.size / 1_000_000).toFixed(1) }) : undefined })); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
             {audioFile && <p className="mt-1 text-xs text-[var(--dim)]">{audioFile.name} · {(audioFile.size / 1_000_000).toFixed(1)} {tr("MB")}</p>}
             {fieldErrors.audio && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.audio}</p>}
           </div>
