@@ -3527,15 +3527,59 @@ async function computeShowResults(
   };
 }
 
+// Fair-random order (White's rule, 2026-12-17): shuffle each artist's
+// songs, then deal them out round-robin — one from each artist in turn,
+// artist order shuffled too — so no artist's songs clump into a block.
+// With a single artist in the list it is just that artist's songs
+// shuffled, and every call deals a fresh mix.
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i]!;
+    arr[i] = arr[j]!;
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function fairRandomOrder<T extends { artistId: number }>(list: T[]): T[] {
+  const byArtist = new Map<number, T[]>();
+  for (const item of list) {
+    const group = byArtist.get(item.artistId) ?? [];
+    group.push(item);
+    byArtist.set(item.artistId, group);
+  }
+  const groups = [...byArtist.values()];
+  for (const g of groups) shuffleInPlace(g);
+  shuffleInPlace(groups);
+  const out: T[] = [];
+  let dealt = true;
+  while (dealt) {
+    dealt = false;
+    for (const g of groups) {
+      const next = g.shift();
+      if (next !== undefined) {
+        out.push(next);
+        dealt = true;
+      }
+    }
+  }
+  return out;
+}
+
 // Auto DJ: moves a live session to its next track with nobody at the controls.
 // Order of play: tracks boosted on this station first (highest boost total
 // first — a boost is guaranteed play), then listener submissions (the
 // must-play fairness rule), then the rest of the queue in queue order. When
 // the queue runs dry, Auto DJ refills it from the platform — boosted tracks
-// for this station, then the host's own tracks, then the most-played tracks —
-// and when there is nothing new to add it starts the queue over, so the
-// station never goes silent while Auto DJ is on. Returns true when a track
-// is playing after the advance.
+// for this station stay at the front in boost order, and the rest of the
+// refill (picked by the host's own tracks, then the most-played tracks) is
+// dealt out fair-random, each artist's songs shuffled and spread round-robin
+// across artists so nobody's songs stack up in a block. When there is
+// nothing new to add it starts the queue over, re-dealing the restarted
+// songs the same fair-random way so every cycle plays in a fresh mix, and
+// the station never goes silent while Auto DJ is on. Returns true when a
+// track is playing after the advance.
 async function runAutoDjAdvance(
   ctx: Ctx,
   session: { id: number; hostArtistId: number; currentQueueItemId: number | null },
@@ -3589,8 +3633,13 @@ async function runAutoDjAdvance(
           a.id - b.id,
       )
       .slice(0, 12);
+    // Boosted picks keep the front in boost order (guaranteed play is
+    // not negotiable); the rest of the refill is dealt fair-random so
+    // one artist's songs don't land in a block.
+    const boostedPicks = pool.filter((t) => (boostByTrack.get(t.id) ?? 0) > 0);
+    const orderedPool = [...boostedPicks, ...fairRandomOrder(pool.filter((t) => (boostByTrack.get(t.id) ?? 0) <= 0))];
     let order = items.length;
-    for (const t of pool) {
+    for (const t of orderedPool) {
       await db
         .insert(schema.liveQueueItems)
         .values({ sessionId: session.id, trackId: t.id, sortOrder: order++, played: 0, submittedBy: "Auto DJ", isSubmission: 0 });
@@ -3611,7 +3660,24 @@ async function runAutoDjAdvance(
         .update(schema.liveQueueItems)
         .set({ played: 0 })
         .where(and(eq(schema.liveQueueItems.sessionId, session.id), eq(schema.liveQueueItems.isSubmission, 0)));
-      unplayed = restartable;
+      // Fresh mix for the new cycle: re-deal the restarted items
+      // fair-random into the sortOrder slots they already held, so the
+      // same order never repeats. Submission items keep their state
+      // and sortOrder untouched.
+      const restartTracks = await db.select().from(schema.tracks);
+      const artistByTrack = new Map(restartTracks.map((t) => [t.id, t.artistId]));
+      const redealt = fairRandomOrder(restartable.map((i) => ({ item: i, artistId: artistByTrack.get(i.trackId) ?? 0 })));
+      const slots = restartable.map((i) => i.sortOrder).sort((a, b) => a - b);
+      unplayed = [];
+      for (let k = 0; k < redealt.length; k++) {
+        const entry = redealt[k]!;
+        const slot = slots[k]!;
+        await db
+          .update(schema.liveQueueItems)
+          .set({ sortOrder: slot })
+          .where(eq(schema.liveQueueItems.id, entry.item.id));
+        unplayed.push({ ...entry.item, sortOrder: slot });
+      }
     }
   }
 
