@@ -30,6 +30,13 @@ export const artists = sqliteTable("artists", {
   // turn it off and run only their own queue. The founder's station
   // always fills — his Auto DJ stays the way it is.
   autoDjFillQueue: integer("auto_dj_fill_queue").notNull().default(1),
+  // Stripe Connect (2026-12-18): the artist's ONE Express account, where
+  // their 90% shares land when they cash out. Null until they connect.
+  // stripePayoutsEnabled mirrors Stripe's payouts_enabled for the
+  // account; the status action refreshes it live from Stripe, and the
+  // account.updated webhook keeps it warm between visits.
+  stripeConnectAccountId: text("stripe_connect_account_id"),
+  stripePayoutsEnabled: integer("stripe_payouts_enabled").notNull().default(0),
   // Host blessing (White, 2026-12-16): signing up as a host grants 5
   // free boosts, spent before any paid boost. Granted once ever —
   // cancel and rejoin does not grant again. Existing hosts (the
@@ -160,6 +167,8 @@ export const tips = sqliteTable("tips", {
   paymentStatus: text("payment_status").notNull().default("ledger"),
   stripeSessionId: text("stripe_session_id"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
+  // The payout that claimed this row (see payouts). Null = not cashed out.
+  payoutId: integer("payout_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -183,6 +192,8 @@ export const boosts = sqliteTable("boosts", {
   paymentStatus: text("payment_status").notNull().default("ledger"),
   stripeSessionId: text("stripe_session_id"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
+  // The payout that claimed this row (see payouts). Null = not cashed out.
+  payoutId: integer("payout_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -266,9 +277,31 @@ export const shopOrders = sqliteTable("shop_orders", {
   paymentStatus: text("payment_status").notNull().default("ledger"),
   stripeSessionId: text("stripe_session_id"),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
+  // The payout that claimed this row (see payouts). Null = not cashed out.
+  payoutId: integer("payout_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
+});
+
+// One cash-out: an artist taps Cash out, the server claims every unpaid
+// 'paid' tip/boost/shop row that is theirs by stamping payout_id, and a
+// Stripe Transfer sends the total to their connected Express account.
+// 'pending' only while the transfer call is in flight; 'completed' once
+// Stripe confirms; 'failed' releases the claim (rows go back to unpaid)
+// so money is never lost or paid twice.
+export const payouts = sqliteTable("payouts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  stripeTransferId: text("stripe_transfer_id"),
+  status: text("status", { enum: ["pending", "completed", "failed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 });
 
 export const liveSessions = sqliteTable("live_sessions", {

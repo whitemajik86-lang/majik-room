@@ -881,7 +881,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
             </div>
           </div>
           {role === "host" && (
-            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. No charge today — billing starts when Stripe is connected. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
+            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
           )}
           <div>
             <label htmlFor="home-signup-email" className="text-[13px] font-medium">{tr("Email")}</label>
@@ -3812,7 +3812,7 @@ function ArtistsTab({
       </ul>
 
       <h3 id="artists-shop" className="font-display mt-10 flex scroll-mt-[calc(var(--app-header-h,8.625rem)+1rem)] scroll-mb-[calc(var(--player-h,0px)+1rem)] items-center gap-2 text-base"><ShoppingBag size={18} className="text-[var(--accent)]" /> {tr("SHOP")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Music downloads and merch from every artist — each item carries the artist's own price. No card is charged today — recorded in the ledger until Stripe is connected.")}</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Music downloads and merch from every artist — each item carries the artist's own price. Checkout runs through Stripe — your card is charged when you confirm there.")}</p>
       {shopProducts.filter((p) => p.active).length === 0 ? (
         <p className="mt-3 text-sm text-[var(--dim)]">{tr("Nothing in the shop yet.")}</p>
       ) : (
@@ -5237,6 +5237,7 @@ function ProfileView({
           <h3 className="font-display text-lg">{tr("YOUR STATS")}</h3>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your money figures below are yours alone. Plays and followers are public on your profile, same as every artist.")}</p>
           <MoneySummary artist={artist} data={data} onOpenTab={setActiveTab} />
+          <GetPaidSection artist={artist} />
           <p className="mt-3 text-sm text-[#cfcfd4]">
             {countLabel(artist.trackCount, "Your {a} song is hosted here free — uploading never costs anything.", "All {a} of your songs are hosted here free — uploading never costs anything.")}{" "}
             {tr("The $2.99/month Host plan is separate: it only pays for running your own live station, never for putting songs up.")}
@@ -5960,8 +5961,8 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("FREE HOST MONTH")}</h3>
         {freeBoostsLine}
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” is free this month — a gift from the founder. Free until")} {freeEnds}{tr(". After that, the")} {price}/month Host plan applies — no charge today, billing starts when Stripe is connected.</p>
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("There is no paid plan to cancel yet, so there is nothing to cancel here. On {a} this rolls onto the {b}/month Host plan (still no charge until Stripe is connected) and a Cancel host plan button appears right here. Want hosting ended before then? Ask the founder to revoke the free month.", { a: freeEnds, b: price })}</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” is free this month — a gift from the founder. Free until")} {freeEnds}{tr(". After that, the")} {price}/month Host plan applies — billing runs through Stripe.</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("There is no paid plan to cancel yet, so there is nothing to cancel here. On {a} this rolls onto the {b}/month Host plan (billing runs through Stripe) and a Cancel host plan button appears right here. Want hosting ended before then? Ask the founder to revoke the free month.", { a: freeEnds, b: price })}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
         {liveSub && (confirmCancelId === liveSub.id ? (
           <span className="mt-3 flex flex-wrap gap-2">
@@ -6252,7 +6253,7 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
         <span className="text-sm font-semibold">{tr("Total kept")}</span>
       </p>
       <p className="mt-1 text-xs text-[var(--dim)]">{tr("Tips, boosts and shop sales — you keep 90% of each, the platform takes 10%.")}</p>
-      <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Ledger-only for now — no card is charged and payouts start once Stripe is connected.")}</p>
+      <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Stripe is connected — sales charge for real, and your 90% share pays out when you cash out.")}</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {rows.map((row) => (
           <button
@@ -6271,6 +6272,117 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
   );
 }
 
+// GET PAID — the owner's Stripe Connect block in their own Stats tab.
+// The server owns every fact here (getMyPayoutStatus): whether Stripe
+// is connected, whether payouts are on, what's still owed from really
+// paid rows, and what's already been cashed out. This section only
+// shows the artist's current state in plain words and offers the one
+// next tap. The founder never connects — his share lands in the
+// platform Stripe account, and he gets that one line instead.
+function GetPaidSection({ artist }: { artist: Artist }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const [sentCents, setSentCents] = useState<number | null>(null);
+  const status = useQuery({
+    queryKey: ["myPayoutStatus", artist.id],
+    queryFn: () => api.getMyPayoutStatus({}),
+  });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["myPayoutStatus", artist.id] });
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+  };
+  const connect = useMutation({
+    mutationFn: () => api.startConnectOnboarding({}),
+    onSuccess: (result) => {
+      setError("");
+      if (result.url) {
+        window.location.href = result.url;
+        return;
+      }
+      if (result.message) setError(tr(result.message));
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That didn't go through — try again.")),
+  });
+  const cashOut = useMutation({
+    mutationFn: () => api.cashOut({}),
+    onSuccess: (result) => {
+      setError("");
+      setSentCents(result.amountCents);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That cash out didn't go through — try again.")),
+  });
+
+  const data = status.data;
+  return (
+    <div className="mt-4 p-4">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("GET PAID")}</p>
+      {status.isLoading && <p className="mt-1 text-sm text-[var(--dim)]">{tr("Checking your payout setup…")}</p>}
+      {status.isError && !data && (
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your payout setup didn't load — reopen this tab to try again.")}</p>
+      )}
+      {data?.founder && (
+        <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Your share lands in the platform Stripe account.")}</p>
+      )}
+      {data && !data.founder && !data.connected && (
+        <>
+          <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Stripe pays your 90% straight to your bank. Connect once to turn it on.")}</p>
+          <button
+            type="button"
+            onClick={() => connect.mutate()}
+            disabled={connect.isPending}
+            className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+          >
+            {connect.isPending ? tr("Opening Stripe…") : tr("Connect Stripe to get paid")}
+          </button>
+        </>
+      )}
+      {data && !data.founder && data.connected && !data.payoutsEnabled && (
+        <>
+          <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Your Stripe is connected — finish the setup so payouts can turn on.")}</p>
+          <button
+            type="button"
+            onClick={() => connect.mutate()}
+            disabled={connect.isPending}
+            className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+          >
+            {connect.isPending ? tr("Opening Stripe…") : tr("Finish Stripe setup")}
+          </button>
+        </>
+      )}
+      {data && !data.founder && data.payoutsEnabled && (
+        <>
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+            <span className="font-display text-3xl text-[var(--accent)]">{money(data.owedCents)}</span>
+            <span className="text-sm font-semibold">{tr("Ready to cash out")}</span>
+          </p>
+          {sentCents != null && (
+            <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Sent — {a} is on its way to your bank.", { a: money(sentCents) })}</p>
+          )}
+          {data.owedCents >= 100 ? (
+            <button
+              type="button"
+              onClick={() => cashOut.mutate()}
+              disabled={cashOut.isPending}
+              className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+            >
+              {cashOut.isPending ? tr("Sending…") : tr("Cash out")}
+            </button>
+          ) : (
+            <p className="mt-1 text-sm text-[var(--dim)]">
+              {data.owedCents <= 0
+                ? tr("Nothing to cash out yet — paid tips, boosts and shop sales land here.")
+                : tr("Cash out starts at $1.00 — the rest stays here waiting for you.")}
+            </p>
+          )}
+          <p className="mt-2 text-sm text-[var(--dim)]">{tr("Paid out so far: {a}", { a: money(data.paidOutCents) })}</p>
+        </>
+      )}
+      {error && <p className="mt-2 text-sm font-semibold text-[#ff8f9d]">{error}</p>}
+    </div>
+  );
+}
+
 function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips: Tip[]; tipSplit: Platform["tipSplit"] }) {
   const mine = tips.filter((t) => t.artistId === artist.id);
   const gross = mine.reduce((s, t) => s + t.amountCents, 0);
@@ -6285,7 +6397,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
         <span><span className="font-display text-lg">{mine.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{pluralNoun(mine.length, "Tip", "Tips")}</span></span>
       </div>
       {mine.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No tips yet. When a listener tips you or one of your tracks, it shows up here with its split. Real payouts start once Stripe is connected.")}</p>
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No tips yet. When a listener tips you or one of your tracks, it shows up here with its split.")}</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {mine.map((tip) => (
@@ -7449,7 +7561,7 @@ function LiveTab({
       {!myStation && (
         <div className="mt-8">
           <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, no charge today — billing starts when Stripe is connected — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
           <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
           </button>

@@ -295,6 +295,13 @@
       "when": 1797624000000,
       "tag": "0042_auto_dj_fill_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797630000000,
+      "tag": "0043_stripe_connect_payouts",
+      "breakpoints": true
     }
   ]
 }

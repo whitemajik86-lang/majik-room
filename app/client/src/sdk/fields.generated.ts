@@ -931,6 +931,9 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "name": "enabled"
     }
   },
+  "startConnectOnboarding": {},
+  "getMyPayoutStatus": {},
+  "cashOut": {},
   "submitTrackToLive": {
     "hostArtistId": {
       "name": "hostArtistId",

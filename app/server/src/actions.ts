@@ -3,7 +3,15 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } fr
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
 import { detectLang, hasLetters, translateText } from "./translate";
-import { cancelStripeSubscription, createCheckoutSession, paymentsEnabled } from "./stripe";
+import {
+  cancelStripeSubscription,
+  createAccountLink,
+  createCheckoutSession,
+  createConnectAccount,
+  createTransfer,
+  getConnectAccount,
+  paymentsEnabled,
+} from "./stripe";
 
 const fileInput = z.object({
   dataBase64: z.string().min(1).max(40_000_000),
@@ -222,6 +230,81 @@ function tipSplitForRow(row: { amountCents: number; platformFeeCents: number; ar
     return splitTip(row.amountCents);
   }
   return { platformFeeCents: row.platformFeeCents, artistShareCents: row.artistShareCents };
+}
+
+// ---- Stripe Connect payouts ----
+// "Owed" is the artist's share of money that REALLY moved: rows the
+// Stripe webhook wrote with paymentStatus 'paid', not yet claimed by a
+// payout (payout_id null). The split math is exactly the platform's own
+// — tipSplitForRow for tips (recipient: tips.artistId), boostSplitForRow
+// for boosts (recipient: boosts.hostArtistId, the host whose station was
+// boosted), shopSplitForRow for shop orders (seller: the artist who owns
+// the product). 'ledger' rows were never charged and 'free' boosts are
+// $0, so neither can ever pay out.
+const PAYOUT_MIN_CENTS = 100; // $1.00
+
+async function loadOwedRows(db: Db, artistId: number) {
+  const tipRows = await db
+    .select()
+    .from(schema.tips)
+    .where(and(eq(schema.tips.artistId, artistId), eq(schema.tips.paymentStatus, "paid"), isNull(schema.tips.payoutId)));
+  const boostRows = await db
+    .select()
+    .from(schema.boosts)
+    .where(
+      and(eq(schema.boosts.hostArtistId, artistId), eq(schema.boosts.paymentStatus, "paid"), isNull(schema.boosts.payoutId)),
+    );
+  const ownProducts = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.artistId, artistId));
+  const ownProductIds = ownProducts.map((p) => p.id);
+  const shopRows = ownProductIds.length
+    ? await db
+        .select()
+        .from(schema.shopOrders)
+        .where(
+          and(
+            inArray(schema.shopOrders.productId, ownProductIds),
+            eq(schema.shopOrders.paymentStatus, "paid"),
+            isNull(schema.shopOrders.payoutId),
+          ),
+        )
+    : [];
+  const owedCents =
+    tipRows.reduce((sum, t) => sum + tipSplitForRow(t).artistShareCents, 0) +
+    boostRows.reduce((sum, b) => sum + boostSplitForRow(b).hostShareCents, 0) +
+    shopRows.reduce((sum, o) => sum + shopSplitForRow(o).artistShareCents, 0);
+  return { tipRows, boostRows, shopRows, owedCents };
+}
+
+/** Total of this artist's completed cash-outs, ever. */
+async function loadPaidOutCents(db: Db, artistId: number): Promise<number> {
+  const rows = await db
+    .select()
+    .from(schema.payouts)
+    .where(and(eq(schema.payouts.artistId, artistId), eq(schema.payouts.status, "completed")));
+  return rows.reduce((sum, p) => sum + p.amountCents, 0);
+}
+
+/**
+ * Whether Stripe says this artist can receive payouts right now. Live
+ * from Stripe when an account exists (authoritative over the stored
+ * flag, and the stored flag is refreshed to match); a Stripe hiccup
+ * falls back to the stored flag instead of breaking the money page.
+ */
+async function refreshPayoutsEnabled(db: Db, artist: typeof schema.artists.$inferSelect): Promise<boolean> {
+  if (!artist.stripeConnectAccountId) return false;
+  try {
+    const live = await getConnectAccount(artist.stripeConnectAccountId);
+    const enabled = live.payoutsEnabled ? 1 : 0;
+    if (enabled !== artist.stripePayoutsEnabled) {
+      await db
+        .update(schema.artists)
+        .set({ stripePayoutsEnabled: enabled })
+        .where(eq(schema.artists.id, artist.id));
+    }
+    return live.payoutsEnabled;
+  } catch {
+    return artist.stripePayoutsEnabled === 1;
+  }
 }
 
 const REACTION_TYPES = ["fire", "love", "hype", "respect"] as const;
@@ -4019,6 +4102,21 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     await db.update(schema.tips).set({ paymentStatus: "refunded" }).where(eq(schema.tips.stripePaymentIntentId, paymentIntentId));
     await db.update(schema.boosts).set({ paymentStatus: "refunded" }).where(eq(schema.boosts.stripePaymentIntentId, paymentIntentId));
     await db.update(schema.shopOrders).set({ paymentStatus: "refunded" }).where(eq(schema.shopOrders.stripePaymentIntentId, paymentIntentId));
+    return;
+  }
+
+  if (type === "account.updated") {
+    // A connected artist finished (or changed) their Stripe setup:
+    // keep the stored payouts flag warm. The payout status action
+    // refreshes live from Stripe anyway, so this is only a cache — and
+    // the dashboard webhook endpoint needs 'account.updated' added to
+    // its events before Stripe will ever send it.
+    const accountId = str(obj.id);
+    if (!accountId) return;
+    await db
+      .update(schema.artists)
+      .set({ stripePayoutsEnabled: obj.payouts_enabled === true ? 1 : 0 })
+      .where(eq(schema.artists.stripeConnectAccountId, accountId));
   }
 }
 
@@ -5950,6 +6048,173 @@ export const Actions = {
         .where(eq(schema.artists.id, args.hostArtistId));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  startConnectOnboarding: defineAction({
+    description: "Starts (or resumes) Stripe Connect onboarding for the signed-in artist's own payout account: creates their one Express account the first time, saves its id, and returns a fresh Stripe-hosted setup link. The founder never connects — his money already lands in the platform Stripe account, so he gets that in plain words and no link.",
+    request: z.object({}),
+    response: z.object({
+      url: z.string().nullable(),
+      message: z.string(),
+    }),
+    async handler(ctx): Promise<{ url: string | null; message: string }> {
+      const db = ctx.db<typeof schema>();
+      const user = requireAuth(ctx);
+      if (user.artistId == null) {
+        throw new Error("You need an artist profile first — create yours from your profile.");
+      }
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("Your artist profile doesn't exist anymore.");
+      if (artist.isFounder === 1) {
+        return { url: null, message: "Your money is already in your Stripe — the platform account is yours, there's nothing to connect." };
+      }
+      if (!paymentsEnabled()) throw new Error("Payouts aren't on yet — Stripe isn't connected to the platform.");
+      let accountId = artist.stripeConnectAccountId;
+      if (!accountId) {
+        accountId = await createConnectAccount();
+        await db
+          .update(schema.artists)
+          .set({ stripeConnectAccountId: accountId })
+          .where(eq(schema.artists.id, artist.id));
+      }
+      const url = await createAccountLink(accountId);
+      ctx.invalidateQueries();
+      return { url, message: "" };
+    },
+  }),
+
+  getMyPayoutStatus: defineAction({
+    description: "The signed-in artist's own payout picture: whether their Stripe Connect account exists, whether Stripe says payouts are on (refreshed live from Stripe whenever an account exists), how much of their really-paid 90% shares is still owed to them, and how much they have cashed out in total. Founder gets his own plain state — his share lands in the platform Stripe account.",
+    request: z.object({}),
+    response: z.object({
+      founder: z.boolean(),
+      connected: z.boolean(),
+      payoutsEnabled: z.boolean(),
+      owedCents: z.number(),
+      paidOutCents: z.number(),
+    }),
+    async handler(ctx): Promise<{ founder: boolean; connected: boolean; payoutsEnabled: boolean; owedCents: number; paidOutCents: number }> {
+      const db = ctx.db<typeof schema>();
+      const user = requireAuth(ctx);
+      if (user.artistId == null) {
+        throw new Error("You need an artist profile first — create yours from your profile.");
+      }
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("Your artist profile doesn't exist anymore.");
+      if (artist.isFounder === 1) {
+        return { founder: true, connected: false, payoutsEnabled: false, owedCents: 0, paidOutCents: 0 };
+      }
+      const connected = artist.stripeConnectAccountId != null;
+      const payoutsEnabled = connected ? await refreshPayoutsEnabled(db, artist) : false;
+      const { owedCents } = await loadOwedRows(db, artist.id);
+      const paidOutCents = await loadPaidOutCents(db, artist.id);
+      return { founder: false, connected, payoutsEnabled, owedCents, paidOutCents };
+    },
+  }),
+
+  cashOut: defineAction({
+    description: "Pays the signed-in artist everything Stripe still owes them: claims every unpaid 'paid' tip/boost/shop row that is theirs in one batch (payout_id stamped, so no row can ever be paid twice), then sends one Stripe Transfer of the claimed total to their connected account. If Stripe refuses the transfer, the payout is marked failed and every claim is released — the money stays owed, never lost. Minimum cash out is $1.00.",
+    request: z.object({}),
+    response: z.object({
+      payoutId: z.number(),
+      amountCents: z.number(),
+      status: z.string(),
+    }),
+    async handler(ctx): Promise<{ payoutId: number; amountCents: number; status: string }> {
+      const db = ctx.db<typeof schema>();
+      const user = requireAuth(ctx);
+      if (user.artistId == null) {
+        throw new Error("You need an artist profile first — create yours from your profile.");
+      }
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("Your artist profile doesn't exist anymore.");
+      if (artist.isFounder === 1) {
+        throw new Error("Your money is already in your Stripe — the platform account is yours, there's nothing to cash out.");
+      }
+      if (!paymentsEnabled()) throw new Error("Payouts aren't on yet — Stripe isn't connected to the platform.");
+      const accountId = artist.stripeConnectAccountId;
+      if (!accountId) throw new Error("Connect Stripe first — tap Connect Stripe to get paid, finish the setup, then cash out.");
+      const enabled = await refreshPayoutsEnabled(db, artist);
+      if (!enabled) throw new Error("Finish your Stripe setup first — payouts turn on when Stripe has everything it needs from you.");
+
+      // A cash-out already in flight owns its rows; never start a second
+      // one over the top of it.
+      const pending = await db
+        .select()
+        .from(schema.payouts)
+        .where(and(eq(schema.payouts.artistId, artist.id), eq(schema.payouts.status, "pending")))
+        .limit(1);
+      if (pending.length > 0) throw new Error("A cash out is already on its way — give it a moment, then check again.");
+
+      const owed = await loadOwedRows(db, artist.id);
+      if (owed.owedCents <= 0) {
+        throw new Error("There's nothing to cash out yet — your paid tips, boosts and shop sales land here.");
+      }
+      if (owed.owedCents < PAYOUT_MIN_CENTS) {
+        throw new Error("Cash out starts at $1.00 — you're just under it, and the rest stays here waiting for you.");
+      }
+
+      const inserted = await db
+        .insert(schema.payouts)
+        .values({ artistId: artist.id, amountCents: owed.owedCents, status: "pending" })
+        .returning({ id: schema.payouts.id });
+      const payoutId = inserted[0]?.id;
+      if (!payoutId) throw new Error("That cash out didn't start — try again.");
+
+      // Claim the rows in one batch: every stamp is guarded on the row
+      // still being unclaimed, so a row can only ever land in one
+      // payout — a second cash out finds nothing left to take.
+      const claims = [
+        ...owed.tipRows.map((t) =>
+          db.update(schema.tips).set({ payoutId }).where(and(eq(schema.tips.id, t.id), isNull(schema.tips.payoutId))),
+        ),
+        ...owed.boostRows.map((b) =>
+          db.update(schema.boosts).set({ payoutId }).where(and(eq(schema.boosts.id, b.id), isNull(schema.boosts.payoutId))),
+        ),
+        ...owed.shopRows.map((o) =>
+          db.update(schema.shopOrders).set({ payoutId }).where(and(eq(schema.shopOrders.id, o.id), isNull(schema.shopOrders.payoutId))),
+        ),
+      ];
+      if (claims.length > 0) await db.batch(claims as unknown as Parameters<typeof db.batch>[0]);
+
+      // What this payout actually owns now is the only safe amount to
+      // send — recompute it from the claimed rows themselves.
+      const claimedTipRows = await db.select().from(schema.tips).where(eq(schema.tips.payoutId, payoutId));
+      const claimedBoostRows = await db.select().from(schema.boosts).where(eq(schema.boosts.payoutId, payoutId));
+      const claimedShopRows = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.payoutId, payoutId));
+      const claimedCents =
+        claimedTipRows.reduce((sum, t) => sum + tipSplitForRow(t).artistShareCents, 0) +
+        claimedBoostRows.reduce((sum, b) => sum + boostSplitForRow(b).hostShareCents, 0) +
+        claimedShopRows.reduce((sum, o) => sum + shopSplitForRow(o).artistShareCents, 0);
+      if (claimedCents <= 0) {
+        await db.update(schema.payouts).set({ status: "failed" }).where(eq(schema.payouts.id, payoutId));
+        throw new Error("There's nothing to cash out yet — your paid tips, boosts and shop sales land here.");
+      }
+      if (claimedCents !== owed.owedCents) {
+        await db.update(schema.payouts).set({ amountCents: claimedCents }).where(eq(schema.payouts.id, payoutId));
+      }
+
+      try {
+        const transferId = await createTransfer({ amountCents: claimedCents, destination: accountId, payoutId });
+        await db
+          .update(schema.payouts)
+          .set({ status: "completed", stripeTransferId: transferId, completedAt: new Date() })
+          .where(eq(schema.payouts.id, payoutId));
+      } catch {
+        // Stripe said no: the payout fails and every claim comes off,
+        // so the same rows are owed again — never lost, never doubled.
+        await db.update(schema.payouts).set({ status: "failed" }).where(eq(schema.payouts.id, payoutId));
+        await db.update(schema.tips).set({ payoutId: null }).where(eq(schema.tips.payoutId, payoutId));
+        await db.update(schema.boosts).set({ payoutId: null }).where(eq(schema.boosts.payoutId, payoutId));
+        await db.update(schema.shopOrders).set({ payoutId: null }).where(eq(schema.shopOrders.payoutId, payoutId));
+        throw new Error("Stripe couldn't send that cash out — nothing was taken, your money is still here. Try again in a bit.");
+      }
+      ctx.invalidateQueries();
+      return { payoutId, amountCents: claimedCents, status: "completed" };
     },
   }),
 

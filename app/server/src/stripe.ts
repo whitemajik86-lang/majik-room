@@ -56,7 +56,7 @@ function encodeForm(params: Record<string, FormValue>): string {
 }
 
 async function stripeRequest(
-  method: "POST" | "DELETE",
+  method: "POST" | "DELETE" | "GET",
   path: string,
   params: Record<string, FormValue>,
 ): Promise<Record<string, unknown>> {
@@ -121,6 +121,73 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: s
 /** Cancels a Stripe subscription immediately (host plan cancel). */
 export async function cancelStripeSubscription(subscriptionId: string): Promise<void> {
   await stripeRequest("DELETE", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {});
+}
+
+// ---- Stripe Connect payouts ----
+// Separate charges and transfers: charges land in the platform account
+// exactly as today, and an artist's 90% shares move to their own
+// connected Express account only when THEY tap Cash out (a Transfer).
+// One account per artist, created on first connect; onboarding is
+// Stripe-hosted through an account link.
+
+/** Creates the artist's Express account and returns its id (acct_…). */
+export async function createConnectAccount(): Promise<string> {
+  const account = await stripeRequest("POST", "/v1/accounts", {
+    type: "express",
+    country: "US",
+    business_type: "individual",
+    "capabilities[transfers][requested]": true,
+  });
+  const id = typeof account.id === "string" ? account.id : "";
+  if (!id) throw new Error("Stripe didn't create your payout account — try again.");
+  return id;
+}
+
+/** Creates a fresh hosted onboarding link for a connected account. */
+export async function createAccountLink(accountId: string): Promise<string> {
+  const origin = appOrigin();
+  const link = await stripeRequest("POST", "/v1/account_links", {
+    account: accountId,
+    refresh_url: `${origin}/?connect=refresh`,
+    return_url: `${origin}/?connect=done`,
+    type: "account_onboarding",
+  });
+  const url = typeof link.url === "string" ? link.url : "";
+  if (!url) throw new Error("Stripe didn't return a setup link — try again.");
+  return url;
+}
+
+/** Live truth for a connected account: can it receive payouts yet? */
+export async function getConnectAccount(
+  accountId: string,
+): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean }> {
+  const account = await stripeRequest("GET", `/v1/accounts/${encodeURIComponent(accountId)}`, {});
+  return {
+    payoutsEnabled: account.payouts_enabled === true,
+    detailsSubmitted: account.details_submitted === true,
+  };
+}
+
+/**
+ * Sends one payout to a connected account. The payout id rides along in
+ * the transfer group and metadata so Stripe's side always names the
+ * exact cash-out it belongs to.
+ */
+export async function createTransfer(args: {
+  amountCents: number;
+  destination: string;
+  payoutId: number;
+}): Promise<string> {
+  const transfer = await stripeRequest("POST", "/v1/transfers", {
+    amount: args.amountCents,
+    currency: "usd",
+    destination: args.destination,
+    transfer_group: `payout_${args.payoutId}`,
+    "metadata[payoutId]": String(args.payoutId),
+  });
+  const id = typeof transfer.id === "string" ? transfer.id : "";
+  if (!id) throw new Error("Stripe didn't confirm that cash out — try again.");
+  return id;
 }
 
 /**
