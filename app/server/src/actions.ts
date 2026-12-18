@@ -3571,11 +3571,12 @@ function fairRandomOrder<T extends { artistId: number }>(list: T[]): T[] {
 // Order of play: tracks boosted on this station first (highest boost total
 // first — a boost is guaranteed play), then listener submissions (the
 // must-play fairness rule), then the rest of the queue in queue order. When
-// the queue runs dry, Auto DJ refills it from the platform — boosted tracks
-// for this station stay at the front in boost order, and the rest of the
-// refill (picked by the host's own tracks, then the most-played tracks) is
-// dealt out fair-random, each artist's songs shuffled and spread round-robin
-// across artists so nobody's songs stack up in a block. When there is
+// the queue runs dry, Auto DJ refills it with every song on the platform
+// that isn't already in the queue — boosted tracks for this station stay
+// at the front in boost order, and everything else is dealt out
+// fair-random, each artist's songs shuffled and spread round-robin across
+// all artists so nobody's songs stack up in a block and the queue ends up
+// holding the whole platform. When there is
 // nothing new to add it starts the queue over, re-dealing the restarted
 // songs the same fair-random way so every cycle plays in a fresh mix, and
 // the station never goes silent while Auto DJ is on. Returns true when a
@@ -3620,23 +3621,19 @@ async function runAutoDjAdvance(
   let unplayed = items.filter((i) => i.played !== 1);
 
   if (unplayed.length === 0) {
-    // Refill from the platform: tracks not already in this queue.
+    // Refill from the platform: EVERY song not already in this queue
+    // (White's rule, 2026-12-17 — Auto DJ shuffles through all songs on
+    // the platform, no top-12, no host-first or most-played picking).
     const inQueue = new Set(items.map((i) => i.trackId));
     const allTracks = await db.select().from(schema.tracks);
-    const pool = allTracks
-      .filter((t) => !inQueue.has(t.id) && t.profileOnly !== 1)
-      .sort(
-        (a, b) =>
-          (boostByTrack.get(b.id) ?? 0) - (boostByTrack.get(a.id) ?? 0) ||
-          (b.artistId === session.hostArtistId ? 1 : 0) - (a.artistId === session.hostArtistId ? 1 : 0) ||
-          b.plays - a.plays ||
-          a.id - b.id,
-      )
-      .slice(0, 12);
-    // Boosted picks keep the front in boost order (guaranteed play is
-    // not negotiable); the rest of the refill is dealt fair-random so
-    // one artist's songs don't land in a block.
-    const boostedPicks = pool.filter((t) => (boostByTrack.get(t.id) ?? 0) > 0);
+    const pool = allTracks.filter((t) => !inQueue.has(t.id) && t.profileOnly !== 1);
+    // Boosted tracks keep the front in boost order (guaranteed play is
+    // not negotiable); every other song on the platform is dealt
+    // fair-random so the queue holds the whole platform mixed across
+    // all artists, not one artist's block.
+    const boostedPicks = pool
+      .filter((t) => (boostByTrack.get(t.id) ?? 0) > 0)
+      .sort((a, b) => (boostByTrack.get(b.id) ?? 0) - (boostByTrack.get(a.id) ?? 0) || a.id - b.id);
     const orderedPool = [...boostedPicks, ...fairRandomOrder(pool.filter((t) => (boostByTrack.get(t.id) ?? 0) <= 0))];
     let order = items.length;
     for (const t of orderedPool) {
