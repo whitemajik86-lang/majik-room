@@ -2324,6 +2324,7 @@ export function App() {
             if (audio) audio.currentTime = value;
             setCurrentTime(value);
           }}
+          rateBar={<FireColdBar track={currentTrack} voterKey={voterKey} viewerArtistId={viewer?.artistId ?? null} />}
         />
       )}
     </div>
@@ -2505,7 +2506,7 @@ function PlatformRules() {
     {
       icon: <Headphones size={20} />,
       title: tr("Everyone can listen — free"),
-      body: tr("Anyone can listen, browse, vote and check the charts. No account needed. Artists and hosts log in with email."),
+      body: tr("Anyone can listen, browse, vote, rate songs and check the charts. No account needed. Artists and hosts log in with email."),
     },
     {
       icon: <Upload size={20} />,
@@ -2740,11 +2741,13 @@ function ReactionBar({ track, listenerName, voterKey, onListenerNameChange }: { 
   );
 }
 
-// FIRE / COLD weekly rating tabs — only while the song is playing in
-// a live station queue (White's rule, 2026-12-16). The server enforces
-// it; this bar only renders in the live room's Now Playing. One rating
-// per listener per song per week, changeable, counts from the payload
-// so every screen agrees. Plain words, no boxes.
+// FIRE / COLD weekly rating tabs — while the song is playing: in a
+// live station queue's Now Playing, or in the listener's own player
+// bar anywhere a song plays (White's rules, 2026-12-16, widened
+// 2026-12-18 so guests can rate anywhere they can listen). Guests
+// rate by browser id, members by account; the server holds the
+// one-rating-per-listener-per-song-per-week discipline. Counts come
+// from the payload so every screen agrees. Plain words, no boxes.
 function FireColdBar({ track, voterKey, viewerArtistId }: { track: Track; voterKey: string; viewerArtistId: number | null }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
@@ -2789,7 +2792,7 @@ function FireColdBar({ track, voterKey, viewerArtistId }: { track: Track; voterK
   );
 }
 
-function TrackComments({ track, comments, listenerName, onListenerNameChange, canModerate }: { track: Track; comments: TrackComment[]; listenerName: string; onListenerNameChange: (n: string) => void; canModerate?: boolean }) {
+function TrackComments({ track, comments, listenerName, onListenerNameChange, canModerate, signedIn, onGoSignup }: { track: Track; comments: TrackComment[]; listenerName: string; onListenerNameChange: (n: string) => void; canModerate?: boolean; signedIn?: boolean; onGoSignup?: () => void }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(listenerName);
   // Signing out clears the listener name — never leave the signed-in
@@ -2852,6 +2855,13 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
           ))}
         </ul>
       )}
+      {/* Guests read comments but never write them (White, 2026-12-18):
+          the composer is for signed-up members; a guest gets the door. */}
+      {!signedIn ? (
+        <button type="button" onClick={onGoSignup} className="mt-3 min-h-11 w-full px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+          {tr("Join free to comment")}
+        </button>
+      ) : (
       <form onSubmit={submit} className="mt-3 space-y-2">
         <div className="grid gap-2 sm:grid-cols-[180px_1fr]">
           <div>
@@ -2875,6 +2885,7 @@ function TrackComments({ track, comments, listenerName, onListenerNameChange, ca
           <Send size={14} /> {add.isPending ? tr("Posting…") : tr("Post comment")}
         </button>
       </form>
+      )}
     </div>
   );
 }
@@ -2976,6 +2987,8 @@ function TrackRow({
   highlighted,
   isOwnTrack,
   onChangeCategory,
+  signedIn,
+  onGoSignup,
 }: {
   track: Track;
   championGenre?: string;
@@ -3002,6 +3015,10 @@ function TrackRow({
   highlighted?: boolean;
   // Owner viewing their own track — no tipping/boosting yourself.
   isOwnTrack?: boolean;
+  // Signed-up members get the comment composer; guests get the
+  // sign-up door instead (White, 2026-12-18).
+  signedIn?: boolean;
+  onGoSignup?: () => void;
   // Owner only: jump to Studio edit for this song's battle category.
   onChangeCategory?: () => void;
 }) {
@@ -3182,7 +3199,7 @@ function TrackRow({
       {libHint && <p role="alert" className="mt-1 text-xs text-[var(--accent)]">{libHint}</p>}
       {expanded && (
         <div className="mt-1.5">
-          <TrackComments track={track} comments={comments} listenerName={listenerName} onListenerNameChange={onListenerNameChange} canModerate={canModerate} />
+          <TrackComments track={track} comments={comments} listenerName={listenerName} onListenerNameChange={onListenerNameChange} canModerate={canModerate} signedIn={signedIn} onGoSignup={onGoSignup} />
         </div>
       )}
     </li>
@@ -4421,6 +4438,7 @@ function PlayerBar({
   onNext,
   onSeek,
   error,
+  rateBar,
 }: {
   track: Track;
   playing: boolean;
@@ -4433,6 +4451,9 @@ function PlayerBar({
   onNext: () => void;
   onSeek: (value: number) => void;
   error?: string;
+  // FIRE / COLD tabs for the song in this bar — the same bar the live
+  // room shows, so a listener can rate anywhere a song plays.
+  rateBar?: ReactNode;
 }) {
   const shownDuration = Number.isFinite(duration) && duration > 0 ? duration : (track.durationSec ?? 0);
   return (
@@ -4474,6 +4495,7 @@ function PlayerBar({
             {tr("Next")} <SkipForward size={20} />
           </button>
         </div>
+        {rateBar && <div className="pb-3">{rateBar}</div>}
       </div>
     </div>
   );
@@ -5167,6 +5189,8 @@ function ProfileView({
                   isOwnTrack={isOwnProfile}
                   onChangeCategory={isOwnProfile ? () => { setStudioEditTrackId(track.id); openProfileTab("studio"); } : undefined}
                   canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
+                  signedIn={viewer != null}
+                  onGoSignup={onGoSignup}
                 />
               ))}
             </ul>
@@ -8157,12 +8181,18 @@ function LiveChatPanel({
   listenerName,
   onListenerNameChange,
   canModerate,
+  signedIn,
+  onGoSignup,
   sectionId = "room-chat",
 }: {
   session: LiveSession;
   listenerName: string;
   onListenerNameChange: (n: string) => void;
   canModerate?: boolean;
+  // Guests tune in and read the chat; posting is for signed-up
+  // members, who get the composer (White, 2026-12-18).
+  signedIn?: boolean;
+  onGoSignup?: () => void;
   sectionId?: string;
 }) {
   const queryClient = useQueryClient();
@@ -8227,6 +8257,11 @@ function LiveChatPanel({
           </p>
         ))}
       </div>
+      {!signedIn ? (
+        <button type="button" onClick={onGoSignup} className="mt-3 min-h-11 w-full px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+          {tr("Join free to talk in the chat")}
+        </button>
+      ) : (
       <form onSubmit={submit} className="mt-3 space-y-2">
         <input
           aria-label={tr("Your chat name")}
@@ -8250,6 +8285,7 @@ function LiveChatPanel({
         </div>
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
       </form>
+      )}
     </LiveSection>
   );
 }
@@ -8738,7 +8774,7 @@ function LiveRoom({
       {/* Chat sits directly under Now Playing; queue, submissions and
           requests follow below it. */}
       <div className="mt-3">
-        <LiveChatPanel session={session} listenerName={listenerName} onListenerNameChange={onListenerNameChange} canModerate={viewerArtistId === session.hostArtistId || artists.some((a) => a.id === viewerArtistId && a.isFounder)} />
+        <LiveChatPanel session={session} listenerName={listenerName} onListenerNameChange={onListenerNameChange} canModerate={viewerArtistId === session.hostArtistId || artists.some((a) => a.id === viewerArtistId && a.isFounder)} signedIn={viewerArtistId != null} onGoSignup={onGoSignup} />
       </div>
       {viewerArtistId !== session.hostArtistId && (
       <div className="mt-3">
@@ -10839,7 +10875,7 @@ function BattlesTab({
       <p className="mt-3 text-sm text-[var(--dim)]">{countLabel(stats.activeBattleCount, "{a} battle live", "{a} battles live")} · {countLabel(stats.battleVoteCount, "{a} vote cast", "{a} votes cast", { a: stats.battleVoteCount.toLocaleString(currentLocale()) })} · {tr("{a} decided", { a: stats.battlesDecidedCount })}</p>
 
       <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE OR COLD — THIS WEEK")}</h3>
-      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate FIRE or COLD while a song plays in a live queue. Monday to Sunday, Central time.")}</p>
+      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate FIRE or COLD while a song plays — in a live queue or anywhere you listen, no account needed. Monday to Sunday, Central time.")}</p>
       {weeklyCharts.hottestOfWeek && (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
           <Flame size={15} className="shrink-0 text-[var(--accent)]" />

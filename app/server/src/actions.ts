@@ -1449,8 +1449,11 @@ function callerIdentity(ctx: Ctx, voterKey?: string | null): string | null {
 }
 
 // ---- Fire / Cold weekly ratings (White, 2026-12-16) ----
-// While a song plays, listeners tap FIRE or COLD. One rating per
-// listener per song per week, changeable. The week runs Monday to
+// While a song plays, listeners tap FIRE or COLD — in a live station
+// queue or in their own player anywhere a song plays (White,
+// 2026-12-18: guests listen, vote and rate free; everything else
+// needs an account). One rating per listener per song per week,
+// changeable. The week runs Monday to
 // Sunday, America/Chicago time; week_key is that Monday's date there.
 // When a week ends: its coldest song is boosted free in ALL hosts'
 // queues for 24 hours ("COLDEST OF THE WEEK — SHOW LOVE", must-play,
@@ -5192,7 +5195,7 @@ export const Actions = {
   }),
 
   addComment: defineAction({
-    description: "Posts a comment on a track — listener name and what they said. Comments show under the track and in the Community feed.",
+    description: "Posts a comment on a track — signed-up members only (White, 2026-12-18: guests listen, vote in battles and rate FIRE/COLD free; commenting needs an account). Comments show under the track and in the Community feed.",
     request: z.object({
       trackId: z.number().int().positive(),
       authorName: z.string().trim().min(1).max(60),
@@ -5200,6 +5203,9 @@ export const Actions = {
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
+      // Guests read comments but never write them — a comment always
+      // carries a real account's name.
+      if (!ctx.user) throw new Error("Log in first — comments are for signed-up members. Listening, voting and rating stay free.");
       const db = ctx.db<typeof schema>();
       const track = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (track.length === 0) throw new Error("That track doesn't exist anymore.");
@@ -5299,7 +5305,7 @@ export const Actions = {
   }),
 
   rateTrack: defineAction({
-    description: "Rates a song FIRE or COLD for this week (Monday to Sunday, Central time) — only while it is playing as the current song in a live station queue. One rating per listener per song per week — tapping the other side changes it, tapping the same side again takes it back. Guests rate by their browser id, signed-in listeners by their account; no name needed.",
+    description: "Rates a song FIRE or COLD for this week (Monday to Sunday, Central time) — while it is playing: as the current song in a live station queue, or in the listener's own player anywhere a song plays (artist profiles, artist cards, Hear the Room). One rating per listener per song per week — tapping the other side changes it, tapping the same side again takes it back. Guests rate by their browser id, signed-in listeners by their account; no name needed.",
     request: z.object({
       trackId: z.number().int().positive(),
       rating: z.enum(["fire", "cold"]),
@@ -5321,27 +5327,16 @@ export const Actions = {
       if (ctx.user?.artistId != null && ctx.user.artistId === track[0]!.artistId) {
         throw new Error("Your song — ratings come from the room.");
       }
-      // White's rule (2026-12-16): a rating only counts while the
-      // song is playing in a live station queue — the current queue
-      // item of a live session. Browsing/profile/player taps never
-      // count; the tabs only show in the live room.
-      const liveSessions = await db
-        .select()
-        .from(schema.liveSessions)
-        .where(eq(schema.liveSessions.status, "live"));
-      let playingInQueue = false;
-      for (const session of liveSessions) {
-        if (session.currentQueueItemId == null) continue;
-        const items = await db
-          .select()
-          .from(schema.liveQueueItems)
-          .where(eq(schema.liveQueueItems.id, session.currentQueueItemId))
-          .limit(1);
-        if (items[0]?.trackId === args.trackId) { playingInQueue = true; break; }
-      }
-      if (!playingInQueue) {
-        throw new Error("Ratings count while the song is playing in a live station queue — catch it live and tap FIRE or COLD.");
-      }
+      // White's rule (2026-12-16, widened 2026-12-18): a rating
+      // counts while the song is playing — as the current song in a
+      // live station queue, or in the listener's own player anywhere
+      // a song plays (artist profiles, artist cards, Hear the Room).
+      // The server cannot watch a listener's own player, so — same
+      // trust basis as recordPlay — the tabs are only shown while
+      // that song is the one playing, and the discipline that keeps
+      // counts honest lives here: one identity per listener (account,
+      // or the guest browser id battles already use) and one rating
+      // per listener per song per week, changeable, never stackable.
       const weekKey = chicagoWeekKey();
       const existing = await db
         .select()
@@ -6383,7 +6378,7 @@ export const Actions = {
   }),
 
   postLiveChatMessage: defineAction({
-    description: "Posts one message to a live station's chat — the chat running alongside an on-platform live session, visible to everyone tuned in.",
+    description: "Posts one message to a live station's chat — the chat running alongside an on-platform live session, visible to everyone tuned in. Signed-up members only (White, 2026-12-18: guests listen, vote in battles and rate FIRE/COLD free; posting needs an account).",
     request: z.object({
       sessionId: z.number().int().positive(),
       authorName: z.string().trim().min(1).max(60),
@@ -6392,6 +6387,8 @@ export const Actions = {
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
+      // Guests can tune in and read the chat, never post to it.
+      if (!ctx.user) throw new Error("Log in first — live chat is for signed-up members. Listening, voting and rating stay free.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, args.sessionId)).limit(1);
       const session = rows[0];
