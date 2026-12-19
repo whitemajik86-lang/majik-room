@@ -881,7 +881,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
             </div>
           </div>
           {role === "host" && (
-            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
+            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
           )}
           <div>
             <label htmlFor="home-signup-email" className="text-[13px] font-medium">{tr("Email")}</label>
@@ -2547,7 +2547,7 @@ function PlatformRules() {
     {
       icon: <RadioTower size={20} />,
       title: tr("Hosting is $2.99/month"),
-      body: tr("Become a host and run your own station for $2.99/month. Plus 5 free boosts when you sign up as a host. Cancel anytime — you keep your free artist account and all your tracks."),
+      body: tr("Become a host and run your own station for $2.99/month. Plus 5 free boosts when you sign up as a host. Cancel anytime — you keep your free artist account and all your tracks.") + " " + tr("Access to go live is granted upon successful payment of the host subscription."),
     },
     {
       icon: <BadgeDollarSign size={20} />,
@@ -6077,7 +6077,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("BECOME A HOST —")} {price}/MO</h3>
       <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
-      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station, artists submit songs to your queue, and you set your boost prices. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station, artists submit songs to your queue, and you set your boost prices. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
       {done ? (
         <div className="mt-3 p-4 text-center">
           <Radio size={32} className="mx-auto text-[var(--accent)]" />
@@ -7616,7 +7616,7 @@ function LiveTab({
       {!myStation && (
         <div className="mt-8">
           <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
           <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
           </button>
