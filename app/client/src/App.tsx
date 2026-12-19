@@ -1005,6 +1005,36 @@ function HearRoomStrip({ track, isCurrent, playing, onPlay, onOpenArtist }: {
   );
 }
 
+// Stripe sends people back to /?payment=success&kind=… (hosted Checkout)
+// or /?connect=done (Connect onboarding). The first-load effect rewrites
+// the address bar without those params, so the confirmation line has to
+// be read from the URL during initial state setup — before any effect
+// can strip it — and shown through the usual welcome banner.
+function stripeReturnMessage(): string {
+  if (typeof window === "undefined") return "";
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("connect") === "done") {
+    return tr("Stripe connected — you're set to get paid from Your Money on your profile.");
+  }
+  const payment = params.get("payment");
+  if (payment === "cancelled") {
+    return tr("Payment cancelled — nothing was charged.");
+  }
+  if (payment === "success") {
+    switch (params.get("kind")) {
+      case "host":
+        return tr("Payment received — your Host plan is active. Your station is ready.");
+      case "tip":
+        return tr("Payment received — thank you for the tip!");
+      case "boost":
+        return tr("Payment received — your boost is on!");
+      case "shop":
+        return tr("Payment received — thank you for your order!");
+    }
+  }
+  return "";
+}
+
 export function App() {
   const queryClient = useQueryClient();
 
@@ -1476,8 +1506,9 @@ export function App() {
     }
   };
   // One-line confirmation shown on arrival after sign-up, so a new member
-  // landing on their profile knows it worked (and their host status).
-  const [welcome, setWelcome] = useState("");
+  // landing on their profile knows it worked (and their host status). A
+  // Stripe return (payment / Connect) seeds it from the URL instead.
+  const [welcome, setWelcome] = useState(() => stripeReturnMessage());
   useEffect(() => {
     if (!welcome) return;
     const t = window.setTimeout(() => setWelcome(""), 12000);
