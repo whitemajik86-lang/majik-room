@@ -371,6 +371,24 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "inviteToHost": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "dismissHostInvite": {
+    "inviteId": {
+      "name": "inviteId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
   "setSpotlight": {
     "artistId": {
       "name": "artistId",

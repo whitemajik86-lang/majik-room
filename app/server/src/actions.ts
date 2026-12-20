@@ -454,6 +454,16 @@ const freeHostMonthOut = z.object({
   createdAt: z.string(),
 });
 
+// One founder invitation to become a host. The founder sees every
+// invite; an artist sees only their own; nobody else sees any.
+const hostInviteOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
 // Artist Spotlight: the founder's weekly front-page feature. Public
 // fields only — the same discipline as the Artists directory, no money
 // or private data. Guests receive it only once startsAt has passed;
@@ -998,6 +1008,7 @@ const platformResponse = z.object({
   shopOrders: z.array(shopOrderOut),
   hostSubscriptions: z.array(hostSubscriptionOut),
   freeHostMonths: z.array(freeHostMonthOut),
+  hostInvites: z.array(hostInviteOut),
   // The live Artist Spotlight (startsAt passed) — null when none is
   // live, including while one is merely scheduled.
   spotlight: spotlightOut.nullable(),
@@ -1798,6 +1809,20 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const viewerArtistId = ctx.user?.artistId ?? null;
   const viewerIsFounder =
     viewerArtistId != null && artistRows.some((a) => a.id === viewerArtistId && a.isFounder === 1);
+  // Host invites settle here, the same way free months do above: a
+  // pending invite whose artist has become a host (paid plan confirmed
+  // or free month granted — the invite itself never grants it) flips
+  // to 'accepted', so the founder's list and the artist's card always
+  // show the invite's true state.
+  const inviteRows = await db.select().from(schema.hostInvites).orderBy(desc(schema.hostInvites.id));
+  for (const inv of inviteRows) {
+    if (inv.status !== "pending") continue;
+    const invited = artistRows.find((a) => a.id === inv.artistId);
+    if (invited && (invited.isHost === 1 || invited.isFounder === 1)) {
+      await db.update(schema.hostInvites).set({ status: "accepted" }).where(eq(schema.hostInvites.id, inv.id));
+      inv.status = "accepted";
+    }
+  }
   const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
   // Each table is read once: the recent-N lists the response carries are
   // sliced out of the full load in memory, so a slow store is hit once per
@@ -3167,6 +3192,23 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         endsAt: g.endsAt.toISOString(),
         status: g.status,
         createdAt: g.createdAt.toISOString(),
+      }));
+    })(),
+    // Host invites get the same privacy as free months: the founder
+    // sees every invite, an artist sees only their own, nobody else
+    // sees any.
+    hostInvites: (() => {
+      const visibleInvites = viewerIsFounder
+        ? inviteRows
+        : viewerArtistId != null
+          ? inviteRows.filter((i) => i.artistId === viewerArtistId)
+          : [];
+      return visibleInvites.map((i) => ({
+        id: i.id,
+        artistId: i.artistId,
+        artistName: artistName.get(i.artistId) ?? "Unknown artist",
+        status: i.status,
+        createdAt: i.createdAt.toISOString(),
       }));
     })(),
     spotlight: spotlightIsLive ? spotlightPayload : null,
@@ -4678,6 +4720,54 @@ export const Actions = {
       if (!stillLive && artistRows[0]?.isFounder !== 1) {
         await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, grant.artistId));
         await endLiveForArtist(db, grant.artistId);
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  inviteToHost: defineAction({
+    description: "Founder-only: invites one artist to become a host. The artist sees the invite on their own profile and answers it there — becoming a host still runs through the normal Host plan checkout (or a free-month grant); an invite alone never turns on a station. Only the platform owner can send one.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const founder = await requireFounder(ctx);
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isFounder === 1) throw new Error("The founder already hosts — no invite needed.");
+      if (artist.isHost === 1) throw new Error(`${artist.name} is already a host.`);
+      const invites = await db.select().from(schema.hostInvites).where(eq(schema.hostInvites.artistId, args.artistId));
+      if (invites.some((i) => i.status === "pending")) {
+        throw new Error(`An invite is already waiting for ${artist.name}.`);
+      }
+      const [row] = await db
+        .insert(schema.hostInvites)
+        .values({ artistId: args.artistId, invitedByUserId: founder.id, status: "pending" })
+        .returning();
+      if (!row) throw new Error("inviteToHost: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  dismissHostInvite: defineAction({
+    description: "The invited artist says not now to a host invite. Only the artist the invite belongs to can dismiss it; the founder can invite them again later.",
+    request: z.object({
+      inviteId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.hostInvites).where(eq(schema.hostInvites.id, args.inviteId)).limit(1);
+      const invite = rows[0];
+      if (!invite) throw new Error("That invite doesn't exist anymore.");
+      requireOwnArtist(ctx, invite.artistId);
+      if (invite.status === "pending") {
+        await db.update(schema.hostInvites).set({ status: "dismissed" }).where(eq(schema.hostInvites.id, args.inviteId));
       }
       ctx.invalidateQueries();
       return { ok: true };
@@ -7928,6 +8018,7 @@ export const Actions = {
         await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, artistId));
         await db.delete(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
+        await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));
         await db.delete(schema.artistSpotlights).where(eq(schema.artistSpotlights.artistId, artistId));
         await db.delete(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.hostArtistId, artistId));
@@ -7935,6 +8026,7 @@ export const Actions = {
         await db.delete(schema.artistPhotos).where(eq(schema.artistPhotos.artistId, artistId));
       }
       await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.grantedByUserId, user.id));
+      await db.delete(schema.hostInvites).where(eq(schema.hostInvites.invitedByUserId, user.id));
 
       // Host station: sessions, queue, chat, listeners, requests.
       if (chatIds.length > 0) {

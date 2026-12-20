@@ -95,6 +95,7 @@ type Report = Platform["reports"][number];
 type CommunityReport = Platform["communityReports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
+type HostInvite = Platform["hostInvites"][number];
 type Spotlight = NonNullable<Platform["spotlight"]>;
 type TrackComment = Platform["comments"][number];
 type Follow = Platform["follows"][number];
@@ -1548,6 +1549,7 @@ export function App() {
             shopOrders: [],
             hostSubscriptions: [],
             freeHostMonths: [],
+            hostInvites: [],
             founderSpotlight: null,
             artists: old.artists.map((a) => ({
               ...a,
@@ -2111,6 +2113,8 @@ export function App() {
         {!authView && data && tab === "live" && (
           <LiveTab
             viewerArtistId={viewer?.artistId ?? null}
+            viewerIsFounder={viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder)}
+            hostInvites={data.hostInvites}
             freeBoostsBalance={viewer?.freeBoostsBalance ?? 0}
             artists={data.artists}
             sessions={data.liveSessions}
@@ -4805,6 +4809,19 @@ function ProfileView({
     },
     onError: (e) => setClaimError(e instanceof Error ? tr(e.message) : tr("Couldn't claim that profile.")),
   });
+  const [inviteError, setInviteError] = useState("");
+  const inviteToHost = useMutation({
+    mutationFn: (artistId: number) => api.inviteToHost({ artistId }),
+    onSuccess: () => {
+      setInviteError("");
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setInviteError(e instanceof Error ? tr(e.message) : tr("Couldn't send that invite.")),
+  });
+  const dismissInvite = useMutation({
+    mutationFn: (inviteId: number) => api.dismissHostInvite({ inviteId }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
 
   // Which profile this page shows: the one asked for, or the logged-in
   // artist's own when they open "My profile" without one yet. A stale id
@@ -4901,6 +4918,12 @@ function ProfileView({
   }
 
   const isOwnProfile = viewer?.artistId === artist.id;
+  // Host invites: the founder's payload carries every invite, an
+  // artist's carries only their own — so this one lookup serves both
+  // the founder's button state and the invited artist's card.
+  const viewerIsFounder = viewer?.artistId != null && artists.some((a) => a.id === viewer.artistId && a.isFounder);
+  const pendingInvite = data.hostInvites.find((i) => i.artistId === artist.id && i.status === "pending") ?? null;
+  const founderName = artists.find((a) => a.isFounder)?.name ?? "White Majik";
   const pendingReports =
     data.reports.filter((r) => r.status === "pending").length +
     data.communityReports.filter((r) => r.status === "pending").length;
@@ -5015,6 +5038,22 @@ function ProfileView({
                   >
                     <MessageCircle size={16} className="text-[var(--accent)]" /> {tr("Message")}</button>
                 )}
+                {viewerIsFounder && !isOwnProfile && !artist.isHost && (
+                  pendingInvite ? (
+                    <span className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm font-semibold text-[var(--dim)]">
+                      <RadioTower size={16} /> {tr("Invite sent")}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => inviteToHost.mutate(artist.id)}
+                      disabled={inviteToHost.isPending}
+                      className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                    >
+                      <RadioTower size={16} /> {inviteToHost.isPending ? tr("Sending…") : tr("Invite to host")}
+                    </button>
+                  )
+                )}
                 {artist.spotifyUrl && (
                   <a href={streamHref(artist.spotifyUrl)} target="_blank" rel="noreferrer" aria-label={tr("Listen to {a} on Spotify", { a: artist.name })} className="inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold">
                     <Music2 size={16} className="text-[var(--accent)]" /> {tr("Spotify")}</a>
@@ -5047,6 +5086,7 @@ function ProfileView({
                 )}
               </div>
               {claimError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{claimError}</p>}
+              {inviteError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{inviteError}</p>}
               {editingId === artist.id && (
                 <div id="edit-profile-form" className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+0.75rem)]">
                   <ArtistEditForm artist={artist} onDone={() => setEditingId(null)} />
@@ -5057,6 +5097,30 @@ function ProfileView({
           );
         })}
       </div>
+
+      {isOwnProfile && pendingInvite && !artist.isHost && (
+        <div className="mt-4 p-4">
+          <h3 className="font-display text-base">{tr("{a} invited you to become a host", { a: founderName })}</h3>
+          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run your own station for $2.99/month — go live, take submissions, set your own boost prices. Access to go live is granted upon successful payment of the host subscription.")}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openProfileTab("host")}
+              className="inline-flex min-h-11 items-center gap-2 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+            >
+              <RadioTower size={16} /> {tr("Become a host")}
+            </button>
+            <button
+              type="button"
+              onClick={() => dismissInvite.mutate(pendingInvite.id)}
+              disabled={dismissInvite.isPending}
+              className="inline-flex min-h-11 items-center gap-2 px-3 py-2 text-sm font-semibold disabled:opacity-50"
+            >
+              {tr("Not now")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showChecklist && (
         <div className="mt-4 p-4">
@@ -7414,6 +7478,8 @@ function HostBoostPricingManager({
 
 function LiveTab({
   viewerArtistId,
+  viewerIsFounder = false,
+  hostInvites = [],
   freeBoostsBalance = 0,
   artists,
   sessions,
@@ -7435,6 +7501,8 @@ function LiveTab({
   onOpenArtist,
 }: {
   viewerArtistId: number | null;
+  viewerIsFounder?: boolean;
+  hostInvites?: HostInvite[];
   freeBoostsBalance?: number;
   artists: Artist[];
   sessions: LiveSession[];
@@ -7590,6 +7658,43 @@ function LiveTab({
           );
         })}
       </ul>
+
+      {/* Host Stations directory: every host's station in one list,
+          live or off air, each one a tap through to that host. */}
+      <div className="mt-8">
+        <h3 className="font-display text-lg">{tr("HOST STATIONS")}</h3>
+        {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No host stations yet.")}</p>}
+        <ul className="mt-3 space-y-3">
+          {hosts.map((a) => {
+            const state = stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id));
+            return (
+              <li key={a.id} className="px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => onOpenArtist(a.id)} aria-label={tr("Open {a}'s profile", { a: a.name })} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+                    <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      <button type="button" onClick={() => onOpenArtist(a.id)} className="min-w-0 break-words py-1 text-left font-semibold">{a.stationName || a.name}</button>
+                      {state !== "off" && <LiveBadge />}
+                    </p>
+                    <p className="text-xs text-[var(--dim)]">
+                      {a.name}
+                      {state === "off" && <> · {tr("Off air")}</>}
+                      {a.liveTitle && state !== "off" && <> · “{a.liveTitle}”</>}
+                    </p>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {viewerIsFounder && hostInvites.some((i) => i.status === "pending") && (
+          <p className="mt-3 text-sm text-[var(--dim)]">
+            {tr("Host invites waiting:")} {hostInvites.filter((i) => i.status === "pending").map((i) => i.artistName).join(", ")}
+          </p>
+        )}
+      </div>
 
       <div id="live-host-console" className="scroll-mt-40">
         <GoLivePanel surface="live" ownerArtistId={viewerArtistId} freeBoostsBalance={freeBoostsBalance} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />

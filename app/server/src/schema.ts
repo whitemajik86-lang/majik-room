@@ -148,6 +148,25 @@ export const hostFreeMonths = sqliteTable("host_free_months", {
     .$defaultFn(() => new Date()),
 });
 
+// Founder invitations to become a host (White, 2026-12-20): the founder
+// taps "Invite to host" on an artist's profile and the artist sees the
+// invite on their own profile. 'pending' until the artist answers it —
+// 'accepted' once they actually become a host (host access still comes
+// only from the paid Host plan or a free-month grant, never from the
+// invite itself), 'dismissed' when the artist says not now. One pending
+// invite per artist at a time (enforced in inviteToHost).
+export const hostInvites = sqliteTable("host_invites", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  invitedByUserId: integer("invited_by_user_id").notNull(),
+  status: text("status", { enum: ["pending", "accepted", "dismissed"] })
+    .notNull()
+    .default("pending"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const tips = sqliteTable("tips", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),
