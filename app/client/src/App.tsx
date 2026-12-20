@@ -96,6 +96,7 @@ type CommunityReport = Platform["communityReports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
 type HostInvite = Platform["hostInvites"][number];
+type HostWatchdogItem = Platform["hostWatchdog"][number];
 type Spotlight = NonNullable<Platform["spotlight"]>;
 type TrackComment = Platform["comments"][number];
 type Follow = Platform["follows"][number];
@@ -1550,6 +1551,7 @@ export function App() {
             hostSubscriptions: [],
             freeHostMonths: [],
             hostInvites: [],
+            hostWatchdog: [],
             founderSpotlight: null,
             artists: old.artists.map((a) => ({
               ...a,
@@ -2115,6 +2117,7 @@ export function App() {
             viewerArtistId={viewer?.artistId ?? null}
             viewerIsFounder={viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder)}
             hostInvites={data.hostInvites}
+            hostWatchdog={data.hostWatchdog}
             freeBoostsBalance={viewer?.freeBoostsBalance ?? 0}
             artists={data.artists}
             sessions={data.liveSessions}
@@ -2464,6 +2467,17 @@ function waitingSubmissionsFor(hostId: number, sessions: LiveSession[], offlineS
       live: false,
     }));
   return [...live.map(({ dedupe: _dedupe, ...rest }) => rest), ...offline];
+}
+
+// How long a watchdog row has been waiting: "3 days", "1 day",
+// "5 hours". The watchdog only lists rows past 24 hours, so minutes
+// never show.
+function watchdogWaitLabel(waitingSinceIso: string): string {
+  const ms = Date.now() - new Date(waitingSinceIso).getTime();
+  const days = Math.floor(ms / 86_400_000);
+  if (days >= 1) return `${days} ${tr(days === 1 ? "day" : "days")}`;
+  const hours = Math.max(1, Math.floor(ms / 3_600_000));
+  return `${hours} ${tr(hours === 1 ? "hour" : "hours")}`;
 }
 
 function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsite" | "external" | "off" {
@@ -7480,6 +7494,7 @@ function LiveTab({
   viewerArtistId,
   viewerIsFounder = false,
   hostInvites = [],
+  hostWatchdog = [],
   freeBoostsBalance = 0,
   artists,
   sessions,
@@ -7503,6 +7518,7 @@ function LiveTab({
   viewerArtistId: number | null;
   viewerIsFounder?: boolean;
   hostInvites?: HostInvite[];
+  hostWatchdog?: HostWatchdogItem[];
   freeBoostsBalance?: number;
   artists: Artist[];
   sessions: LiveSession[];
@@ -7693,6 +7709,22 @@ function LiveTab({
           <p className="mt-3 text-sm text-[var(--dim)]">
             {tr("Host invites waiting:")} {hostInvites.filter((i) => i.status === "pending").map((i) => i.artistName).join(", ")}
           </p>
+        )}
+        {viewerIsFounder && hostWatchdog.length > 0 && (
+          <div className="mt-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Skipped songs — still unplayed")}</p>
+            <ul className="mt-1 space-y-1">
+              {hostWatchdog.map((w) => (
+                <li key={w.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="min-w-0 break-words"><span className="font-semibold">{w.trackTitle}</span>
+                    <span className="text-[var(--dim)]"> · {w.senderName} → {w.hostName}</span></span>
+                  <span className="max-w-full break-words text-[11px] font-bold leading-snug text-[var(--accent)]">
+                    {w.kind === "boost" ? tr("BOOST") : tr("SUBMISSION")}{w.paid && <> — {tr("PAID")}</>} · {tr("waiting")} {watchdogWaitLabel(w.waitingSince)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
 

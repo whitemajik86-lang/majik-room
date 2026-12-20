@@ -32,6 +32,10 @@ const BATTLE_VOTE_GOAL = 50;
 // Live presence: a tuned-in listener heartbeats every ~20s; a listener counts
 // as "listening now" while their last heartbeat is inside this window.
 const LIVE_LISTENER_WINDOW_MS = 90_000;
+// Host watchdog: a submission or boost still unplayed this long after
+// it reached a host lands on the founder's watchdog list in the Live
+// tab. One place to change the threshold.
+const HOST_WATCHDOG_OVERDUE_MS = 24 * 60 * 60 * 1000;
 // Direct messages: one message caps at this many characters, a thread
 // view returns at most this many of the latest messages, and one artist
 // can send at most this many messages inside the rate window.
@@ -462,6 +466,23 @@ const hostInviteOut = z.object({
   artistName: z.string(),
   status: z.string(),
   createdAt: z.string(),
+});
+
+// One skipped song on the founder's host watchdog: a submission or a
+// boost that reached a host and is still unplayed past the watchdog
+// threshold (HOST_WATCHDOG_OVERDUE_MS). Founder-only — every other
+// viewer gets an empty list. `paid` is set only on a boost that was
+// actually charged (paymentStatus 'paid' with a real amount).
+const hostWatchdogOut = z.object({
+  id: z.string(),
+  hostArtistId: z.number(),
+  hostName: z.string(),
+  trackId: z.number(),
+  trackTitle: z.string(),
+  senderName: z.string(),
+  kind: z.enum(["submission", "boost"]),
+  paid: z.boolean(),
+  waitingSince: z.string(),
 });
 
 // Artist Spotlight: the founder's weekly front-page feature. Public
@@ -1009,6 +1030,9 @@ const platformResponse = z.object({
   hostSubscriptions: z.array(hostSubscriptionOut),
   freeHostMonths: z.array(freeHostMonthOut),
   hostInvites: z.array(hostInviteOut),
+  // Founder-only watchdog: submissions/boosts a host still hasn't
+  // played past the threshold. Empty for everyone but the founder.
+  hostWatchdog: z.array(hostWatchdogOut),
   // The live Artist Spotlight (startsAt passed) — null when none is
   // live, including while one is merely scheduled.
   spotlight: spotlightOut.nullable(),
@@ -2990,6 +3014,146 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     for (const row of rows) reportedCommunityMessages.set(row.id, { body: row.body, artistId: row.artistId });
   }
 
+  // Host watchdog (founder-only): every submission or boost that
+  // reached a host and is still unplayed HOST_WATCHDOG_OVERDUE_MS
+  // later, derived from the real records — no tracking table. A
+  // submission waits as an offline row (derived status 'pending', or
+  // 'queued' while its live-queue item is unplayed) or as an unplayed
+  // item in a live session's queue that no offline row claims. A
+  // boost rides the same entries — its guaranteed play IS a queue /
+  // offline entry under the booster's name — so a boost matched to a
+  // waiting entry upgrades that row to a boost; a boost with no entry
+  // left counts as played only when a played queue item on that
+  // host's station covers it (a session still running at boost time
+  // or ended after it), otherwise the obligation vanished unplayed
+  // and the boost still counts. The weekly coldest boost is the
+  // platform's own free promo, never a watchdog row; refunded boosts
+  // are already out of allBoosts; songs that no longer exist can't
+  // be played and drop out. One row per host + song + sender.
+  const hostWatchdogRows: z.infer<typeof hostWatchdogOut>[] = (() => {
+    if (!viewerIsFounder) return [];
+    const normName = (n: string | null | undefined) => (n ?? "").trim().toLowerCase();
+    const keyOf = (hostId: number, trackId: number, name: string | null | undefined) =>
+      `${hostId}|${trackId}|${normName(name)}`;
+    type Obligation = {
+      id: string;
+      hostArtistId: number;
+      trackId: number;
+      senderName: string;
+      kind: "submission" | "boost";
+      paid: boolean;
+      waitingSince: Date;
+    };
+    const obligations = new Map<string, Obligation>();
+    const anySessionById = new Map(allLiveSessionRows.map((s) => [s.id, s]));
+    const liveSessionById = new Map(liveSessionRows.map((s) => [s.id, s]));
+    // Earliest unplayed queue-item time per entry — a submission a
+    // show parked back to waiting keeps its original wait start.
+    const earliestUnplayedItemAt = new Map<string, Date>();
+    for (const q of liveQueueRows) {
+      if (q.isSubmission !== 1 || q.isColdestBoost === 1 || q.played === 1) continue;
+      const sess = anySessionById.get(q.sessionId);
+      if (!sess) continue;
+      const k = keyOf(sess.hostArtistId, q.trackId, q.submittedBy);
+      const prev = earliestUnplayedItemAt.get(k);
+      if (!prev || q.createdAt < prev) earliestUnplayedItemAt.set(k, q.createdAt);
+    }
+    // Offline rows still waiting, per the derived status above.
+    const offlineClaimCount = new Map<string, number>();
+    for (const s of offlineSubmissionRows) {
+      if (s.isColdestBoost === 1 || !trackById.has(s.trackId)) continue;
+      const derived = derivedOfflineStatus.get(s.id) ?? s.status;
+      if (derived !== "pending" && derived !== "queued") continue;
+      const k = keyOf(s.hostArtistId, s.trackId, s.submittedBy);
+      offlineClaimCount.set(k, (offlineClaimCount.get(k) ?? 0) + 1);
+      const itemAt = earliestUnplayedItemAt.get(k);
+      const since = itemAt && itemAt < s.createdAt ? itemAt : s.createdAt;
+      const existing = obligations.get(k);
+      if (!existing || since < existing.waitingSince) {
+        obligations.set(k, {
+          id: `offline-${s.id}`,
+          hostArtistId: s.hostArtistId,
+          trackId: s.trackId,
+          senderName: s.submittedBy ?? "",
+          kind: "submission",
+          paid: false,
+          waitingSince: since,
+        });
+      }
+    }
+    // Submissions made during a live show: unplayed queue items in a
+    // live session that no waiting offline row claims (each offline
+    // row claims at most one, the same discipline as the derived
+    // status). The item on air right now is playing, not skipped.
+    for (const q of liveQueueRows) {
+      if (q.isSubmission !== 1 || q.isColdestBoost === 1 || q.played === 1) continue;
+      const sess = liveSessionById.get(q.sessionId);
+      if (!sess || sess.currentQueueItemId === q.id || !trackById.has(q.trackId)) continue;
+      const k = keyOf(sess.hostArtistId, q.trackId, q.submittedBy);
+      const claims = offlineClaimCount.get(k) ?? 0;
+      if (claims > 0) {
+        offlineClaimCount.set(k, claims - 1);
+        continue;
+      }
+      if (!obligations.has(k)) {
+        obligations.set(k, {
+          id: `queue-${q.id}`,
+          hostArtistId: sess.hostArtistId,
+          trackId: q.trackId,
+          senderName: q.submittedBy ?? "",
+          kind: "submission",
+          paid: false,
+          waitingSince: q.createdAt,
+        });
+      }
+    }
+    // Boosts: attach to a waiting entry when one matches; otherwise
+    // only a real play on that host's station settles them.
+    for (const b of allBoosts) {
+      if (!trackById.has(b.trackId)) continue;
+      const k = keyOf(b.hostArtistId, b.trackId, b.boosterName);
+      const paid = b.paymentStatus === "paid" && b.amountCents > 0;
+      const existing = obligations.get(k);
+      if (existing) {
+        existing.kind = "boost";
+        existing.paid = existing.paid || paid;
+        if (b.createdAt < existing.waitingSince) existing.waitingSince = b.createdAt;
+        continue;
+      }
+      const playedOnStation = liveQueueRows.some((q) => {
+        if (q.trackId !== b.trackId || q.played !== 1) return false;
+        const sess = anySessionById.get(q.sessionId);
+        if (!sess || sess.hostArtistId !== b.hostArtistId) return false;
+        return sess.endedAt == null || sess.endedAt >= b.createdAt;
+      });
+      if (playedOnStation) continue;
+      obligations.set(k, {
+        id: `boost-${b.id}`,
+        hostArtistId: b.hostArtistId,
+        trackId: b.trackId,
+        senderName: b.boosterName ?? "",
+        kind: "boost",
+        paid,
+        waitingSince: b.createdAt,
+      });
+    }
+    const cutoff = Date.now() - HOST_WATCHDOG_OVERDUE_MS;
+    return [...obligations.values()]
+      .filter((o) => o.waitingSince.getTime() <= cutoff)
+      .sort((a, b) => a.waitingSince.getTime() - b.waitingSince.getTime())
+      .map((o) => ({
+        id: o.id,
+        hostArtistId: o.hostArtistId,
+        hostName: artistName.get(o.hostArtistId) ?? "Unknown host",
+        trackId: o.trackId,
+        trackTitle: trackById.get(o.trackId)?.title ?? "Untitled track",
+        senderName: o.senderName,
+        kind: o.kind,
+        paid: o.paid,
+        waitingSince: o.waitingSince.toISOString(),
+      }));
+  })();
+
   return {
     viewer,
     charts,
@@ -3211,6 +3375,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         createdAt: i.createdAt.toISOString(),
       }));
     })(),
+    // Host watchdog rows were computed founder-only above; every
+    // other viewer already holds an empty list.
+    hostWatchdog: hostWatchdogRows,
     spotlight: spotlightIsLive ? spotlightPayload : null,
     founderSpotlight: viewerIsFounder && !spotlightEnded ? spotlightPayload : null,
     playlists,
