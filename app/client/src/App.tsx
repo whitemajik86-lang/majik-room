@@ -275,7 +275,7 @@ const EMBERS = Array.from({ length: 22 }, (_, i) => ({
 
 const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"];
 // Majik Token tip amounts, in tokens (tipping is tokens-only).
-const TOKEN_TIP_PRESETS = [5, 10, 25, 50];
+const TOKEN_TIP_PRESETS = [10, 25, 50, 100];
 
 // Battle category picker (White, 2026-12-15: "I cant see even a list of
 // nothing") — the category IS the battle category, so all 22 show as a
@@ -2253,7 +2253,7 @@ export function App() {
 
       {tipTarget && (
         <TipPanel
-          tokenPlan={data?.tokenPlan ?? { name: "Majik Tokens", buyCentsPerToken: 5, redeemCentsPerToken: 4, packs: [{ tokens: 100, priceCents: 500 }, { tokens: 200, priceCents: 1000 }, { tokens: 400, priceCents: 2000 }], minRedeemTokens: 200, holdDays: 3 }}
+          tokenPlan={data?.tokenPlan ?? { name: "Majik Tokens", buyCentsPerToken: 2.5, redeemCentsPerToken: 2.25, packs: [{ tokens: 200, priceCents: 500 }], minRedeemTokens: 200, holdDays: 3 }}
           myTokens={data?.myTokens ?? null}
           signedIn={viewer != null}
           onGoSignup={() => { setTipTarget(null); goToSignup(); }}
@@ -2645,7 +2645,7 @@ function PlatformRules() {
     {
       icon: <Coins size={20} />,
       title: tr("Tipping runs on Majik Tokens"),
-      body: tr("Majik Tokens are their own thing — separate from hosting and separate from the Reel Shelf. Tokens are 5¢ each: grab a pack (100 for $5, 200 for $10, 400 for $20) and tip any artist or host in one tap, during a live show or on their profile — no card at tip time. Artists cash tokens out at 4¢ each, and tokens never expire."),
+      body: tr("Majik Tokens are their own thing — separate from hosting and separate from the Reel Shelf. Tokens are for tips and only tips: one pack is $5 for 200 tokens (2.5¢ each), and you tip any artist or host in one tap, during a live show or on their profile — no card at tip time. Artists cash tokens out at 2.25¢ each, and tokens never expire."),
     },
     {
       icon: <BadgeDollarSign size={20} />,
@@ -5696,7 +5696,7 @@ function ProfileView({
       {activeTab === "tokens" && isOwnProfile && (
         <>
           <TokensSection tokenPlan={data.tokenPlan} myTokens={data.myTokens} paymentsEnabled={data.paymentsEnabled} voterKey={voterKey} />
-          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("Majik Tokens are {a}¢ each and never expire. Artists cash tokens out at {b}¢ each — the 80/20 token split, stated in the open. Tokens are their own thing: separate from hosting, separate from the Reel Shelf.", { a: data.tokenPlan.buyCentsPerToken, b: data.tokenPlan.redeemCentsPerToken })}</p>
+          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("Majik Tokens are {a}¢ each and never expire. Artists cash tokens out at {b}¢ each — the 90/10 split, stated in the open. Tokens are for tips only, and they are their own thing: separate from hosting, separate from the Reel Shelf.", { a: data.tokenPlan.buyCentsPerToken, b: data.tokenPlan.redeemCentsPerToken })}</p>
         </>
       )}
 
@@ -6882,8 +6882,8 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
 // Majik Tokens inside Your Money: the artist's OWN token block —
 // pending/available counts and the redeem control, labeled as
 // tokens and nothing else. Tokens stay their own balance until
-// Redeem converts them into the earnings balance above (4¢ each,
-// the 80/20 token split), where they leave through the same Cash
+// Redeem converts them into the earnings balance above (2.25¢
+// each, the 90/10 split), where they leave through the same Cash
 // out door as everything else.
 function TokenMoneyBlock({ artist, founder }: { artist: Artist; founder: boolean }) {
   const queryClient = useQueryClient();
@@ -6911,7 +6911,7 @@ function TokenMoneyBlock({ artist, founder }: { artist: Artist; founder: boolean
       <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("MAJIK TOKENS")}</p>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
         <span className="font-display text-3xl text-[var(--accent)]">{d.earnedAvailable}</span>
-        <span className="text-sm font-semibold">{tr("tokens ready — worth {a} at 4¢ each", { a: money(d.earnedAvailable * 4) })}</span>
+        <span className="text-sm font-semibold">{tr("tokens ready — worth {a} at 2.25¢ each", { a: money(Math.round(d.earnedAvailable * 2.25)) })}</span>
       </p>
       {d.earnedPending > 0 && (
         <p className="mt-1 text-sm text-[var(--dim)]">{tr("{a} more tokens still clearing — tokens turn ready 3 days after each tip.", { a: d.earnedPending })}</p>
@@ -6926,11 +6926,11 @@ function TokenMoneyBlock({ artist, founder }: { artist: Artist; founder: boolean
           disabled={redeem.isPending}
           className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
         >
-          {redeem.isPending ? tr("Redeeming…") : tr("Redeem {a} tokens — {b}", { a: d.earnedAvailable, b: money(d.earnedAvailable * 4) })}
+          {redeem.isPending ? tr("Redeeming…") : tr("Redeem {a} tokens — {b}", { a: d.earnedAvailable, b: money(Math.round(d.earnedAvailable * 2.25)) })}
         </button>
       )}
       {!founder && d.earnedAvailable > 0 && d.earnedAvailable < 200 && (
-        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Redeeming starts at 200 tokens ($8.00) — the rest stays here waiting for you.")}</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Redeeming starts at 200 tokens ($4.50) — the rest stays here waiting for you.")}</p>
       )}
       {error && <p className="mt-2 text-sm font-semibold text-[#ff8f9d]">{error}</p>}
     </div>
@@ -10696,7 +10696,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, tokenPlan, my
               <button type="button" disabled={tip.isPending} onClick={sendCustom} className="shrink-0 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                 {tip.isPending ? tr("Sending…") : tr("Send")}</button>
             </div>
-            {balance < 50 && (
+            {balance < 100 && (
               <div className="mt-4">
                 <p className="text-sm font-medium">{tr("Get tokens")}</p>
                 <div className="mt-1 flex flex-wrap gap-2">

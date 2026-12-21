@@ -42,22 +42,25 @@ const REEL_SLOTS = 5;
 // order paid, each a full 24 hours, chained at read time.
 const HIGHLIGHT_PRICE_CENTS = 700;
 const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
-// Majik Tokens (White, 2026-12-20): bought in flat packs at 5¢ a
-// token, tipped in one tap, redeemed by the artist at 4¢ a token —
-// the token split is 80/20 (money tips/boosts/shop stay 90/10).
-// Tokens are their own thing: separate from hosting, separate from
+// Majik Tokens (White, 2026-12-20, final rules): ONE pack — $5 for
+// 200 tokens (2.5¢ a token) — tipped in one tap, redeemed by the
+// artist at 2.25¢ a token: the 90/10 split, same as everything else
+// on the platform ("let's keep it real"). Tokens are for TIPS ONLY
+// and are their own thing: separate from hosting, separate from
 // the Reel Shelf, their own balance until redemption turns them
 // into earnings. Tipped tokens sit pending for TOKEN_HOLD_MS
 // (chargeback clearing) before they can be redeemed. Redemption
 // starts at TOKEN_REDEEM_MIN_TOKENS. Tokens never expire and there
-// is no way to get them but buying a pack.
-const TOKEN_BUY_CENTS = 5;
-const TOKEN_REDEEM_CENTS = 4;
-const TOKEN_PACKS = [
-  { tokens: 100, priceCents: 500 },
-  { tokens: 200, priceCents: 1000 },
-  { tokens: 400, priceCents: 2000 },
-] as const;
+// is no way to get them but buying the pack.
+const TOKEN_BUY_CENTS = 2.5;
+const TOKEN_REDEEM_CENTS = 2.25;
+const TOKEN_PACKS = [{ tokens: 200, priceCents: 500 }] as const;
+// Redemption cents for a token count: 2.25¢ a token lands on whole
+// cents only every 4 tokens, so the owed pool (integer cents) takes
+// the rounded value — 200 tokens is exactly 450¢.
+function tokenRedeemCents(amount: number): number {
+  return Math.round(amount * TOKEN_REDEEM_CENTS);
+}
 const TOKEN_HOLD_MS = 3 * 24 * 60 * 60 * 1000;
 const TOKEN_HOLD_DAYS = 3;
 const TOKEN_REDEEM_MIN_TOKENS = 200;
@@ -475,7 +478,7 @@ async function loadTokenPicture(db: Db, owner: TokenOwner & { artistId: number |
 // the product). 'ledger' rows were never charged and 'free' boosts are
 // $0, so neither can ever pay out. Token redemptions join the same pool:
 // a redemption row IS earnings (its cents were fixed at redeem time,
-// tokens × 4¢), claimed by a payout exactly like the money rows.
+// tokens × 2.25¢), claimed by a payout exactly like the money rows.
 const PAYOUT_MIN_CENTS = 100; // $1.00
 
 async function loadOwedRows(db: Db, artistId: number) {
@@ -6352,7 +6355,7 @@ export const Actions = {
   }),
 
   buyTokenPack: defineAction({
-    description: "Buys one Majik Tokens pack — 100 tokens for $5, 200 for $10, 400 for $20 (5¢ a token, flat, no bonuses). Members and guests both buy: a member's pack lands on their account, a guest's lands in their browser wallet (the anon identity guest voting uses) and merges into their account if they join from that browser. Runs through Stripe Checkout either way; tokens land only when the Stripe webhook confirms the payment — an abandoned checkout credits nothing. Tokens are their own thing: separate from hosting and separate from the Reel Shelf.",
+    description: "Buys the Majik Tokens pack — 200 tokens for $5 (2.5¢ a token; the one and only pack, buy it as many times as you like). Members and guests both buy: a member's pack lands on their account, a guest's lands in their browser wallet (the anon identity guest voting uses) and merges into their account if they join from that browser. Runs through Stripe Checkout either way; tokens land only when the Stripe webhook confirms the payment — an abandoned checkout credits nothing. Tokens are for tips only, and are their own thing: separate from hosting and separate from the Reel Shelf.",
     request: z.object({
       tokens: z.number().int(),
       // Per-browser id (logged-out buyers only) — the guest wallet
@@ -6367,7 +6370,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const pack = TOKEN_PACKS.find((p) => p.tokens === args.tokens);
-      if (!pack) throw new Error("That pack doesn't exist — token packs are 100, 200 or 400 tokens.");
+      if (!pack) throw new Error("That pack doesn't exist — the token pack is 200 tokens for $5.");
       if (!paymentsEnabled()) throw new Error("Token packs open when Stripe is connected — hang tight.");
       const identity = callerIdentity(ctx, args.voterKey);
       if (!identity) throw new Error("Tokens need a browser to live in — reload the page and try again.");
@@ -6396,7 +6399,7 @@ export const Actions = {
   }),
 
   sendTokenTip: defineAction({
-    description: "THE way to tip on the platform (White, 2026-12-20: the only way to tip is thru tokens — there is no card-tip path). One tap: the tokens leave the tipper's wallet and land in the artist's token earnings in the same single ledger row, pending for 3 days before they can be redeemed at 4¢ each (the 80/20 token split). Members tip from their account balance; guests tip from their browser wallet (the anon identity guest voting uses) under their listener name. If the artist is live, the tip shows in the room chat as it lands. Receiving and cashing out stay member-only — artists and hosts are members by definition.",
+    description: "THE way to tip on the platform (White, 2026-12-20: the only way to tip is thru tokens — there is no card-tip path). One tap: the tokens leave the tipper's wallet and land in the artist's token earnings in the same single ledger row, pending for 3 days before they can be redeemed at 2.25¢ each (the 90/10 split, same as everything else here). Members tip from their account balance; guests tip from their browser wallet (the anon identity guest voting uses) under their listener name. If the artist is live, the tip shows in the room chat as it lands. Receiving and cashing out stay member-only — artists and hosts are members by definition.",
     request: z.object({
       artistId: z.number().int().positive(),
       amount: z.number().int().min(1).max(100_000),
@@ -6481,7 +6484,7 @@ export const Actions = {
   }),
 
   getMyTokens: defineAction({
-    description: "The signed-in member's Majik Tokens picture: their spendable balance, and — for artists — how many tipped tokens they hold in total, how many are still pending inside the 3-day hold, and how many are available to redeem at 4¢ each.",
+    description: "The signed-in member's Majik Tokens picture: their spendable balance, and — for artists — how many tipped tokens they hold in total, how many are still pending inside the 3-day hold, and how many are available to redeem at 2.25¢ each.",
     request: z.object({}),
     response: z.object({
       balance: z.number(),
@@ -6497,7 +6500,7 @@ export const Actions = {
   }),
 
   redeemTokens: defineAction({
-    description: "Turns the signed-in artist's AVAILABLE Majik Tokens (tips older than the 3-day hold) into real earnings at 4¢ a token: the redemption row joins the same owed pool as their paid boosts and shop shares, and leaves through the same Cash out / Stripe Connect door — no second payout rail. Minimum 200 tokens ($8.00). Pending tokens can't redeem, and tokens stay their own balance until this moment converts them.",
+    description: "Turns the signed-in artist's AVAILABLE Majik Tokens (tips older than the 3-day hold) into real earnings at 2.25¢ a token: the redemption row joins the same owed pool as their paid boosts and shop shares, and leaves through the same Cash out / Stripe Connect door — no second payout rail. Minimum 200 tokens ($4.50). Pending tokens can't redeem, and tokens stay their own balance until this moment converts them.",
     request: z.object({
       amount: z.number().int().positive(),
     }),
@@ -6535,12 +6538,12 @@ export const Actions = {
           userName: "",
           artistId,
           amount: args.amount,
-          amountCents: args.amount * TOKEN_REDEEM_CENTS,
+          amountCents: tokenRedeemCents(args.amount),
         })
         .returning();
       if (!row) throw new Error("redeemTokens: insert returned no rows");
       ctx.invalidateQueries();
-      return { tokens: args.amount, amountCents: args.amount * TOKEN_REDEEM_CENTS, available: earned.available - args.amount };
+      return { tokens: args.amount, amountCents: tokenRedeemCents(args.amount), available: earned.available - args.amount };
     },
   }),
 

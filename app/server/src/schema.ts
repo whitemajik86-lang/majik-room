@@ -253,9 +253,9 @@ export const reelHighlights = sqliteTable("reel_highlights", {
 //                The receiver's tokens are pending for 3 days from
 //                created_at, then available — read-time math.
 //   redemption — artist_id turned `amount` available tokens into
-//                amount_cents of earnings (4¢ a token, the 80/20
-//                token split). payout_id stamps the cash-out that
-//                claimed it, exactly like tips/boosts/shop orders.
+//                amount_cents of earnings (2.25¢ a token, the 90/10
+//                split). payout_id stamps the cash-out that claimed
+//                it, exactly like tips/boosts/shop orders.
 //   reversal   — a refunded pack purchase clawing back the buyer's
 //                still-unspent tokens.
 export const tokenLedger = sqliteTable("token_ledger", {
