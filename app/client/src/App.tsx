@@ -5397,14 +5397,31 @@ function ProfileView({
           // No banner art (or a banner image that fails to load) =
           // no banner block at all; the header sits at natural height.
           const showBanner = headerBannerUrl != null && deadBannerUrl !== headerBannerUrl;
+          // Worn LOUD (White, 2026-12-21): a confirmed setup must
+          // TRANSFORM the page, not whisper. The member's backdrop
+          // sits under a readability gradient only (0.45 → 0.72 —
+          // the old 0.84 → 0.94 wash buried the art), and their
+          // accent is scoped as --accent on this article alone, so
+          // every var(--accent) element inside it (buttons, icons,
+          // underlines, badges, the name) wears their color. The
+          // variable rides the article's inline style, so it
+          // cascades to the article's subtree and nowhere else.
+          const pimpArticleStyle = (pimpP && (pimpP.backgroundUrl || pimpP.accentColor)
+            ? {
+                ...(pimpP.backgroundUrl
+                  ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(pimpP.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" }
+                  : {}),
+                ...(pimpP.accentColor ? { "--accent": pimpP.accentColor } : {}),
+              }
+            : undefined) as CSSProperties | undefined;
           return (
             <article
               key={artist.id}
               className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] overflow-hidden pt-2"
-              style={pimpP?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.84), rgba(10,6,18,0.94)), url(${JSON.stringify(pimpP.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+              style={pimpArticleStyle}
             >
               {showBanner && (
-                <div className="relative h-20 w-full overflow-hidden sm:h-24">
+                <div className={`relative w-full overflow-hidden ${pimpP?.bannerUrl ? "h-32 sm:h-44" : "h-20 sm:h-24"}`}>
                   <img src={headerBannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" onError={() => setDeadBannerUrl(headerBannerUrl)} />
                   <img src={headerBannerUrl} alt="" className="relative h-full w-full object-cover object-[50%_35%]" onError={() => setDeadBannerUrl(headerBannerUrl)} />
                 </div>
@@ -5428,7 +5445,7 @@ function ProfileView({
               {pimpP && pimpP.decalUrls.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={tr("{a}'s graphics", { a: artist.name })}>
                   {pimpP.decalUrls.map((url, i) => (
-                    <img key={i} src={url} alt="" className="max-h-16 w-auto max-w-[45%] object-contain" />
+                    <img key={i} src={url} alt="" className={`max-h-32 w-auto object-contain ${pimpP.decalUrls.length === 1 ? "max-w-full" : "max-w-[45%]"}`} />
                   ))}
                 </div>
               )}
@@ -7101,7 +7118,14 @@ function PimpMyRoomForm({
         <div className="mt-3 overflow-hidden rounded-[var(--radius)] border border-[var(--border)]">
           <div
             className="p-3"
-            style={room.profile.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.84), rgba(10,6,18,0.94)), url(${JSON.stringify(room.profile.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+            style={(room.profile.backgroundUrl || accentColor.trim()
+              ? {
+                  ...(room.profile.backgroundUrl
+                    ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(room.profile.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" }
+                    : {}),
+                  ...(accentColor.trim() ? { "--accent": accentColor.trim() } : {}),
+                }
+              : undefined) as CSSProperties | undefined}
           >
             {room.profile.bannerUrl && <img src={room.profile.bannerUrl} alt="" className="mb-2 h-16 w-full rounded object-cover object-[50%_35%]" />}
             <div className="flex items-center gap-2">
@@ -7197,7 +7221,7 @@ function PimpMyRoomForm({
         <div className="mt-3 overflow-hidden rounded-[var(--radius)] border border-[var(--border)]">
           <div
             className="p-3"
-            style={room.station.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.82), rgba(10,6,18,0.93)), url(${JSON.stringify(room.station.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+            style={room.station.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(room.station.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
           >
             {room.station.bannerUrl && <img src={room.station.bannerUrl} alt="" className="mb-2 h-14 w-full rounded object-cover object-[50%_35%]" />}
             <p className="text-sm">
@@ -10008,7 +10032,7 @@ function LiveChatPanel({
           {session.pimp.welcomeLine}
         </p>
       )}
-      <div ref={scrollRef} className="max-h-64 space-y-2 overflow-y-auto pb-2 pr-1" aria-live="polite" aria-label={tr("Live chat messages")}>
+      <div ref={scrollRef} className={`max-h-64 space-y-2 overflow-y-auto pb-2 pr-1 ${session.pimp?.backgroundUrl ? "rounded-[var(--radius)] bg-[rgba(10,6,18,0.5)] px-2 pt-2" : ""}`} aria-live="polite" aria-label={tr("Live chat messages")}>
         {session.chat.length === 0 && <p className="py-4 text-center text-sm text-[var(--dim)]">{tr("No messages yet — say the first word in the room.")}</p>}
         {session.chat.map((m) => {
           // The host's own lines wear their Pimp My Room chat colors
@@ -10527,7 +10551,7 @@ function LiveRoom({
   return (
     <div
       className="mt-4 p-4"
-      style={pimp?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.85), rgba(10,6,18,0.94)), url(${JSON.stringify(pimp.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+      style={pimp?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(pimp.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
     >
       <audio ref={audioRef} preload="auto" className="hidden" />
       <audio ref={stingRef} preload="auto" className="hidden" />
