@@ -16,6 +16,7 @@ import {
   createTransfer,
   getConnectAccount,
   paymentsEnabled,
+  stripePublishableKey,
 } from "./stripe";
 
 const fileInput = z.object({
@@ -1327,6 +1328,10 @@ const platformResponse = z.object({
   // go through Stripe Checkout and copy says so. False = ledger-only,
   // exactly as before.
   paymentsEnabled: z.boolean(),
+  // Stripe's public key, when the server has one: the client loads
+  // Stripe.js with it and mounts embedded checkouts in place. Null =
+  // hosted checkout fallback (callers get a redirect URL instead).
+  stripePublishableKey: z.string().nullable(),
   tipSplit: z.object({
     platformPercent: z.number(),
     artistPercent: z.number(),
@@ -4077,6 +4082,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       hours: HIGHLIGHT_DURATION_MS / (60 * 60 * 1000),
     },
     paymentsEnabled: paymentsEnabled(),
+    stripePublishableKey: stripePublishableKey() || null,
     tipSplit: {
       platformPercent: TIP_PLATFORM_PERCENT,
       artistPercent: 100 - TIP_PLATFORM_PERCENT,
@@ -5503,7 +5509,7 @@ export const Actions = {
       email: z.string().trim().min(3).max(120),
       stationName: z.string().trim().min(1).max(80),
     }),
-    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null) }),
+    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null), checkoutClientSecret: z.string().nullable().default(null) }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       requireOwnArtist(ctx, args.artistId);
@@ -5535,13 +5541,13 @@ export const Actions = {
             stationName: args.stationName,
           },
         });
-        return { id: live?.id ?? 0, status: "checkout", priceCents: HOST_PRICE_CENTS, checkoutUrl: checkout.url };
+        return { id: live?.id ?? 0, status: "checkout", priceCents: HOST_PRICE_CENTS, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
       }
       if (live) {
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
         await grantHostFreeBoosts(db, args.artistId);
         ctx.invalidateQueries();
-        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null };
+        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null, checkoutClientSecret: null };
       }
       const [row] = await db
         .insert(schema.hostSubscriptions)
@@ -5559,7 +5565,7 @@ export const Actions = {
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
       await grantHostFreeBoosts(db, args.artistId);
       ctx.invalidateQueries();
-      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null };
+      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null, checkoutClientSecret: null };
     },
   }),
 
@@ -5602,7 +5608,7 @@ export const Actions = {
       subscriberName: z.string().trim().min(1).max(80),
       email: z.string().trim().min(3).max(120),
     }),
-    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null) }),
+    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null), checkoutClientSecret: z.string().nullable().default(null) }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       requireOwnArtist(ctx, args.artistId);
@@ -5627,10 +5633,10 @@ export const Actions = {
             email: args.email,
           },
         });
-        return { id: live?.id ?? 0, status: "checkout", priceCents: SHELF_PRICE_CENTS, checkoutUrl: checkout.url };
+        return { id: live?.id ?? 0, status: "checkout", priceCents: SHELF_PRICE_CENTS, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
       }
       if (live) {
-        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null };
+        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null, checkoutClientSecret: null };
       }
       const [row] = await db
         .insert(schema.reelSubscriptions)
@@ -5645,7 +5651,7 @@ export const Actions = {
         .returning();
       if (!row) throw new Error("subscribeReelShelf: insert returned no rows");
       ctx.invalidateQueries();
-      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null };
+      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null, checkoutClientSecret: null };
     },
   }),
 
@@ -5827,6 +5833,7 @@ export const Actions = {
       id: z.number(),
       amountCents: z.number(),
       checkoutUrl: z.string().nullable().default(null),
+      checkoutClientSecret: z.string().nullable().default(null),
       // Their place in line once this rental lands: 1 = the front
       // page is theirs as soon as it starts (immediately, when the
       // line is empty). With Stripe on this is the place at tap time
@@ -5868,7 +5875,7 @@ export const Actions = {
             buyerName: artist?.name ?? "",
           },
         });
-        return { id: 0, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: checkout.url, placeInLine: ahead + 1 };
+        return { id: 0, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret, placeInLine: ahead + 1 };
       }
       const [row] = await db
         .insert(schema.reelHighlights)
@@ -5883,7 +5890,7 @@ export const Actions = {
         .returning();
       if (!row) throw new Error("buyReelHighlight: insert returned no rows");
       ctx.invalidateQueries();
-      return { id: row.id, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: null, placeInLine: ahead + 1 };
+      return { id: row.id, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: null, checkoutClientSecret: null, placeInLine: ahead + 1 };
     },
   }),
 
@@ -6156,6 +6163,7 @@ export const Actions = {
       artistShareCents: z.number(),
       platformPercent: z.number(),
       checkoutUrl: z.string().nullable().default(null),
+      checkoutClientSecret: z.string().nullable().default(null),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -6192,7 +6200,7 @@ export const Actions = {
             message: args.message,
           },
         });
-        return { id: 0, amountCents: args.amountCents, platformFeeCents, artistShareCents, platformPercent: TIP_PLATFORM_PERCENT, checkoutUrl: checkout.url };
+        return { id: 0, amountCents: args.amountCents, platformFeeCents, artistShareCents, platformPercent: TIP_PLATFORM_PERCENT, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
       }
       const [row] = await db
         .insert(schema.tips)
@@ -6215,7 +6223,7 @@ export const Actions = {
         platformFeeCents: row.platformFeeCents,
         artistShareCents: row.artistShareCents,
         platformPercent: TIP_PLATFORM_PERCENT,
-        checkoutUrl: null,
+        checkoutUrl: null, checkoutClientSecret: null,
       };
     },
   }),
@@ -6239,6 +6247,7 @@ export const Actions = {
       tierName: z.string(),
       hostPercent: z.number(),
       checkoutUrl: z.string().nullable().default(null),
+      checkoutClientSecret: z.string().nullable().default(null),
       // True when one of the booster's free host boosts paid for this.
       freeBoostUsed: z.boolean().default(false),
       freeBoostsLeft: z.number().default(0),
@@ -6336,7 +6345,7 @@ export const Actions = {
           hostShareCents: 0,
           tierName: freeRow.tierName,
           hostPercent: 100 - BOOST_PLATFORM_PERCENT,
-          checkoutUrl: null,
+          checkoutUrl: null, checkoutClientSecret: null,
           freeBoostUsed: true,
           freeBoostsLeft: spent[0]?.freeBoostsBalance ?? 0,
         };
@@ -6359,7 +6368,7 @@ export const Actions = {
             message: args.message,
           },
         });
-        return { id: 0, amountCents: args.amountCents, platformFeeCents, hostShareCents, tierName, hostPercent: 100 - BOOST_PLATFORM_PERCENT, checkoutUrl: checkout.url, freeBoostUsed: false, freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0 };
+        return { id: 0, amountCents: args.amountCents, platformFeeCents, hostShareCents, tierName, hostPercent: 100 - BOOST_PLATFORM_PERCENT, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret, freeBoostUsed: false, freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0 };
       }
       const [row] = await db
         .insert(schema.boosts)
@@ -6387,7 +6396,7 @@ export const Actions = {
         hostShareCents: row.hostShareCents,
         tierName: row.tierName,
         hostPercent: 100 - BOOST_PLATFORM_PERCENT,
-        checkoutUrl: null,
+        checkoutUrl: null, checkoutClientSecret: null,
         freeBoostUsed: false,
         freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0,
       };
@@ -6861,6 +6870,7 @@ export const Actions = {
       platformPercent: z.number(),
       artistPercent: z.number(),
       checkoutUrl: z.string().nullable().default(null),
+      checkoutClientSecret: z.string().nullable().default(null),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -6893,7 +6903,7 @@ export const Actions = {
             amountCents: String(amountCents),
           },
         });
-        return { id: 0, amountCents, platformFeeCents, artistShareCents, platformPercent: SHOP_PLATFORM_PERCENT, artistPercent: 100 - SHOP_PLATFORM_PERCENT, checkoutUrl: checkout.url };
+        return { id: 0, amountCents, platformFeeCents, artistShareCents, platformPercent: SHOP_PLATFORM_PERCENT, artistPercent: 100 - SHOP_PLATFORM_PERCENT, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
       }
       const [row] = await db
         .insert(schema.shopOrders)
@@ -6916,7 +6926,7 @@ export const Actions = {
         artistShareCents: row.artistShareCents,
         platformPercent: SHOP_PLATFORM_PERCENT,
         artistPercent: 100 - SHOP_PLATFORM_PERCENT,
-        checkoutUrl: null,
+        checkoutUrl: null, checkoutClientSecret: null,
       };
     },
   }),

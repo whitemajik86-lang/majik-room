@@ -77,6 +77,7 @@ X,
 Zap,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
+import { useEmbeddedCheckout, setStripePublishableKey } from "./embeddedCheckout";
 import { t as tr, LANGUAGES, getLang, setLang, initLang, subscribeLang, langVersion, currentLocale, type Lang } from "./i18n";
 import { getAutoTranslate, setAutoTranslate, subscribeAutoTranslate, autoTranslateVersion, useMessageTranslation, type MessageKind } from "./translate";
 import { artistPath, foldText, forgotPasswordPath, parseRoute, resolveArtistRef, tabPath, trackPath, type AppTab, type Route } from "./routing";
@@ -338,12 +339,6 @@ function countLabel(
 }
 function pluralNoun(count: number, one: string, many: string): string {
   return tr(count === 1 ? one : many);
-}
-
-function goToCheckout(url: string | null | undefined): boolean {
-  if (!url) return false;
-  window.location.href = url;
-  return true;
 }
 
 function fmtTime(sec: number): string {
@@ -819,6 +814,20 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
   const [role, setRole] = useState<"artist" | "host">(initialRole);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Host-role signups continue into the Host plan checkout. Embedded
+  // mode mounts the payment form right in this section; if the buyer
+  // closes it unpaid, we still take them to their profile with the
+  // finish-it-there line (the plan only activates on the webhook).
+  const pendingProfileRef = useRef<{ artistId: number | null } | null>(null);
+  const checkout = useEmbeddedCheckout({
+    onEmbeddedClose: () => {
+      const pending = pendingProfileRef.current;
+      if (pending) {
+        pendingProfileRef.current = null;
+        onOpenProfile(pending.artistId, tr("You're in — welcome to The Majik Room. Your host plan didn't start — finish it from the Host section on your profile."));
+      }
+    },
+  });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -842,7 +851,8 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
       if (role === "host" && artistId != null) {
         try {
           const hostResult = await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
-          if (goToCheckout(hostResult.checkoutUrl)) return;
+          if (hostResult.checkoutClientSecret) pendingProfileRef.current = { artistId };
+          if (checkout.startCheckout(hostResult)) return;
           welcome = tr("You're in — welcome to The Majik Room. Your Host plan is on — $2.99/mo, your station is ready, and 5 free boosts are on your account.");
         } catch {
           welcome = tr("You're in — welcome to The Majik Room. Your host plan didn't start — finish it from the Host section on your profile.");
@@ -910,6 +920,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
             </div>
           </div>
           {error && <p role="alert" className="text-[13px] text-[var(--accent)]">{error}</p>}
+          {checkout.checkoutNode}
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <UserPlus size={15} /> {busy ? tr("Hold on…") : role === "host" ? tr("Create my account & start hosting") : tr("Create my account")}
           </button>
@@ -1137,6 +1148,12 @@ export function App() {
     queryFn: () => api.getPlatform({ voterKey }),
   });
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["platform"] });
+  // Publish Stripe's public key for embedded checkouts (null = hosted
+  // fallback). Any purchase surface can then mount the payment form
+  // in place instead of sending the buyer to Stripe's page.
+  useEffect(() => {
+    setStripePublishableKey(platform.data?.stripePublishableKey ?? null);
+  }, [platform.data?.stripePublishableKey]);
   const [menuOpen, setMenuOpen] = useState(false);
   // Publish the sticky header's real height as a CSS var so sticky
   // sub-bars and scroll offsets sit exactly below it at every width
@@ -6319,6 +6336,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+  const checkout = useEmbeddedCheckout();
 
   const price = money(hostPlan.priceCents); // $2.99
   const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
@@ -6335,7 +6353,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
         stationName: stationName.trim(),
       }),
     onSuccess: (result) => {
-      if (goToCheckout(result.checkoutUrl)) return;
+      if (checkout.startCheckout(result)) return;
       setDone(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -6456,6 +6474,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
           <p className="text-xs text-[var(--dim)]">{tr("No charge today. This records your")} {price}/month plan; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
         </form>
       )}
+      {checkout.checkoutNode}
     </div>
   );
 }
@@ -6490,6 +6509,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+  const checkout = useEmbeddedCheckout();
 
   const price = money(shelfPlan.priceCents); // $10.00
   const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
@@ -6502,7 +6522,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
         email: email.trim(),
       }),
     onSuccess: (result) => {
-      if (goToCheckout(result.checkoutUrl)) return;
+      if (checkout.startCheckout(result)) return;
       setDone(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -6576,6 +6596,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
         </button>
         <p className="text-xs text-[var(--dim)]">{tr("No charge today. This records your")} {price}/month shelf; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
       </form>
+      {checkout.checkoutNode}
     </div>
   );
 }
@@ -7409,10 +7430,12 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
         });
       })();
 
+  const checkout = useEmbeddedCheckout();
+
   const highlight = useMutation({
     mutationFn: (id: number) => api.buyReelHighlight({ reelId: id }),
     onSuccess: (result) => {
-      if (goToCheckout(result.checkoutUrl)) return;
+      if (checkout.startCheckout(result)) return;
       setHighlightTargetId(null);
       setHighlightNotice(tr("You're in line for the front page — place #{a}.", { a: result.placeInLine }));
       invalidate();
@@ -7448,6 +7471,7 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
         <p className="mt-1 text-xs text-[var(--dim)]">{tr("Shelf full — {a} of {b} reels. Remove one to add another.", { a: myReelCount, b: slots })}</p>
       )}
       {highlightNotice && <p className="mt-1 text-xs font-semibold text-[var(--accent)]">{highlightNotice}</p>}
+      {checkout.checkoutNode}
 
       {artistReels.length > 0 ? (
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -10376,6 +10400,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState("");
   const [bought, setBought] = useState(false);
+  const checkout = useEmbeddedCheckout();
   const qty = product.kind === "track" ? 1 : quantity;
   const total = product.priceCents * qty;
   const fee = Math.round(total * (platformPercent / 100));
@@ -10383,7 +10408,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
 
   const buy = useMutation({
     mutationFn: () => api.buyShopProduct({ productId: product.id, buyerName: name.trim(), quantity: qty, voterKey }),
-    onSuccess: (result) => { if (goToCheckout(result.checkoutUrl)) return; setBought(true); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
+    onSuccess: (result) => { if (checkout.startCheckout(result)) return; setBought(true); void queryClient.invalidateQueries({ queryKey: ["platform"] }); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That buy didn't go through.")),
   });
   const submit = (e: FormEvent) => {
@@ -10419,6 +10444,8 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             )}
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Done")}</button>
           </div>
+        ) : checkout.checkoutNode ? (
+          <>{checkout.checkoutNode}</>
         ) : (
           <form onSubmit={submit} className="mt-4">
             {img && <img src={img} alt="" className="aspect-[16/9] w-full rounded-[var(--radius)] object-cover" />}
@@ -10461,6 +10488,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
+  const checkout = useEmbeddedCheckout();
 
   const customCents = custom.trim() ? Math.round(Number(custom) * 100) : NaN;
   const finalCents = custom.trim() ? customCents : amount;
@@ -10478,7 +10506,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
         voterKey,
       }),
     onSuccess: (result) => {
-      if (goToCheckout(result.checkoutUrl)) return;
+      if (checkout.startCheckout(result)) return;
       setSent(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
@@ -10528,6 +10556,8 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
+        ) : checkout.checkoutNode ? (
+          <>{checkout.checkoutNode}</>
         ) : (
           <form onSubmit={submit} className="mt-4">
             {!signedIn && onGoSignup ? (
@@ -10629,6 +10659,7 @@ function BoostPanel({
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
   const [sentFreeLeft, setSentFreeLeft] = useState<number | null>(null);
+  const checkout = useEmbeddedCheckout();
 
   const host = hosts.find((h) => h.id === hostId) ?? hosts[0];
   const activeTiers = host?.boostTiers && host.boostTiers.length > 0 ? host.boostTiers : boostTiers;
@@ -10658,7 +10689,7 @@ function BoostPanel({
         voterKey,
       }),
     onSuccess: (result) => {
-      if (goToCheckout(result.checkoutUrl)) return;
+      if (checkout.startCheckout(result)) return;
       if (result.freeBoostUsed) setSentFreeLeft(result.freeBoostsLeft);
       setSent(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
@@ -10722,6 +10753,8 @@ function BoostPanel({
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Got it")}</button>
           </div>
+        ) : checkout.checkoutNode ? (
+          <>{checkout.checkoutNode}</>
         ) : (
           <form onSubmit={submit} className="mt-4">
             <div>

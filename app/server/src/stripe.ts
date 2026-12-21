@@ -2,8 +2,11 @@
 // Railway Variables (never in code, never in chat):
 //   STRIPE_SECRET_KEY      — sk_live_… (or sk_test_… while testing)
 //   STRIPE_WEBHOOK_SECRET  — whsec_… for the /stripe/webhook endpoint
-// Optional: STRIPE_PUBLISHABLE_KEY (not needed for hosted Checkout),
-// STRIPE_HOST_PRICE_ID (a recurring Price for the $2.99/mo Host plan;
+// Optional: STRIPE_PUBLISHABLE_KEY (set it to switch every Checkout
+// to EMBEDDED mode — the payment form mounts inside the site and the
+// buyer never leaves themajikroom.com; without it, sessions fall back
+// to hosted Checkout exactly as before), STRIPE_HOST_PRICE_ID (a
+// recurring Price for the $2.99/mo Host plan;
 // without it the price is built inline), STRIPE_SHELF_PRICE_ID (same
 // for the $10/mo Reel Shelf), APP_BASE_URL (return URLs).
 //
@@ -26,6 +29,12 @@ export function stripeSecretKey(): string {
 
 export function stripeWebhookSecret(): string {
   return (process.env.STRIPE_WEBHOOK_SECRET ?? "").trim();
+}
+
+/** The public key the client loads Stripe.js with. Its presence is
+ *  what switches Checkout sessions to embedded mode. */
+export function stripePublishableKey(): string {
+  return (process.env.STRIPE_PUBLISHABLE_KEY ?? "").trim();
 }
 
 /** Real charging only when we can both charge AND verify the webhook. */
@@ -88,9 +97,28 @@ export interface CheckoutArgs {
   metadata: Record<string, string>;
 }
 
-/** Creates a hosted Checkout session and returns its URL. */
-export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: string; url: string }> {
+export interface CheckoutSessionResult {
+  id: string;
+  /** Hosted-mode redirect URL. Null in embedded mode. */
+  url: string | null;
+  /** Embedded-mode client secret for Stripe.js initEmbeddedCheckout.
+   *  Null in hosted (fallback) mode. */
+  clientSecret: string | null;
+}
+
+/**
+ * Creates a Checkout session. When STRIPE_PUBLISHABLE_KEY is set the
+ * session is EMBEDDED: Stripe returns a client_secret and the client
+ * mounts the payment form in place — the buyer never leaves the site,
+ * and completion lands on the same `?payment=success&kind=…` return
+ * URL the hosted flow used (return_url), so the existing return
+ * banners pick it up. Without a publishable key the session is HOSTED
+ * exactly as before and the caller gets the redirect URL — the site
+ * never breaks for a missing key.
+ */
+export async function createCheckoutSession(args: CheckoutArgs): Promise<CheckoutSessionResult> {
   const origin = appOrigin();
+  const embedded = stripePublishableKey().length > 0;
   const recurring = args.kind === "host" || args.kind === "shelf";
   const configuredPriceId = (
     args.kind === "host"
@@ -101,11 +129,19 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: s
   ).trim();
   const params: Record<string, FormValue> = {
     mode: recurring ? "subscription" : "payment",
-    success_url: `${origin}/?payment=success&kind=${args.kind}`,
-    cancel_url: `${origin}/?payment=cancelled&kind=${args.kind}`,
     customer_email: args.customerEmail,
     "line_items[0][quantity]": 1,
   };
+  if (embedded) {
+    params.ui_mode = "embedded";
+    // Embedded sessions take return_url instead of success/cancel
+    // URLs; it points at the hosted flow's success URL so completion
+    // lands on the exact same return banner.
+    params.return_url = `${origin}/?payment=success&kind=${args.kind}`;
+  } else {
+    params.success_url = `${origin}/?payment=success&kind=${args.kind}`;
+    params.cancel_url = `${origin}/?payment=cancelled&kind=${args.kind}`;
+  }
   if (recurring && configuredPriceId) {
     params["line_items[0][price]"] = configuredPriceId;
   } else {
@@ -119,10 +155,15 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: s
     if (recurring) params[`subscription_data[metadata][${key}]`] = value.slice(0, 490);
   }
   const session = await stripeRequest("POST", "/v1/checkout/sessions", params);
-  const url = typeof session.url === "string" ? session.url : "";
   const id = typeof session.id === "string" ? session.id : "";
+  if (embedded) {
+    const clientSecret = typeof session.client_secret === "string" ? session.client_secret : "";
+    if (!clientSecret || !id) throw new Error("Stripe didn't return a checkout form — try again.");
+    return { id, url: null, clientSecret };
+  }
+  const url = typeof session.url === "string" ? session.url : "";
   if (!url || !id) throw new Error("Stripe didn't return a checkout link — try again.");
-  return { id, url };
+  return { id, url, clientSecret: null };
 }
 
 /** Cancels a Stripe subscription immediately (host plan / Reel Shelf cancel). */
