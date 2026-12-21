@@ -337,6 +337,13 @@
       "when": 1798084800000,
       "tag": "0048_majik_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798176000000,
+      "tag": "0049_premium_pimp_my_room",
+      "breakpoints": true
     }
   ]
 }

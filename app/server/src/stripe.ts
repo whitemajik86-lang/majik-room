@@ -87,9 +87,18 @@ async function stripeRequest(
 }
 
 export interface CheckoutArgs {
-  kind: "tip" | "boost" | "shop" | "host" | "shelf" | "highlight";
+  kind: "tip" | "boost" | "shop" | "host" | "shelf" | "highlight" | "artist_premium" | "host_premium";
   /** One-time amount, or the monthly subscription price. */
   amountCents: number;
+  /**
+   * One-time credit toward the FIRST invoice of a subscription —
+   * the Host Premium upgrade credit: a Basic host's $2.99 is
+   * credited toward the $10 premium, so the first period charges
+   * $7.01 and renewals charge the full price. Implemented as a
+   * duration:"once" coupon created for this checkout, so Stripe
+   * itself applies it exactly once, to the first invoice only.
+   */
+  upgradeCreditCents?: number;
   productName: string;
   customerEmail?: string;
   /** Everything the webhook needs to write the ledger row. Values are
@@ -119,7 +128,7 @@ export interface CheckoutSessionResult {
 export async function createCheckoutSession(args: CheckoutArgs): Promise<CheckoutSessionResult> {
   const origin = appOrigin();
   const embedded = stripePublishableKey().length > 0;
-  const recurring = args.kind === "host" || args.kind === "shelf";
+  const recurring = args.kind === "host" || args.kind === "shelf" || args.kind === "artist_premium" || args.kind === "host_premium";
   const configuredPriceId = (
     args.kind === "host"
       ? (process.env.STRIPE_HOST_PRICE_ID ?? "")
@@ -141,6 +150,21 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<Checkou
   } else {
     params.success_url = `${origin}/?payment=success&kind=${args.kind}`;
     params.cancel_url = `${origin}/?payment=cancelled&kind=${args.kind}`;
+  }
+  if (recurring && args.upgradeCreditCents && args.upgradeCreditCents > 0) {
+    // The upgrade credit rides as a one-time coupon on this session:
+    // Stripe nets it off the first invoice only — renewals bill the
+    // full subscription price, and no webhook replay can re-apply it
+    // (discounts live on the session, not in our handlers).
+    const coupon = await stripeRequest("POST", "/v1/coupons", {
+      amount_off: args.upgradeCreditCents,
+      currency: "usd",
+      duration: "once",
+      name: "Host Premium upgrade credit — your Basic month, credited",
+    });
+    const couponId = typeof coupon.id === "string" ? coupon.id : "";
+    if (!couponId) throw new Error("Stripe didn't set up the upgrade credit — try again.");
+    params["discounts[0][coupon]"] = couponId;
   }
   if (recurring && configuredPriceId) {
     params["line_items[0][price]"] = configuredPriceId;

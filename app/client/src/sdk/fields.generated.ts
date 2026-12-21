@@ -377,6 +377,180 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "subscribePremium": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "kind": {
+      "name": "kind"
+    },
+    "subscriberName": {
+      "name": "subscriberName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "email": {
+      "name": "email",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 120
+    }
+  },
+  "cancelPremium": {
+    "subscriptionId": {
+      "name": "subscriptionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "uploadPimpAsset": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "slot": {
+      "name": "slot"
+    },
+    "file": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 100
+      }
+    }
+  },
+  "deletePimpAsset": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "slot": {
+      "name": "slot"
+    },
+    "decalIndex": {
+      "name": "decalIndex",
+      "type": "number",
+      "step": 1,
+      "min": 0
+    }
+  },
+  "savePimpSettings": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "surface": {
+      "name": "surface"
+    },
+    "accentColor": {
+      "name": "accentColor",
+      "maxLength": 9
+    },
+    "sectionOrder": {
+      "name": "sectionOrder",
+      "minLength": 1,
+      "maxLength": 24
+    },
+    "profileSongTrackId": {
+      "name": "profileSongTrackId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "chatNameColor": {
+      "name": "chatNameColor",
+      "maxLength": 9
+    },
+    "chatTextColor": {
+      "name": "chatTextColor",
+      "maxLength": 9
+    },
+    "welcomeLine": {
+      "name": "welcomeLine",
+      "maxLength": 160
+    }
+  },
+  "confirmPimpRoom": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "surface": {
+      "name": "surface"
+    }
+  },
+  "uploadPremiumSpotReel": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "video": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 140000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 100
+      }
+    }
+  },
+  "deletePremiumSpotReel": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "claimPremiumSpot": {
+    "reelId": {
+      "name": "reelId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "spotReelId": {
+      "name": "spotReelId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    }
+  },
   "uploadReel": {
     "artistId": {
       "name": "artistId",

@@ -241,6 +241,151 @@ export const reelHighlights = sqliteTable("reel_highlights", {
     .$defaultFn(() => new Date()),
 });
 
+// Premium subscriptions (White, 2026-12-20): two more subscriptions,
+// each its own door — Artist Premium ($5/mo, profile extras) and Host
+// Premium ($10/mo, station extras) — independent of the $2.99 Host
+// plan (a BASIC room, no extras) and the $10 Reel Shelf. Same row
+// shape and lifecycle as the other subscription tables
+// (pending_stripe until the webhook confirms, active, cancelled).
+// `kind` says which door: 'artist_premium' | 'host_premium'.
+export const premiumSubscriptions = sqliteTable("premium_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  kind: text("kind").notNull().default("artist_premium"),
+  subscriberName: text("subscriber_name").notNull().default(""),
+  email: text("email").notNull().default(""),
+  planName: text("plan_name").notNull().default("Artist Premium"),
+  priceCents: integer("price_cents").notNull().default(500),
+  status: text("status", { enum: ["pending_stripe", "active", "cancelled"] })
+    .notNull()
+    .default("pending_stripe"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  stripeSessionId: text("stripe_session_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Premium renewal drops, ledgered per Stripe invoice: each invoice
+// paid on a premium subscription drops 5 free boosts + 1 reel spot
+// credit, exactly once — the unique index on stripe_invoice_id is
+// the replay guard (a redelivered webhook hits the existing row and
+// grants nothing). Ledger mode (no Stripe) writes one row per
+// subscription with a synthetic 'ledger:<subscription id>' invoice.
+export const premiumGrants = sqliteTable(
+  "premium_grants",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    subscriptionId: integer("subscription_id").notNull(),
+    artistId: integer("artist_id").notNull(),
+    kind: text("kind").notNull().default("artist_premium"),
+    stripeInvoiceId: text("stripe_invoice_id").notNull(),
+    boostsGranted: integer("boosts_granted").notNull().default(0),
+    spotCreditsGranted: integer("spot_credits_granted").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [uniqueIndex("premium_grants_invoice_uidx").on(t.stripeInvoiceId)],
+);
+
+// Banked premium reel spot credits: one row per credit, granted by a
+// premium_grants row, spent (used_spot_id set) when the member claims
+// a spot. Credits bank across cycles; they never expire on their own.
+export const premiumSpotCredits = sqliteTable("premium_spot_credits", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  kind: text("kind").notNull().default("artist_premium"),
+  grantId: integer("grant_id"),
+  usedSpotId: integer("used_spot_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Reels uploaded just for a premium spot (no Reel Shelf required —
+// the spot carries the reel itself). Same storage shape as `reels`;
+// the video bytes live under `premium-spot-reels/<uuid>/video`.
+export const premiumSpotReels = sqliteTable("premium_spot_reels", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  videoBlobKey: text("video_blob_key").notNull(),
+  durationSec: integer("duration_sec").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Premium reel spots: a claimed credit's 24 hours on the front page.
+// Spots run in their OWN line (separate from the paid Highlight
+// line): one at a time in claim order, each a full 24 hours, windows
+// chained at read time like the Highlight chain. A spot whose reel
+// is gone or whose granting premium has lapsed settles to 'skipped'
+// — sticky, and there is no refund (a bundled credit, not a sale).
+// Exactly one of reel_id (a shelf reel) / spot_reel_id (an uploaded
+// spot reel) is set.
+export const premiumSpots = sqliteTable("premium_spots", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  kind: text("kind").notNull().default("artist_premium"),
+  creditId: integer("credit_id"),
+  reelId: integer("reel_id"),
+  spotReelId: integer("spot_reel_id"),
+  status: text("status", { enum: ["queued", "active", "done", "skipped"] })
+    .notNull()
+    .default("queued"),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }),
+  endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Pimp My Room (White, 2026-12-20): one row per artist holding the
+// member's DRAFT setup plus the CONFIRMED live snapshot per surface.
+// Every asset is member-uploaded (blob keys into the usual store) —
+// the platform provides no furniture. Draft columns are the workshop;
+// profile_live_json / station_live_json are the serialized confirmed
+// setups, and only those render (while the matching premium is
+// active). Editing the draft never touches the live snapshot;
+// Confirm copies draft → live. The tab label reads "Pimped Out"
+// while the draft matches the live snapshot, "Pimp My Room" while
+// it doesn't (or nothing is confirmed yet).
+export const pimpRooms = sqliteTable(
+  "pimp_rooms",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    artistId: integer("artist_id").notNull(),
+    // Profile surface draft (Artist Premium).
+    profileBgKey: text("profile_bg_key"),
+    profileBannerKey: text("profile_banner_key"),
+    profileDecalKeys: text("profile_decal_keys").notNull().default("[]"),
+    profileAccentColor: text("profile_accent_color").notNull().default(""),
+    profileSectionOrder: text("profile_section_order").notNull().default("[]"),
+    profileSongTrackId: integer("profile_song_track_id"),
+    // Station surface draft (Host Premium).
+    stationBgKey: text("station_bg_key"),
+    stationBannerKey: text("station_banner_key"),
+    alertGraphicKey: text("alert_graphic_key"),
+    stingAudioKey: text("sting_audio_key"),
+    chatNameColor: text("chat_name_color").notNull().default(""),
+    chatTextColor: text("chat_text_color").notNull().default(""),
+    welcomeLine: text("welcome_line").notNull().default(""),
+    // Confirmed live snapshots (JSON) per surface.
+    profileLiveJson: text("profile_live_json"),
+    stationLiveJson: text("station_live_json"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [uniqueIndex("pimp_rooms_artist_uidx").on(t.artistId)],
+);
+
 export const tips = sqliteTable("tips", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),

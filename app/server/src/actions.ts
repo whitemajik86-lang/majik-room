@@ -43,6 +43,27 @@ const REEL_SLOTS = 5;
 // order paid, each a full 24 hours, chained at read time.
 const HIGHLIGHT_PRICE_CENTS = 700;
 const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
+// Premium (White, 2026-12-20): two more subscriptions, each its own
+// door — Artist Premium $5/month (profile extras) and Host Premium
+// $10/month (station extras) — independent of the $2.99 Host plan
+// (a BASIC room, no extras) and the Reel Shelf. Either premium puts
+// a verified badge by the member's name; every paid cycle drops
+// PREMIUM_MONTHLY_BOOSTS free boosts + 1 front-page reel spot
+// credit, and the spot runs its own 24-hour front-page line.
+const ARTIST_PREMIUM_PRICE_CENTS = 500;
+const HOST_PREMIUM_PRICE_CENTS = 1000;
+const PREMIUM_MONTHLY_BOOSTS = 5;
+const PREMIUM_SPOT_DURATION_MS = 24 * 60 * 60 * 1000;
+// Pimp My Room asset caps: decals per surface ride the image cap;
+// the intro sting is a short audio drop, capped well under a song.
+const PIMP_MAX_DECALS = 6;
+const MAX_STING_BYTES = 10_000_000;
+type PremiumKind = "artist_premium" | "host_premium";
+function premiumPlanFor(kind: PremiumKind): { name: string; priceCents: number } {
+  return kind === "artist_premium"
+    ? { name: "Artist Premium", priceCents: ARTIST_PREMIUM_PRICE_CENTS }
+    : { name: "Host Premium", priceCents: HOST_PREMIUM_PRICE_CENTS };
+}
 const REEL_MAX_DURATION_SEC = 10;
 // Phone containers routinely timestamp a "10 second" recording a
 // hair over the nominal length (10.0–10.3s), so the reject line sits
@@ -490,6 +511,31 @@ const crownOut = z.object({
   streak: z.number(),
 });
 
+// The confirmed, live Pimp My Room profile setup for an artist —
+// public (it IS their profile's look), served only while their
+// Artist Premium is active and a setup is confirmed. Every asset is
+// member-uploaded; the platform provides no furniture.
+const pimpProfileOut = z.object({
+  backgroundUrl: z.string().nullable(),
+  bannerUrl: z.string().nullable(),
+  decalUrls: z.array(z.string()),
+  accentColor: z.string(),
+  sectionOrder: z.array(z.string()),
+  profileSongTrackId: z.number().nullable(),
+});
+
+// The confirmed, live Pimp My Room station setup — public like the
+// profile setup, served only while Host Premium is active.
+const pimpStationOut = z.object({
+  backgroundUrl: z.string().nullable(),
+  bannerUrl: z.string().nullable(),
+  alertGraphicUrl: z.string().nullable(),
+  stingUrl: z.string().nullable(),
+  chatNameColor: z.string(),
+  chatTextColor: z.string(),
+  welcomeLine: z.string(),
+});
+
 const artistOut = z.object({
   id: z.number(),
   name: z.string(),
@@ -503,6 +549,16 @@ const artistOut = z.object({
   photos: z.array(artistPhotoOut),
   isFounder: z.boolean(),
   isHost: z.boolean(),
+  // Premium (2026-12-20): isVerified rides while EITHER premium is
+  // active; the two kind flags say which doors are open. pimpProfile
+  // / pimpStation carry the confirmed Pimp My Room setup for that
+  // surface — null unless the matching premium is active AND a setup
+  // is confirmed (a lapse hides the look, never the record).
+  isVerified: z.boolean(),
+  isArtistPremium: z.boolean(),
+  isHostPremium: z.boolean(),
+  pimpProfile: pimpProfileOut.nullable(),
+  pimpStation: pimpStationOut.nullable(),
   badges: z.array(badgeOut),
   crowns: z.array(crownOut),
   // Last week's hottest song by this artist, badged all this week.
@@ -614,6 +670,83 @@ const myHighlightOut = z.object({
   startsAt: z.string().nullable(),
   endsAt: z.string().nullable(),
   createdAt: z.string(),
+});
+
+// One Premium subscription — same privacy as the other subscription
+// tables: an artist sees only their own rows. kind says which door.
+const premiumSubscriptionOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  kind: z.string(),
+  subscriberName: z.string(),
+  email: z.string(),
+  planName: z.string(),
+  priceCents: z.number(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+
+// The premium reel spot on the front page right now — public fields
+// only. Null when no claimed spot is live.
+const frontPremiumSpotOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  avatarUrl: z.string().nullable(),
+  videoUrl: z.string(),
+  durationSec: z.number(),
+  endsAt: z.string(),
+});
+
+// One of the viewer's own premium reel spots — only ever sent to the
+// member who claimed it. Mirrors myHighlightOut.
+const myPremiumSpotOut = z.object({
+  id: z.number(),
+  kind: z.string(),
+  status: z.enum(["queued", "active", "done", "skipped"]),
+  position: z.number(),
+  startsAt: z.string().nullable(),
+  endsAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+// One reel the member uploaded just for a premium spot (their own
+// rows only — the spot carries the reel itself, no shelf needed).
+const premiumSpotReelOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  videoUrl: z.string(),
+  durationSec: z.number(),
+  createdAt: z.string(),
+});
+
+// The viewer's own Pimp My Room workshop state — draft asset URLs,
+// the confirmed snapshots, and whether the draft has unconfirmed
+// edits (the tab label: "Pimped Out" only while a surface is
+// confirmed AND its draft matches the live snapshot). Owner-only:
+// never sent to anyone but the profile's owner.
+const myPimpRoomOut = z.object({
+  profile: z.object({
+    backgroundUrl: z.string().nullable(),
+    bannerUrl: z.string().nullable(),
+    decalUrls: z.array(z.string()),
+    accentColor: z.string(),
+    sectionOrder: z.array(z.string()),
+    profileSongTrackId: z.number().nullable(),
+    confirmed: z.boolean(),
+    dirty: z.boolean(),
+  }),
+  station: z.object({
+    backgroundUrl: z.string().nullable(),
+    bannerUrl: z.string().nullable(),
+    alertGraphicUrl: z.string().nullable(),
+    stingUrl: z.string().nullable(),
+    chatNameColor: z.string(),
+    chatTextColor: z.string(),
+    welcomeLine: z.string(),
+    confirmed: z.boolean(),
+    dirty: z.boolean(),
+  }),
 });
 
 // One free month of hosting, granted by the founder. The founder sees
@@ -864,6 +997,10 @@ const liveSessionOut = z.object({
   autoDj: z.boolean(),
   queue: z.array(liveQueueItemOut),
   chat: z.array(liveChatMessageOut),
+  // The host's confirmed Pimp My Room station setup, live only while
+  // their Host Premium is active — the room renders its backdrop,
+  // banner, welcome line, chat colors, alert graphic and sting.
+  pimp: pimpStationOut.nullable(),
   createdAt: z.string(),
 });
 
@@ -934,6 +1071,9 @@ const battleSideOut = z.object({
   trackId: z.number(),
   trackTitle: z.string(),
   trackArtistName: z.string(),
+  // The song's artist holds an active premium right now (either
+  // door) — drives the verified badge by their name in the matchup.
+  artistVerified: z.boolean(),
   coverUrl: z.string().nullable(),
   audioUrl: z.string().nullable(),
   genre: z.string(),
@@ -1172,6 +1312,9 @@ const communityMessageOut = z.object({
   avatarUrl: z.string().nullable(),
   isFounder: z.boolean(),
   isHost: z.boolean(),
+  // Either premium active right now — the verified badge by the
+  // author's name in the room.
+  isVerified: z.boolean(),
   body: z.string(),
   // A reel shared with the post — the reel's own video, served only
   // while its owner's shelf is active. Null on plain text posts, and
@@ -1324,6 +1467,34 @@ const platformResponse = z.object({
     priceCents: z.number(),
     hours: z.number(),
   }),
+  // Premium (2026-12-20): subscriptions are private like the other
+  // subscription tables (own rows only). Plans carry the standing
+  // deal for both doors. myPremium is the viewer's own premium
+  // state: which doors are active, banked reel spot credits, their
+  // claimed spots, their spot reels, and their Pimp My Room workshop
+  // state — all null/empty for guests and non-owners.
+  premiumSubscriptions: z.array(premiumSubscriptionOut),
+  premiumPlans: z.object({
+    artistPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
+    hostPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
+    // The upgrade deal, stated wherever the ladder is stated: a
+    // Basic host's $2.99 is credited toward Host Premium, so the
+    // first premium period costs priceCents − basicHostPriceCents.
+    basicHostPriceCents: z.number(),
+    hostPremiumUpgradePriceCents: z.number(),
+  }),
+  myPremium: z
+    .object({
+      artistPremiumActive: z.boolean(),
+      hostPremiumActive: z.boolean(),
+      spotCredits: z.number(),
+    })
+    .nullable(),
+  frontPremiumSpot: frontPremiumSpotOut.nullable(),
+  premiumSpotLineCount: z.number(),
+  myPremiumSpots: z.array(myPremiumSpotOut),
+  premiumSpotReels: z.array(premiumSpotReelOut),
+  myPimpRoom: myPimpRoomOut.nullable(),
   // True only when Stripe keys are set server-side: money buttons then
   // go through Stripe Checkout and copy says so. False = ledger-only,
   // exactly as before.
@@ -1574,6 +1745,309 @@ async function activeShelfArtistIds(
   const ids = new Set<number>();
   for (const r of all) if (shelfRowIsLive(r)) ids.add(r.artistId);
   return ids;
+}
+
+// Premium state, mirroring the shelf's read rules exactly: a row
+// counts as live when it isn't cancelled — except once Stripe is on,
+// a 'pending_stripe' row is just a checkout the member walked away
+// from (the webhook writes 'active' on payment). Ledger mode grants
+// on signup like the other plans.
+type PremiumSubRow = typeof schema.premiumSubscriptions.$inferSelect;
+function premiumRowIsLive(row: PremiumSubRow): boolean {
+  if (row.status === "cancelled") return false;
+  if (paymentsEnabled()) return row.status === "active";
+  return true;
+}
+
+/** Which premium doors are open for one artist right now. */
+function premiumKindsFromRows(rows: PremiumSubRow[], artistId: number): Set<PremiumKind> {
+  const kinds = new Set<PremiumKind>();
+  for (const r of rows) {
+    if (r.artistId !== artistId || !premiumRowIsLive(r)) continue;
+    if (r.kind === "artist_premium" || r.kind === "host_premium") kinds.add(r.kind);
+  }
+  return kinds;
+}
+
+/** Every artist's open premium doors, for payload-wide reads. */
+function premiumKindsByArtist(rows: PremiumSubRow[]): Map<number, Set<PremiumKind>> {
+  const map = new Map<number, Set<PremiumKind>>();
+  for (const r of rows) {
+    if (!premiumRowIsLive(r)) continue;
+    if (r.kind !== "artist_premium" && r.kind !== "host_premium") continue;
+    const set = map.get(r.artistId) ?? new Set<PremiumKind>();
+    set.add(r.kind);
+    map.set(r.artistId, set);
+  }
+  return map;
+}
+
+type HostSubRow = typeof schema.hostSubscriptions.$inferSelect;
+
+/** The artist's live Basic host rows (anything not cancelled). */
+async function liveBasicHostRows(db: Db, artistId: number): Promise<HostSubRow[]> {
+  const rows = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, artistId));
+  return rows.filter((h) => h.status !== "cancelled");
+}
+
+/**
+ * Hosting survives while ANY hosting door is open: the founder, a
+ * live Basic host row, or a live Host Premium row — Host Premium is
+ * a SUPERSET of Basic (White, 2026-12-20), the room rides inside it.
+ * Every place that takes hosting away checks all three doors, so
+ * the Basic → Premium upgrade swap lands in any event order without
+ * the host badge ever dropping.
+ */
+async function artistKeepsHosting(db: Db, artistId: number): Promise<boolean> {
+  const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  if (artistRows[0]?.isFounder === 1) return true;
+  if ((await liveBasicHostRows(db, artistId)).length > 0) return true;
+  const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
+  return premiumKindsFromRows(premiumRows, artistId).has("host_premium");
+}
+
+/**
+ * The upgrade swap: Host Premium REPLACES the Basic host plan —
+ * never two subscriptions, never a double charge. Cancels every
+ * live Basic row, at Stripe first (a failure there leaves the local
+ * row live, so a webhook retry can finish the swap) and then in the
+ * local ledger. Host status is untouched here: the caller has just
+ * turned Host Premium on, and the premium carries the room.
+ */
+async function cancelBasicHostRowsForUpgrade(db: Db, artistId: number): Promise<void> {
+  const basics = await liveBasicHostRows(db, artistId);
+  for (const basic of basics) {
+    if (paymentsEnabled() && basic.stripeSubscriptionId) {
+      await cancelStripeSubscription(basic.stripeSubscriptionId);
+    }
+    await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, basic.id));
+  }
+}
+
+/**
+ * The premium renewal drop: 5 free boosts + 1 reel spot credit,
+ * granted exactly once per paid invoice. Replay safety is the
+ * premium_grants row itself — the Stripe invoice id is unique in
+ * that table, so a redelivered webhook (or the checkout handler and
+ * the invoice handler both firing for the first cycle) finds the
+ * existing row and grants nothing. Returns true when it granted.
+ */
+async function grantPremiumDrop(db: Db, sub: PremiumSubRow, invoiceId: string): Promise<boolean> {
+  if (!invoiceId) return false;
+  const existing = await db
+    .select()
+    .from(schema.premiumGrants)
+    .where(eq(schema.premiumGrants.stripeInvoiceId, invoiceId))
+    .limit(1);
+  if (existing.length > 0) return false;
+  let grant: typeof schema.premiumGrants.$inferSelect | undefined;
+  try {
+    [grant] = await db
+      .insert(schema.premiumGrants)
+      .values({
+        subscriptionId: sub.id,
+        artistId: sub.artistId,
+        kind: sub.kind,
+        stripeInvoiceId: invoiceId,
+        boostsGranted: PREMIUM_MONTHLY_BOOSTS,
+        spotCreditsGranted: 1,
+      })
+      .returning();
+  } catch {
+    // Unique index lost a race with a twin delivery — already granted.
+    return false;
+  }
+  if (!grant) return false;
+  await db
+    .update(schema.artists)
+    .set({ freeBoostsBalance: sql`${schema.artists.freeBoostsBalance} + ${PREMIUM_MONTHLY_BOOSTS}` })
+    .where(eq(schema.artists.id, sub.artistId));
+  await db.insert(schema.premiumSpotCredits).values({
+    artistId: sub.artistId,
+    kind: sub.kind,
+    grantId: grant.id,
+  });
+  return true;
+}
+
+// ---- Pimp My Room setups ----
+// A surface's setup, as stored in the confirmed live snapshot. Blob
+// keys stay server-side; the payload resolves them to URLs.
+interface PimpProfileSetup {
+  bgKey: string | null;
+  bannerKey: string | null;
+  decalKeys: string[];
+  accentColor: string;
+  sectionOrder: string[];
+  songTrackId: number | null;
+}
+interface PimpStationSetup {
+  bgKey: string | null;
+  bannerKey: string | null;
+  alertGraphicKey: string | null;
+  stingKey: string | null;
+  chatNameColor: string;
+  chatTextColor: string;
+  welcomeLine: string;
+}
+type PimpRoomRow = typeof schema.pimpRooms.$inferSelect;
+
+function parseStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function profileDraftSetup(row: PimpRoomRow): PimpProfileSetup {
+  return {
+    bgKey: row.profileBgKey,
+    bannerKey: row.profileBannerKey,
+    decalKeys: parseStringArray(row.profileDecalKeys),
+    accentColor: row.profileAccentColor,
+    sectionOrder: parseStringArray(row.profileSectionOrder),
+    songTrackId: row.profileSongTrackId,
+  };
+}
+function stationDraftSetup(row: PimpRoomRow): PimpStationSetup {
+  return {
+    bgKey: row.stationBgKey,
+    bannerKey: row.stationBannerKey,
+    alertGraphicKey: row.alertGraphicKey,
+    stingKey: row.stingAudioKey,
+    chatNameColor: row.chatNameColor,
+    chatTextColor: row.chatTextColor,
+    welcomeLine: row.welcomeLine,
+  };
+}
+function parseProfileLive(raw: string | null): PimpProfileSetup | null {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw) as Partial<PimpProfileSetup>;
+    return {
+      bgKey: typeof p.bgKey === "string" ? p.bgKey : null,
+      bannerKey: typeof p.bannerKey === "string" ? p.bannerKey : null,
+      decalKeys: Array.isArray(p.decalKeys) ? p.decalKeys.filter((x): x is string => typeof x === "string") : [],
+      accentColor: typeof p.accentColor === "string" ? p.accentColor : "",
+      sectionOrder: Array.isArray(p.sectionOrder) ? p.sectionOrder.filter((x): x is string => typeof x === "string") : [],
+      songTrackId: typeof p.songTrackId === "number" ? p.songTrackId : null,
+    };
+  } catch {
+    return null;
+  }
+}
+function parseStationLive(raw: string | null): PimpStationSetup | null {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw) as Partial<PimpStationSetup>;
+    return {
+      bgKey: typeof p.bgKey === "string" ? p.bgKey : null,
+      bannerKey: typeof p.bannerKey === "string" ? p.bannerKey : null,
+      alertGraphicKey: typeof p.alertGraphicKey === "string" ? p.alertGraphicKey : null,
+      stingKey: typeof p.stingKey === "string" ? p.stingKey : null,
+      chatNameColor: typeof p.chatNameColor === "string" ? p.chatNameColor : "",
+      chatTextColor: typeof p.chatTextColor === "string" ? p.chatTextColor : "",
+      welcomeLine: typeof p.welcomeLine === "string" ? p.welcomeLine : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function hasProfileDraftContent(s: PimpProfileSetup): boolean {
+  return s.bgKey != null || s.bannerKey != null || s.decalKeys.length > 0 || s.accentColor !== "" || s.sectionOrder.length > 0 || s.songTrackId != null;
+}
+function hasStationDraftContent(s: PimpStationSetup): boolean {
+  return s.bgKey != null || s.bannerKey != null || s.alertGraphicKey != null || s.stingKey != null || s.chatNameColor !== "" || s.chatTextColor !== "" || s.welcomeLine !== "";
+}
+
+/** Gets the artist's Pimp My Room row, creating the empty workshop on first use. */
+async function getOrCreatePimpRoom(db: Db, artistId: number): Promise<PimpRoomRow> {
+  const rows = await db.select().from(schema.pimpRooms).where(eq(schema.pimpRooms.artistId, artistId)).limit(1);
+  if (rows[0]) return rows[0];
+  const [row] = await db.insert(schema.pimpRooms).values({ artistId }).returning();
+  if (!row) throw new Error("getOrCreatePimpRoom: insert returned no rows");
+  return row;
+}
+
+type PremiumSpotRow = typeof schema.premiumSpots.$inferSelect;
+type PremiumSpotStatus = "queued" | "active" | "done" | "skipped";
+interface PremiumSpotChainEntry {
+  row: PremiumSpotRow;
+  status: PremiumSpotStatus;
+  startsAt: Date | null;
+  endsAt: Date | null;
+  /** 1 = on the front page now, 2 = next, …; 0 once the turn is over. */
+  position: number;
+}
+
+/**
+ * Settles the premium reel spot line — the Highlight chain's twin,
+ * in its own line. Each claimed spot's 24 hours start at the later
+ * of its own claim time and the end of the spot ahead of it. A spot
+ * is valid only while its reel still exists (and is the artist's)
+ * and the premium that granted its credit is still active; an
+ * invalid spot settles to 'skipped' — sticky, no refund (a bundled
+ * credit) — and never holds the line up. A spot that was already
+ * live at the last settle and whose full day ran out is 'done'.
+ */
+async function settlePremiumSpots(
+  db: Db,
+  kindsByArtist: Map<number, Set<PremiumKind>>,
+  shelfReelById: Map<number, typeof schema.reels.$inferSelect>,
+  spotReelById: Map<number, typeof schema.premiumSpotReels.$inferSelect>,
+): Promise<PremiumSpotChainEntry[]> {
+  const rows = await db
+    .select()
+    .from(schema.premiumSpots)
+    .orderBy(asc(schema.premiumSpots.createdAt), asc(schema.premiumSpots.id));
+  const now = Date.now();
+  const entries: PremiumSpotChainEntry[] = [];
+  let cursor: number | null = null;
+  for (const row of rows) {
+    if (row.status === "done" || row.status === "skipped") {
+      entries.push({ row, status: row.status, startsAt: row.startsAt, endsAt: row.endsAt, position: 0 });
+      continue;
+    }
+    const reelOk =
+      row.reelId != null
+        ? shelfReelById.get(row.reelId)?.artistId === row.artistId
+        : row.spotReelId != null
+          ? spotReelById.get(row.spotReelId)?.artistId === row.artistId
+          : false;
+    const kind = row.kind === "host_premium" ? "host_premium" : "artist_premium";
+    const premiumOk = kindsByArtist.get(row.artistId)?.has(kind) === true;
+    const valid = reelOk && premiumOk;
+    const claimedAt = row.createdAt.getTime();
+    const start = Math.max(claimedAt, cursor ?? claimedAt);
+    const end = start + PREMIUM_SPOT_DURATION_MS;
+    if (!valid) {
+      const status: PremiumSpotStatus = now >= end && row.status === "active" ? "done" : "skipped";
+      await db
+        .update(schema.premiumSpots)
+        .set({ status, startsAt: new Date(start), endsAt: new Date(end) })
+        .where(eq(schema.premiumSpots.id, row.id));
+      entries.push({ row: { ...row, status }, status, startsAt: new Date(start), endsAt: new Date(end), position: 0 });
+      continue;
+    }
+    cursor = end;
+    const status: PremiumSpotStatus = now >= end ? "done" : now >= start ? "active" : "queued";
+    if (row.status !== status || row.startsAt?.getTime() !== start || row.endsAt?.getTime() !== end) {
+      await db
+        .update(schema.premiumSpots)
+        .set({ status, startsAt: new Date(start), endsAt: new Date(end) })
+        .where(eq(schema.premiumSpots.id, row.id));
+    }
+    entries.push({ row: { ...row, status }, status, startsAt: new Date(start), endsAt: new Date(end), position: 0 });
+  }
+  let position = 0;
+  for (const entry of entries) {
+    if (entry.status === "active" || entry.status === "queued") entry.position = ++position;
+  }
+  return entries;
 }
 
 type HighlightRow = typeof schema.reelHighlights.$inferSelect;
@@ -2295,13 +2769,18 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
     // free month simply ends and the host badge comes off (the founder
     // hosts regardless).
     if (subs.some((h) => h.status === "cancelled")) {
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, g.artistId)).limit(1);
-      if (artistRows[0] && artistRows[0].isFounder !== 1) {
+      // A live Host Premium keeps the room open on its own — the
+      // free month ending never drops a premium host's badge.
+      if (!(await artistKeepsHosting(db, g.artistId))) {
         await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, g.artistId));
         await endLiveForArtist(db, g.artistId);
       }
       continue;
     }
+    // Host Premium already covers this artist's room (superset of
+    // Basic): no pending Basic row is queued behind the free month.
+    const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, g.artistId));
+    if (premiumKindsFromRows(premiumRows, g.artistId).has("host_premium")) continue;
     const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, g.artistId)).limit(1);
     const artist = artistRows[0];
     if (!artist) continue;
@@ -2398,6 +2877,60 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     shelfLiveArtistIds,
     new Map(reelRows.map((r) => [r.id, r])),
   );
+  // Premium (2026-12-20): subscription rows drive the verified badge
+  // and both Pimp My Room surfaces; the spot line settles against
+  // the premium state and both reel tables, exactly like the
+  // Highlight line above. Pimp setups render only from the CONFIRMED
+  // snapshot and only while the matching premium is live — a lapse
+  // hides the look everywhere at once, deleting nothing.
+  const premiumSubRows = await db.select().from(schema.premiumSubscriptions).orderBy(desc(schema.premiumSubscriptions.id));
+  const premiumKinds = premiumKindsByArtist(premiumSubRows);
+  const pimpRoomRows = await db.select().from(schema.pimpRooms);
+  const pimpRoomByArtist = new Map(pimpRoomRows.map((r) => [r.artistId, r]));
+  const spotReelRows = await db.select().from(schema.premiumSpotReels).orderBy(desc(schema.premiumSpotReels.id));
+  const premiumSpotChain = await settlePremiumSpots(
+    db,
+    premiumKinds,
+    new Map(reelRows.map((r) => [r.id, r])),
+    new Map(spotReelRows.map((r) => [r.id, r])),
+  );
+  const premiumCreditRows = await db.select().from(schema.premiumSpotCredits);
+  // Resolves an artist's CONFIRMED profile setup to payload shape —
+  // null unless Artist Premium is live for them right now.
+  const pimpProfileFor = async (artistId: number): Promise<z.infer<typeof pimpProfileOut> | null> => {
+    if (!premiumKinds.get(artistId)?.has("artist_premium")) return null;
+    const room = pimpRoomByArtist.get(artistId);
+    const live = room ? parseProfileLive(room.profileLiveJson) : null;
+    if (!room || !live) return null;
+    const decalUrls: string[] = [];
+    for (const key of live.decalKeys) {
+      const url = await ctx.blobs.getUrl(key);
+      if (url) decalUrls.push(url);
+    }
+    return {
+      backgroundUrl: live.bgKey ? await ctx.blobs.getUrl(live.bgKey) : null,
+      bannerUrl: live.bannerKey ? await ctx.blobs.getUrl(live.bannerKey) : null,
+      decalUrls,
+      accentColor: live.accentColor,
+      sectionOrder: live.sectionOrder,
+      profileSongTrackId: live.songTrackId,
+    };
+  };
+  const pimpStationFor = async (artistId: number): Promise<z.infer<typeof pimpStationOut> | null> => {
+    if (!premiumKinds.get(artistId)?.has("host_premium")) return null;
+    const room = pimpRoomByArtist.get(artistId);
+    const live = room ? parseStationLive(room.stationLiveJson) : null;
+    if (!room || !live) return null;
+    return {
+      backgroundUrl: live.bgKey ? await ctx.blobs.getUrl(live.bgKey) : null,
+      bannerUrl: live.bannerKey ? await ctx.blobs.getUrl(live.bannerKey) : null,
+      alertGraphicUrl: live.alertGraphicKey ? await ctx.blobs.getUrl(live.alertGraphicKey) : null,
+      stingUrl: live.stingKey ? await ctx.blobs.getUrl(live.stingKey) : null,
+      chatNameColor: live.chatNameColor,
+      chatTextColor: live.chatTextColor,
+      welcomeLine: live.welcomeLine,
+    };
+  };
   const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id));
   const communityReportRows = await db.select().from(schema.communityReports).orderBy(desc(schema.communityReports.id));
   const allBoosts = (await db.select().from(schema.boosts)).filter((b) => b.paymentStatus !== "refunded");
@@ -2572,6 +3105,11 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       photos: photosByArtist.get(a.id) ?? [],
       isFounder: a.isFounder === 1,
       isHost: a.isHost === 1 || a.isFounder === 1,
+      isVerified: (premiumKinds.get(a.id)?.size ?? 0) > 0,
+      isArtistPremium: premiumKinds.get(a.id)?.has("artist_premium") === true,
+      isHostPremium: premiumKinds.get(a.id)?.has("host_premium") === true,
+      pimpProfile: await pimpProfileFor(a.id),
+      pimpStation: await pimpStationFor(a.id),
       badges: [],
       crowns: [],
       hottestOfWeek: null,
@@ -2725,6 +3263,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       trackId: t.id,
       trackTitle: t.title,
       trackArtistName: t.artistName,
+      artistVerified: (premiumKinds.get(t.artistId)?.size ?? 0) > 0,
       coverUrl: t.coverUrl,
       audioUrl: t.audioUrl,
       genre: t.genre,
@@ -3021,6 +3560,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       autoDj: s.autoDj === 1,
       queue,
       chat,
+      pimp: await pimpStationFor(s.hostArtistId),
       createdAt: s.createdAt.toISOString(),
     });
   }
@@ -4081,6 +4621,136 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       priceCents: HIGHLIGHT_PRICE_CENTS,
       hours: HIGHLIGHT_DURATION_MS / (60 * 60 * 1000),
     },
+    // Premium: subscriptions ride with the same privacy as the other
+    // subscription tables — the founder sees none of these, an artist
+    // sees only their own rows.
+    premiumSubscriptions: premiumSubRows
+      .filter((s) => viewerArtistId != null && s.artistId === viewerArtistId)
+      .map((s) => ({
+        id: s.id,
+        artistId: s.artistId,
+        kind: s.kind,
+        subscriberName: s.subscriberName,
+        email: s.email,
+        planName: s.planName,
+        priceCents: s.priceCents,
+        status: s.status,
+        createdAt: s.createdAt.toISOString(),
+      })),
+    premiumPlans: {
+      artistPremium: { name: "Artist Premium", priceCents: ARTIST_PREMIUM_PRICE_CENTS, interval: "month" },
+      hostPremium: { name: "Host Premium", priceCents: HOST_PREMIUM_PRICE_CENTS, interval: "month" },
+      basicHostPriceCents: HOST_PRICE_CENTS,
+      hostPremiumUpgradePriceCents: HOST_PREMIUM_PRICE_CENTS - HOST_PRICE_CENTS,
+    },
+    myPremium:
+      viewerArtistId == null
+        ? null
+        : {
+            artistPremiumActive: premiumKinds.get(viewerArtistId)?.has("artist_premium") === true,
+            hostPremiumActive: premiumKinds.get(viewerArtistId)?.has("host_premium") === true,
+            spotCredits: premiumCreditRows.filter((c) => c.artistId === viewerArtistId && c.usedSpotId == null).length,
+          },
+    // The premium spot line, public where the front page is public.
+    // The video resolves straight from the reel's blob: the spot
+    // carries the reel itself, so it plays even if the artist's
+    // Reel Shelf has lapsed since they uploaded it.
+    frontPremiumSpot: await (async (): Promise<z.infer<typeof frontPremiumSpotOut> | null> => {
+      const current = premiumSpotChain.find((e) => e.status === "active");
+      if (!current || !current.endsAt) return null;
+      const artist = artists.find((a) => a.id === current.row.artistId);
+      if (!artist) return null;
+      const shelfReel = current.row.reelId != null ? reelRows.find((r) => r.id === current.row.reelId) : undefined;
+      const spotReel = current.row.spotReelId != null ? spotReelRows.find((r) => r.id === current.row.spotReelId) : undefined;
+      const blobKey = shelfReel?.videoBlobKey ?? spotReel?.videoBlobKey;
+      if (!blobKey) return null;
+      return {
+        id: current.row.id,
+        artistId: artist.id,
+        artistName: artist.name,
+        avatarUrl: artist.avatarUrl,
+        videoUrl: (await ctx.blobs.getUrl(blobKey)) ?? "",
+        durationSec: shelfReel?.durationSec ?? spotReel?.durationSec ?? 0,
+        endsAt: current.endsAt.toISOString(),
+      };
+    })(),
+    premiumSpotLineCount: premiumSpotChain.filter((e) => e.status === "queued").length,
+    myPremiumSpots:
+      viewerArtistId == null
+        ? []
+        : premiumSpotChain
+            .filter((e) => e.row.artistId === viewerArtistId)
+            .slice(-20)
+            .map((e) => ({
+              id: e.row.id,
+              kind: e.row.kind,
+              status: e.status,
+              position: e.position,
+              startsAt: e.startsAt?.toISOString() ?? null,
+              endsAt: e.endsAt?.toISOString() ?? null,
+              createdAt: e.row.createdAt.toISOString(),
+            })),
+    premiumSpotReels:
+      viewerArtistId == null
+        ? []
+        : await (async () => {
+            const mine: z.infer<typeof premiumSpotReelOut>[] = [];
+            for (const r of spotReelRows) {
+              if (r.artistId !== viewerArtistId) continue;
+              mine.push({
+                id: r.id,
+                artistId: r.artistId,
+                videoUrl: (await ctx.blobs.getUrl(r.videoBlobKey)) ?? "",
+                durationSec: r.durationSec,
+                createdAt: r.createdAt.toISOString(),
+              });
+            }
+            return mine;
+          })(),
+    // The viewer's own Pimp My Room workshop: draft URLs, confirmed
+    // state, and whether each surface's draft has unconfirmed edits.
+    myPimpRoom: await (async (): Promise<z.infer<typeof myPimpRoomOut> | null> => {
+      if (viewerArtistId == null) return null;
+      const room = pimpRoomByArtist.get(viewerArtistId);
+      if (!room) {
+        return {
+          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, confirmed: false, dirty: false },
+          station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false },
+        };
+      }
+      const pDraft = profileDraftSetup(room);
+      const sDraft = stationDraftSetup(room);
+      const pLive = parseProfileLive(room.profileLiveJson);
+      const sLive = parseStationLive(room.stationLiveJson);
+      const decalUrls: string[] = [];
+      for (const key of pDraft.decalKeys) {
+        const url = await ctx.blobs.getUrl(key);
+        if (url) decalUrls.push(url);
+      }
+      return {
+        profile: {
+          backgroundUrl: pDraft.bgKey ? await ctx.blobs.getUrl(pDraft.bgKey) : null,
+          bannerUrl: pDraft.bannerKey ? await ctx.blobs.getUrl(pDraft.bannerKey) : null,
+          decalUrls,
+          accentColor: pDraft.accentColor,
+          sectionOrder: pDraft.sectionOrder,
+          profileSongTrackId: pDraft.songTrackId,
+          confirmed: pLive != null,
+          dirty: pLive == null ? hasProfileDraftContent(pDraft) : JSON.stringify(pDraft) !== JSON.stringify(pLive),
+        },
+        station: {
+          backgroundUrl: sDraft.bgKey ? await ctx.blobs.getUrl(sDraft.bgKey) : null,
+          bannerUrl: sDraft.bannerKey ? await ctx.blobs.getUrl(sDraft.bannerKey) : null,
+          alertGraphicUrl: sDraft.alertGraphicKey ? await ctx.blobs.getUrl(sDraft.alertGraphicKey) : null,
+          stingUrl: sDraft.stingKey ? await ctx.blobs.getUrl(sDraft.stingKey) : null,
+          chatNameColor: sDraft.chatNameColor,
+          chatTextColor: sDraft.chatTextColor,
+          welcomeLine: sDraft.welcomeLine,
+          confirmed: sLive != null,
+          dirty: sLive == null ? hasStationDraftContent(sDraft) : JSON.stringify(sDraft) !== JSON.stringify(sLive),
+        },
+      };
+    })(),
     paymentsEnabled: paymentsEnabled(),
     stripePublishableKey: stripePublishableKey() || null,
     tipSplit: {
@@ -4896,7 +5566,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
   };
 
   if (type === "checkout.session.completed") {
-    if (str(obj.payment_status) && str(obj.payment_status) !== "paid" && meta.kind !== "host" && meta.kind !== "shelf") return;
+    if (str(obj.payment_status) && str(obj.payment_status) !== "paid" && meta.kind !== "host" && meta.kind !== "shelf" && meta.kind !== "artist_premium" && meta.kind !== "host_premium") return;
     const sessionId = str(obj.id);
     const paymentIntentId = str(obj.payment_intent) || null;
     const kind = meta.kind ?? "";
@@ -5027,6 +5697,61 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
           stripeSessionId: sessionId,
         });
       }
+    } else if (kind === "artist_premium" || kind === "host_premium") {
+      // Premium: a subscription of its own — activating it touches
+      // nothing but premium state (badge, drops, pimping all derive
+      // from this row at read time). The first cycle's drop rides
+      // the invoice id on the session; invoice.paid grants it too —
+      // grantPremiumDrop's invoice ledger makes the pair grant once.
+      const artistId = num(meta.artistId);
+      const customerId = str(obj.customer) || null;
+      const subscriptionId = str(obj.subscription) || null;
+      const plan = premiumPlanFor(kind);
+      const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
+      const live = existing.find((s) => s.kind === kind && s.status !== "cancelled");
+      let subRow: PremiumSubRow;
+      if (live) {
+        await db
+          .update(schema.premiumSubscriptions)
+          .set({ status: "active", stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, stripeSessionId: sessionId })
+          .where(eq(schema.premiumSubscriptions.id, live.id));
+        subRow = { ...live, status: "active", stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, stripeSessionId: sessionId };
+      } else {
+        const [inserted] = await db
+          .insert(schema.premiumSubscriptions)
+          .values({
+            artistId,
+            kind,
+            subscriberName: meta.subscriberName ?? "",
+            email: meta.email ?? "",
+            planName: plan.name,
+            priceCents: plan.priceCents,
+            status: "active",
+            stripeCustomerId: customerId,
+            stripeSubscriptionId: subscriptionId,
+            stripeSessionId: sessionId,
+          })
+          .returning();
+        if (!inserted) return;
+        subRow = inserted;
+      }
+      if (kind === "host_premium") {
+        // Host Premium is a SUPERSET of Basic: the room rides inside
+        // it, so activation turns hosting ON — a fresh buyer becomes
+        // a host, an upgrader's room never closes.
+        await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, artistId));
+      }
+      const invoiceId = str(obj.invoice);
+      if (invoiceId) await grantPremiumDrop(db, subRow, invoiceId);
+      if (kind === "host_premium" && meta.upgradeFromBasic === "1") {
+        // The upgrade swap, in the same pass: this session's first
+        // invoice already carried the $2.99 credit (a one-time
+        // coupon minted at checkout), and now the Basic subscription
+        // is replaced — cancelled at Stripe and in the ledger —
+        // while hosting stays on through the premium. Replay-safe:
+        // a redelivery finds no live Basic rows left to cancel.
+        await cancelBasicHostRowsForUpgrade(db, artistId);
+      }
     }
     return;
   }
@@ -5048,6 +5773,25 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     const shelf = shelfRows[0];
     if (shelf && shelf.status !== "cancelled") {
       await db.update(schema.reelSubscriptions).set({ status: "active" }).where(eq(schema.reelSubscriptions.id, shelf.id));
+      return;
+    }
+    // Or a Premium one: renewal keeps it active, and an invoice.paid
+    // drops the month's 5 free boosts + 1 reel spot credit — the
+    // invoice id on the grant row makes a replay grant nothing.
+    const premiumSubId = type === "invoice.paid" ? str(obj.subscription) : subscriptionId;
+    if (!premiumSubId) return;
+    const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.stripeSubscriptionId, premiumSubId)).limit(1);
+    const premium = premiumRows[0];
+    if (premium && premium.status !== "cancelled") {
+      await db.update(schema.premiumSubscriptions).set({ status: "active" }).where(eq(schema.premiumSubscriptions.id, premium.id));
+      if (premium.kind === "host_premium") {
+        // The room rides inside Host Premium — a paid premium cycle
+        // always means hosting is on.
+        await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, premium.artistId));
+      }
+      if (type === "invoice.paid") {
+        await grantPremiumDrop(db, { ...premium, status: "active" }, str(obj.id));
+      }
     }
     return;
   }
@@ -5065,14 +5809,32 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       const shelf = shelfRows[0];
       if (shelf) {
         await db.update(schema.reelSubscriptions).set({ status: "cancelled" }).where(eq(schema.reelSubscriptions.id, shelf.id));
+        return;
+      }
+      // Or a Premium subscription: cancel its row only — the badge,
+      // drops and pimped look all derive from it at read time and
+      // hide with it; banked boosts and the pimp record stay.
+      const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1);
+      const premium = premiumRows[0];
+      if (premium) {
+        await db.update(schema.premiumSubscriptions).set({ status: "cancelled" }).where(eq(schema.premiumSubscriptions.id, premium.id));
+        if (premium.kind === "host_premium" && !(await artistKeepsHosting(db, premium.artistId))) {
+          // Host Premium carried the room and no other hosting door
+          // is open: hosting ends with it, same as a Basic lapse
+          // (unless the member takes Basic — a fresh Basic row would
+          // have kept this check green).
+          await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, premium.artistId));
+          await endLiveForArtist(db, premium.artistId);
+        }
       }
       return;
     }
     await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, sub.id));
-    const others = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, sub.artistId));
-    const stillLive = others.some((h) => h.id !== sub.id && h.status !== "cancelled");
-    const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, sub.artistId)).limit(1);
-    if (!stillLive && artistRows[0]?.isFounder !== 1) {
+    // Hosting comes off only when NO hosting door stays open — a
+    // live Host Premium row keeps the room (this is the event the
+    // upgrade swap itself fires for the replaced Basic sub, and it
+    // must never drop the badge mid-swap).
+    if (!(await artistKeepsHosting(db, sub.artistId))) {
       await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, sub.artistId));
       await endLiveForArtist(db, sub.artistId);
     }
@@ -5585,11 +6347,10 @@ export const Actions = {
           await cancelStripeSubscription(sub.stripeSubscriptionId);
         }
         await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, args.subscriptionId));
-        // Only remove the badge if no other live subscription remains and they're not the founder
-        const others = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, sub.artistId));
-        const stillLive = others.some((h) => h.id !== args.subscriptionId && h.status !== "cancelled");
-        const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, sub.artistId)).limit(1);
-        if (!stillLive && artistRows[0]?.isFounder !== 1) {
+        // Only remove the badge if no other hosting door remains —
+        // another live Basic row, a live Host Premium (the room
+        // rides inside it), or the founder.
+        if (!(await artistKeepsHosting(db, sub.artistId))) {
           await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, sub.artistId));
           // Losing the station ends the show: session closed, ON AIR
           // off, unplayed submissions back to waiting.
@@ -5674,6 +6435,412 @@ export const Actions = {
       }
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  subscribePremium: defineAction({
+    description: "Signs an artist up for a Premium subscription — Artist Premium ($5/month, profile extras) or Host Premium ($10/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($7.01 to upgrade, then $10/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      kind: z.enum(["artist_premium", "host_premium"]),
+      subscriberName: z.string().trim().min(1).max(80),
+      email: z.string().trim().min(3).max(120),
+    }),
+    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), upgradeCreditCents: z.number().default(0), checkoutUrl: z.string().nullable().default(null), checkoutClientSecret: z.string().nullable().default(null) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (!artistRows[0]) throw new Error("That artist profile doesn't exist anymore.");
+      if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
+      const plan = premiumPlanFor(args.kind);
+      // If there's already a live premium of this kind, return it instead of duplicating.
+      const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
+      const live = existing.find((s) => s.kind === args.kind && s.status !== "cancelled");
+      // The upgrade (Host Premium only): the member already holds a
+      // Basic host plan. With Stripe on, the credit is real money —
+      // it applies only against a PAID Basic subscription (an active
+      // row with a Stripe subscription behind it); in ledger mode
+      // nothing is charged anywhere, so the swap is local only.
+      const basicRows = args.kind === "host_premium" ? await liveBasicHostRows(db, args.artistId) : [];
+      const paidBasic = basicRows.find((h) => h.status === "active" && !!h.stripeSubscriptionId);
+      const upgradeCreditCents = paymentsEnabled() && paidBasic ? HOST_PRICE_CENTS : 0;
+      if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
+        // Real billing: the premium turns on only when the webhook
+        // confirms the subscription — never on an unpaid checkout.
+        // The upgrade flag rides the session metadata so the webhook
+        // performs the swap (cancel Basic, keep hosting) in the same
+        // pass that activates the premium.
+        const checkout = await createCheckoutSession({
+          kind: args.kind,
+          amountCents: plan.priceCents,
+          upgradeCreditCents,
+          productName: `The Majik Room — ${plan.name}`,
+          customerEmail: args.email,
+          metadata: {
+            kind: args.kind,
+            artistId: String(args.artistId),
+            subscriberName: args.subscriberName,
+            email: args.email,
+            upgradeFromBasic: upgradeCreditCents > 0 ? "1" : "0",
+          },
+        });
+        return { id: live?.id ?? 0, status: "checkout", priceCents: plan.priceCents, upgradeCreditCents, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
+      }
+      if (live) {
+        return { id: live.id, status: live.status, priceCents: live.priceCents, upgradeCreditCents: 0, checkoutUrl: null, checkoutClientSecret: null };
+      }
+      const [row] = await db
+        .insert(schema.premiumSubscriptions)
+        .values({
+          artistId: args.artistId,
+          kind: args.kind,
+          subscriberName: args.subscriberName,
+          email: args.email,
+          planName: plan.name,
+          priceCents: plan.priceCents,
+          status: "pending_stripe",
+        })
+        .returning();
+      if (!row) throw new Error("subscribePremium: insert returned no rows");
+      if (args.kind === "host_premium") {
+        // Ledger mode: Host Premium includes the room, and it
+        // replaces Basic on the spot — hosting never gaps because
+        // the premium row is already live when Basic is cancelled.
+        await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, args.artistId));
+        await cancelBasicHostRowsForUpgrade(db, args.artistId);
+      }
+      // Ledger mode: the row already counts as live, so the first
+      // month's drop lands now, ledgered under a synthetic invoice
+      // id unique to this subscription row.
+      await grantPremiumDrop(db, row, `ledger:${row.id}`);
+      ctx.invalidateQueries();
+      return { id: row.id, status: row.status, priceCents: row.priceCents, upgradeCreditCents: 0, checkoutUrl: null, checkoutClientSecret: null };
+    },
+  }),
+
+  cancelPremium: defineAction({
+    description: "Cancels one of an artist's Premium subscriptions. The badge, monthly drops and pimped look for that door hide — banked boosts, spot credits and the Pimp My Room record stay, and re-subscribing restores the same setup. Cancelling Host Premium also ends hosting (the room rode inside it) unless a Basic host plan or the founder status keeps the room open.",
+    request: z.object({
+      subscriptionId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.id, args.subscriptionId)).limit(1);
+      const sub = rows[0];
+      if (sub) requireOwnArtist(ctx, sub.artistId);
+      if (sub) {
+        if (paymentsEnabled() && sub.stripeSubscriptionId) {
+          await cancelStripeSubscription(sub.stripeSubscriptionId);
+        }
+        await db.update(schema.premiumSubscriptions).set({ status: "cancelled" }).where(eq(schema.premiumSubscriptions.id, args.subscriptionId));
+        if (sub.kind === "host_premium" && !(await artistKeepsHosting(db, sub.artistId))) {
+          // Host Premium carried the room: with no other hosting
+          // door open, hosting ends with it — same as a Basic lapse.
+          await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, sub.artistId));
+          await endLiveForArtist(db, sub.artistId);
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  uploadPimpAsset: defineAction({
+    description: "Uploads one member-supplied Pimp My Room asset into the DRAFT setup: a background, banner or decal image, the live-room tip/boost alert graphic, or the intro sting audio. Every asset is the member's own file — the platform provides no furniture. The draft renders publicly only after Confirm, and only while the matching premium is active.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
+      file: fileInput,
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const isAudio = args.slot === "stingAudio";
+      requireUploadFile(args.file, isAudio ? "audio" : "image");
+      if (isAudio && decodedSizeBytes(args.file.dataBase64) > MAX_STING_BYTES) {
+        throw new Error("That sting is over 10 MB — it's a short drop, not a song. Export a smaller copy.");
+      }
+      const room = await getOrCreatePimpRoom(db, args.artistId);
+      const key = `pimp/${args.artistId}/${args.slot}-${crypto.randomUUID()}`;
+      await putBlobsOrRollback(ctx, [{ key, file: args.file }]);
+      const patch: Partial<typeof schema.pimpRooms.$inferInsert> = { updatedAt: new Date() };
+      let replacedKey: string | null = null;
+      switch (args.slot) {
+        case "profileBackground": replacedKey = room.profileBgKey; patch.profileBgKey = key; break;
+        case "profileBanner": replacedKey = room.profileBannerKey; patch.profileBannerKey = key; break;
+        case "stationBackground": replacedKey = room.stationBgKey; patch.stationBgKey = key; break;
+        case "stationBanner": replacedKey = room.stationBannerKey; patch.stationBannerKey = key; break;
+        case "alertGraphic": replacedKey = room.alertGraphicKey; patch.alertGraphicKey = key; break;
+        case "stingAudio": replacedKey = room.stingAudioKey; patch.stingAudioKey = key; break;
+        case "profileDecal": {
+          const decals = parseStringArray(room.profileDecalKeys);
+          if (decals.length >= PIMP_MAX_DECALS) {
+            await deleteBlobsQuietly(ctx, [key]);
+            throw new Error(`That's ${PIMP_MAX_DECALS} decals up already — remove one to add another.`);
+          }
+          patch.profileDecalKeys = JSON.stringify([...decals, key]);
+          break;
+        }
+      }
+      await db.update(schema.pimpRooms).set(patch).where(eq(schema.pimpRooms.id, room.id));
+      if (replacedKey) await deleteBlobsQuietly(ctx, [replacedKey]);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  deletePimpAsset: defineAction({
+    description: "Removes one member-supplied Pimp My Room asset from the DRAFT setup (a decal is picked by its index). The confirmed live setup keeps rendering until the member re-confirms.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
+      decalIndex: z.number().int().min(0).optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const room = await getOrCreatePimpRoom(db, args.artistId);
+      const patch: Partial<typeof schema.pimpRooms.$inferInsert> = { updatedAt: new Date() };
+      let removedKey: string | null = null;
+      switch (args.slot) {
+        case "profileBackground": removedKey = room.profileBgKey; patch.profileBgKey = null; break;
+        case "profileBanner": removedKey = room.profileBannerKey; patch.profileBannerKey = null; break;
+        case "stationBackground": removedKey = room.stationBgKey; patch.stationBgKey = null; break;
+        case "stationBanner": removedKey = room.stationBannerKey; patch.stationBannerKey = null; break;
+        case "alertGraphic": removedKey = room.alertGraphicKey; patch.alertGraphicKey = null; break;
+        case "stingAudio": removedKey = room.stingAudioKey; patch.stingAudioKey = null; break;
+        case "profileDecal": {
+          const decals = parseStringArray(room.profileDecalKeys);
+          const idx = args.decalIndex ?? -1;
+          if (idx < 0 || idx >= decals.length) throw new Error("That decal isn't there anymore.");
+          removedKey = decals[idx] ?? null;
+          patch.profileDecalKeys = JSON.stringify(decals.filter((_, i) => i !== idx));
+          break;
+        }
+      }
+      await db.update(schema.pimpRooms).set(patch).where(eq(schema.pimpRooms.id, room.id));
+      if (removedKey) await deleteBlobsQuietly(ctx, [removedKey]);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  savePimpSettings: defineAction({
+    description: "Saves the member's own Pimp My Room choices into the DRAFT setup: profile accent color, profile section order, profile song (one of their own tracks), live chat colors, and the host's pinned welcome line. Settings are the member's own picks — the platform provides no furniture, only the hooks.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      surface: z.enum(["profile", "station"]),
+      accentColor: z.string().trim().max(9).optional(),
+      sectionOrder: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
+      profileSongTrackId: z.number().int().positive().nullable().optional(),
+      chatNameColor: z.string().trim().max(9).optional(),
+      chatTextColor: z.string().trim().max(9).optional(),
+      welcomeLine: z.string().trim().max(160).optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const hexOk = (v: string | undefined): string | undefined => {
+        if (v === undefined) return undefined;
+        if (v === "") return "";
+        if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) throw new Error("Colors are hex picks — #fff or #ffffff.");
+        return v;
+      };
+      const room = await getOrCreatePimpRoom(db, args.artistId);
+      const patch: Partial<typeof schema.pimpRooms.$inferInsert> = { updatedAt: new Date() };
+      if (args.surface === "profile") {
+        const accent = hexOk(args.accentColor);
+        if (accent !== undefined) patch.profileAccentColor = accent;
+        if (args.sectionOrder !== undefined) {
+          const allowed = new Set(["songs", "shop", "about", "photos", "trophies", "charts"]);
+          patch.profileSectionOrder = JSON.stringify(args.sectionOrder.filter((s) => allowed.has(s)));
+        }
+        if (args.profileSongTrackId !== undefined) {
+          if (args.profileSongTrackId != null) {
+            const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.profileSongTrackId)).limit(1);
+            if (!trackRows[0] || trackRows[0].artistId !== args.artistId) {
+              throw new Error("Your profile song has to be one of your own tracks.");
+            }
+          }
+          patch.profileSongTrackId = args.profileSongTrackId;
+        }
+      } else {
+        const nameColor = hexOk(args.chatNameColor);
+        if (nameColor !== undefined) patch.chatNameColor = nameColor;
+        const textColor = hexOk(args.chatTextColor);
+        if (textColor !== undefined) patch.chatTextColor = textColor;
+        if (args.welcomeLine !== undefined) patch.welcomeLine = args.welcomeLine;
+      }
+      await db.update(schema.pimpRooms).set(patch).where(eq(schema.pimpRooms.id, room.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  confirmPimpRoom: defineAction({
+    description: "Confirms one surface of the artist's Pimp My Room: the current DRAFT setup becomes the LIVE setup the public sees (while the matching premium is active), and the tab flips to 'Pimped Out' until the next edit. Editing after a confirm never touches the live setup — the draft and the showroom stay separate.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      surface: z.enum(["profile", "station"]),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const room = await getOrCreatePimpRoom(db, args.artistId);
+      if (args.surface === "profile") {
+        await db
+          .update(schema.pimpRooms)
+          .set({ profileLiveJson: JSON.stringify(profileDraftSetup(room)), updatedAt: new Date() })
+          .where(eq(schema.pimpRooms.id, room.id));
+      } else {
+        await db
+          .update(schema.pimpRooms)
+          .set({ stationLiveJson: JSON.stringify(stationDraftSetup(room)), updatedAt: new Date() })
+          .where(eq(schema.pimpRooms.id, room.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  uploadPremiumSpotReel: defineAction({
+    description: "Uploads one reel — a video clip of 10 seconds or less — just for a premium front-page spot: no Reel Shelf required, the spot carries the reel itself. Same measure-and-transcode path as shelf reels; only the web copy is kept. Takes an active premium (either door).",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      video: videoFileInput,
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
+      if (premiumKindsFromRows(subRows, args.artistId).size === 0) {
+        throw new Error("Spot reels ride a Premium — turn on Artist Premium or Host Premium from your Pimp My Room tab first.");
+      }
+      const mine = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.artistId, args.artistId));
+      if (mine.length >= REEL_SLOTS) {
+        throw new Error(`You have ${REEL_SLOTS} spot reels saved — remove one to upload another.`);
+      }
+      requireVideoFile(args.video);
+      if (!(await checkFfmpeg())) {
+        throw new Error("Video uploads aren't available on this server yet — try again later.");
+      }
+      const dir = await mkdtemp(path.join(tmpdir(), "majik-spot-reel-"));
+      const inPath = path.join(dir, "original");
+      const outPath = path.join(dir, "reel.mp4");
+      let blobKey: string | null = null;
+      try {
+        await writeFile(inPath, decodeBase64(args.video.dataBase64));
+        const duration = await probeVideoDurationSec(inPath);
+        if (duration > REEL_DURATION_REJECT_SEC) {
+          throw new Error(`That clip runs ${Math.round(duration)} seconds — reels are ${REEL_MAX_DURATION_SEC} seconds max. Trim it and upload again.`);
+        }
+        await transcodeReelMp4(inPath, outPath);
+        const bytes = await readFile(outPath);
+        blobKey = `premium-spot-reels/${crypto.randomUUID()}/video`;
+        await ctx.blobs.put(blobKey, bytes, { contentType: "video/mp4" });
+        let row;
+        try {
+          [row] = await db
+            .insert(schema.premiumSpotReels)
+            .values({
+              artistId: args.artistId,
+              videoBlobKey: blobKey,
+              durationSec: Math.max(1, Math.round(duration)),
+              sizeBytes: bytes.byteLength,
+            })
+            .returning();
+        } catch (err) {
+          await deleteBlobsQuietly(ctx, [blobKey]);
+          throw err;
+        }
+        if (!row) {
+          await deleteBlobsQuietly(ctx, [blobKey]);
+          throw new Error("uploadPremiumSpotReel: insert returned no rows");
+        }
+        ctx.invalidateQueries();
+        return { id: row.id };
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+    },
+  }),
+
+  deletePremiumSpotReel: defineAction({
+    description: "Removes one of the artist's premium spot reels for good. A claimed spot still pointing at it settles to skipped at the next read — it loses its place in the premium line. Only the reel's owner can delete it.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.id, args.id)).limit(1);
+      const reel = rows[0];
+      if (reel) requireOwnArtist(ctx, reel.artistId);
+      if (reel) {
+        await db.delete(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.id, reel.id));
+        await deleteBlobsQuietly(ctx, [reel.videoBlobKey]);
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  claimPremiumSpot: defineAction({
+    description: "Claims one banked premium reel spot credit: picks one of the artist's own reels (a shelf reel or an uploaded spot reel) and puts it in the premium line for its own 24 hours on the front page — a separate line from the paid Highlight, chained in claim order. Spends the artist's oldest credit from a premium they still hold.",
+    request: z.object({
+      reelId: z.number().int().positive().optional(),
+      spotReelId: z.number().int().positive().optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artistId = requireOwnArtistId(ctx);
+      if ((args.reelId == null) === (args.spotReelId == null)) {
+        throw new Error("Pick one reel for the spot.");
+      }
+      if (args.reelId != null) {
+        const rows = await db.select().from(schema.reels).where(eq(schema.reels.id, args.reelId)).limit(1);
+        if (!rows[0] || rows[0].artistId !== artistId) throw new Error("That's not your reel — a spot can only crown your own reels.");
+      } else {
+        const rows = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.id, args.spotReelId!)).limit(1);
+        if (!rows[0] || rows[0].artistId !== artistId) throw new Error("That's not your reel — a spot can only crown your own reels.");
+      }
+      const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
+      const activeKinds = premiumKindsFromRows(subRows, artistId);
+      if (activeKinds.size === 0) {
+        throw new Error("Your Premium is off — renew it and your banked spot credits are right here waiting.");
+      }
+      const credits = await db
+        .select()
+        .from(schema.premiumSpotCredits)
+        .where(and(eq(schema.premiumSpotCredits.artistId, artistId), isNull(schema.premiumSpotCredits.usedSpotId)))
+        .orderBy(asc(schema.premiumSpotCredits.id));
+      const credit = credits.find((c) => activeKinds.has(c.kind === "host_premium" ? "host_premium" : "artist_premium"));
+      if (!credit) {
+        throw new Error("No spot credits banked right now — each Premium drops one a month.");
+      }
+      const [row] = await db
+        .insert(schema.premiumSpots)
+        .values({
+          artistId,
+          kind: credit.kind,
+          creditId: credit.id,
+          reelId: args.reelId ?? null,
+          spotReelId: args.spotReelId ?? null,
+          status: "queued",
+        })
+        .returning();
+      if (!row) throw new Error("claimPremiumSpot: insert returned no rows");
+      await db.update(schema.premiumSpotCredits).set({ usedSpotId: row.id }).where(eq(schema.premiumSpotCredits.id, credit.id));
+      ctx.invalidateQueries();
+      return { id: row.id };
     },
   }),
 
@@ -5950,11 +7117,9 @@ export const Actions = {
       if (!grant) throw new Error("That free month doesn't exist anymore.");
       if (grant.status !== "active") throw new Error("That free month already ended.");
       await db.update(schema.hostFreeMonths).set({ status: "revoked" }).where(eq(schema.hostFreeMonths.id, args.grantId));
-      // Only take the badge off if they have no Host plan of their own and aren't the founder.
-      const subs = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, grant.artistId));
-      const stillLive = subs.some((h) => h.status !== "cancelled");
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, grant.artistId)).limit(1);
-      if (!stillLive && artistRows[0]?.isFounder !== 1) {
+      // Only take the badge off if no hosting door of their own
+      // stays open — a Host plan, a Host Premium, or the founder.
+      if (!(await artistKeepsHosting(db, grant.artistId))) {
         await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, grant.artistId));
         await endLiveForArtist(db, grant.artistId);
       }
@@ -8819,6 +9984,10 @@ export const Actions = {
         ? await db.select().from(schema.artists).where(inArray(schema.artists.id, artistIds))
         : [];
       const artistById = new Map(artistRows.map((a) => [a.id, a]));
+      const premiumRows = artistIds.length
+        ? await db.select().from(schema.premiumSubscriptions).where(inArray(schema.premiumSubscriptions.artistId, artistIds))
+        : [];
+      const premiumByArtist = premiumKindsByArtist(premiumRows);
       // Reel posts: the video is the reel's own blob, served only
       // while the owner's shelf is active. A lapsed shelf (or a reel
       // that no longer exists) reads as a removed post — and comes
@@ -8843,6 +10012,7 @@ export const Actions = {
           avatarUrl: artist?.avatarBlobKey ? await ctx.blobs.getUrl(artist.avatarBlobKey) : null,
           isFounder: artist?.isFounder === 1,
           isHost: artist?.isHost === 1 || artist?.isFounder === 1,
+          isVerified: (premiumByArtist.get(m.artistId)?.size ?? 0) > 0,
           body: deleted ? "" : m.body,
           reel: reelVisible && reelRow
             ? {
@@ -9198,6 +10368,20 @@ export const Actions = {
       for (const p of productRows) if (p.imageBlobKey) blobKeys.add(p.imageBlobKey);
       if (artist?.avatarBlobKey) blobKeys.add(artist.avatarBlobKey);
       if (artist?.bannerBlobKey) blobKeys.add(artist.bannerBlobKey);
+      if (artistId != null) {
+        // Premium files go too: spot reel videos and every Pimp My
+        // Room upload (draft and confirmed snapshots alike).
+        const spotReelRows = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.artistId, artistId));
+        for (const r of spotReelRows) blobKeys.add(r.videoBlobKey);
+        const pimpRows = await db.select().from(schema.pimpRooms).where(eq(schema.pimpRooms.artistId, artistId));
+        for (const room of pimpRows) {
+          const draft = profileDraftSetup(room);
+          const sDraft = stationDraftSetup(room);
+          for (const k of [draft.bgKey, draft.bannerKey, ...draft.decalKeys, sDraft.bgKey, sDraft.bannerKey, sDraft.alertGraphicKey, sDraft.stingKey]) {
+            if (k) blobKeys.add(k);
+          }
+        }
+      }
 
       // Battles: clear this artist's songs out of any matchup and wipe
       // their battle history, then re-form battles from what remains.
@@ -9274,6 +10458,12 @@ export const Actions = {
         await db.delete(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, artistId));
         await db.delete(schema.reels).where(eq(schema.reels.artistId, artistId));
         await db.delete(schema.reelHighlights).where(eq(schema.reelHighlights.artistId, artistId));
+        await db.delete(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
+        await db.delete(schema.premiumGrants).where(eq(schema.premiumGrants.artistId, artistId));
+        await db.delete(schema.premiumSpotCredits).where(eq(schema.premiumSpotCredits.artistId, artistId));
+        await db.delete(schema.premiumSpots).where(eq(schema.premiumSpots.artistId, artistId));
+        await db.delete(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.artistId, artistId));
+        await db.delete(schema.pimpRooms).where(eq(schema.pimpRooms.artistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
         await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));
