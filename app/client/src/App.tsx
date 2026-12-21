@@ -11279,6 +11279,102 @@ function GoLivePanel({
         <p role="status" className="mt-2 text-sm font-semibold text-[var(--accent)]">{tr("Stream ended. No stats for external streams — Twitch, TikTok and YouTube keep their own numbers, so there is no show results card for that one.")}</p>
       )}
       <div className="mt-4 space-y-4">
+          {/* Host Premium doors — host only, never a co-host. */}
+          {host && !isCoHostRun && (host.isHostPremium || primaryStation?.ownerSlug || secondStation || host.coHostArtistId != null) && (
+          <LiveSection
+            id={`${surface}-console-premium-doors`}
+            defaultOpen={true}
+            className="p-3"
+            icon={<Crown size={15} className="shrink-0 text-[var(--accent)]" />}
+            title={tr("HOST PREMIUM — YOUR LINK, SECOND STATION, CO-HOST")}
+            titleClassName="text-sm font-bold text-white"
+          >
+            {host.isHostPremium ? (
+              <div className="space-y-5">
+                <div>
+                  <p className="text-sm font-bold text-white">{tr("Your station link")}</p>
+                  {primaryStation?.ownerSlug ? (
+                    <>
+                      <p className="mt-1 break-all text-sm font-semibold text-[var(--accent)]">themajikroom.com{stationPath(primaryStation.ownerSlug)}</p>
+                      <button type="button" onClick={() => void copyStationLink()} className="mt-1 inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                        <Copy size={14} /> {linkCopied ? tr("Copied") : tr("Copy link")}
+                      </button>
+                      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Share it anywhere — it opens the site right at your station. On air, listeners land in your room; off air, they land on your station card.")}</p>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Pick a name and your link is themajikroom.com/live/your-name — it opens the site right at your station.")}</p>
+                  )}
+                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <label className="sr-only" htmlFor={`${surface}-slug-input`}>{tr("Link name")}</label>
+                    <input id={`${surface}-slug-input`} {...FIELDS.setStationSlug.slug} value={slugInput} onChange={(e) => { setSlugInput(e.target.value); setSlugNotice(""); }} placeholder={tr("your-name")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                    <button type="button" onClick={() => { setError(""); setSlugMut.mutate(); }} disabled={setSlugMut.isPending || slugInput.trim().length < 3} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                      {setSlugMut.isPending ? tr("Saving…") : primaryStation?.ownerSlug ? tr("Save new name") : tr("Set my link name")}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{tr("Small letters, numbers and dashes — 3 to 24 characters, and one name per platform.")}</p>
+                  {primaryStation?.ownerSlug && <p className="mt-1 text-xs font-semibold text-[#f0d4d8]">{tr("Changing the name breaks the old link right away — anyone holding the old link lands on the plain site.")}</p>}
+                  {slugNotice && <p role="status" className="mt-1 text-sm font-semibold text-[var(--accent)]">{slugNotice}</p>}
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-white">{tr("Second station")}</p>
+                  {secondStation ? (
+                    <>
+                      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Open:")} <span className="font-semibold text-white">{secondStation.name}</span> {tr("— its own shows, queue and room, listed right beside your first station. Pick it in the Station switcher above to run it.")}</p>
+                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                        <label className="sr-only" htmlFor={`${surface}-station2-name`}>{tr("Second station name")}</label>
+                        <input id={`${surface}-station2-name`} {...FIELDS.renameStation.name} value={renameInput} onChange={(e) => setRenameInput(e.target.value)} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                        <button type="button" onClick={() => { setError(""); renameStationMut.mutate(); }} disabled={renameStationMut.isPending || !renameInput.trim()} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                          {renameStationMut.isPending ? tr("Saving…") : tr("Save name")}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Open a second station under your name — its own live shows, its own queue, its own room.")}</p>
+                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                        <label className="sr-only" htmlFor={`${surface}-station2-new`}>{tr("Second station name")}</label>
+                        <input id={`${surface}-station2-new`} {...FIELDS.createStation.name} value={newStationName} onChange={(e) => setNewStationName(e.target.value)} placeholder={tr("Name your second station")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                        <button type="button" onClick={() => { setError(""); createStationMut.mutate(); }} disabled={createStationMut.isPending || !newStationName.trim()} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                          {createStationMut.isPending ? tr("Opening…") : tr("Open second station")}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-white">{tr("Co-host")}</p>
+                  <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Your co-host can go live and run the queue on both your stations. They can't touch money, station names or links, the co-host pick, or any of your settings.")}</p>
+                  {host.coHostArtistId != null && (
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      <span>{tr("Your co-host:")} <span className="font-semibold text-white">{artists.find((a) => a.id === host.coHostArtistId)?.name ?? ""}</span></span>
+                      <button type="button" onClick={() => { setError(""); setCoHostMut.mutate(null); }} disabled={setCoHostMut.isPending} className="inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                        {tr("Remove co-host")}
+                      </button>
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <label className="sr-only" htmlFor={`${surface}-cohost-pick`}>{tr("Pick a co-host")}</label>
+                    <select id={`${surface}-cohost-pick`} value={coHostPickId} onChange={(e) => setCoHostPickId(Number(e.target.value))} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+                      <option value={0}>{tr("Pick an artist")}</option>
+                      {artists.filter((a) => a.id !== host.id && a.id !== host.coHostArtistId).map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+                    </select>
+                    <button type="button" onClick={() => { setError(""); setCoHostMut.mutate(coHostPickId); }} disabled={setCoHostMut.isPending || coHostPickId === 0} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                      {setCoHostMut.isPending ? tr("Saving…") : host.coHostArtistId != null ? tr("Change co-host") : tr("Name co-host")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {primaryStation?.ownerSlug && <p className="text-sm text-[#cfcfd4]">{tr("Your link name")} <span className="font-semibold text-white">{primaryStation.ownerSlug}</span> {tr("is saved — the link works again the moment Host Premium is back.")}</p>}
+                {secondStation && <p className="text-sm text-[#cfcfd4]">{tr("Your second station")} <span className="font-semibold text-white">{secondStation.name}</span> {tr("is saved — it goes live again when Host Premium is back.")}</p>}
+                {host.coHostArtistId != null && <p className="text-sm text-[#cfcfd4]">{tr("Your co-host's keys are paused while Host Premium is off — they come back with it, nothing to redo.")}</p>}
+              </div>
+            )}
+          </LiveSection>
+          )}
           {hosts.length > 1 && (
           <div>
             <label htmlFor={`${surface}-golive-host`} className="text-sm font-medium">{tr("Your station")}</label>
@@ -11550,102 +11646,6 @@ function GoLivePanel({
             )}
           </LiveSection>
 
-          {/* Host Premium doors — host only, never a co-host. */}
-          {host && !isCoHostRun && (host.isHostPremium || primaryStation?.ownerSlug || secondStation || host.coHostArtistId != null) && (
-          <LiveSection
-            id={`${surface}-console-premium-doors`}
-            defaultOpen={false}
-            className="p-3"
-            icon={<Crown size={15} className="shrink-0 text-[var(--accent)]" />}
-            title={tr("HOST PREMIUM — YOUR LINK, SECOND STATION, CO-HOST")}
-            titleClassName="text-sm font-bold text-white"
-          >
-            {host.isHostPremium ? (
-              <div className="space-y-5">
-                <div>
-                  <p className="text-sm font-bold text-white">{tr("Your station link")}</p>
-                  {primaryStation?.ownerSlug ? (
-                    <>
-                      <p className="mt-1 break-all text-sm font-semibold text-[var(--accent)]">themajikroom.com{stationPath(primaryStation.ownerSlug)}</p>
-                      <button type="button" onClick={() => void copyStationLink()} className="mt-1 inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                        <Copy size={14} /> {linkCopied ? tr("Copied") : tr("Copy link")}
-                      </button>
-                      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Share it anywhere — it opens the site right at your station. On air, listeners land in your room; off air, they land on your station card.")}</p>
-                    </>
-                  ) : (
-                    <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Pick a name and your link is themajikroom.com/live/your-name — it opens the site right at your station.")}</p>
-                  )}
-                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                    <label className="sr-only" htmlFor={`${surface}-slug-input`}>{tr("Link name")}</label>
-                    <input id={`${surface}-slug-input`} {...FIELDS.setStationSlug.slug} value={slugInput} onChange={(e) => { setSlugInput(e.target.value); setSlugNotice(""); }} placeholder={tr("your-name")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-                    <button type="button" onClick={() => { setError(""); setSlugMut.mutate(); }} disabled={setSlugMut.isPending || slugInput.trim().length < 3} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                      {setSlugMut.isPending ? tr("Saving…") : primaryStation?.ownerSlug ? tr("Save new name") : tr("Set my link name")}
-                    </button>
-                  </div>
-                  <p className="mt-1 text-xs text-[var(--dim)]">{tr("Small letters, numbers and dashes — 3 to 24 characters, and one name per platform.")}</p>
-                  {primaryStation?.ownerSlug && <p className="mt-1 text-xs font-semibold text-[#f0d4d8]">{tr("Changing the name breaks the old link right away — anyone holding the old link lands on the plain site.")}</p>}
-                  {slugNotice && <p role="status" className="mt-1 text-sm font-semibold text-[var(--accent)]">{slugNotice}</p>}
-                </div>
-
-                <div>
-                  <p className="text-sm font-bold text-white">{tr("Second station")}</p>
-                  {secondStation ? (
-                    <>
-                      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Open:")} <span className="font-semibold text-white">{secondStation.name}</span> {tr("— its own shows, queue and room, listed right beside your first station. Pick it in the Station switcher above to run it.")}</p>
-                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                        <label className="sr-only" htmlFor={`${surface}-station2-name`}>{tr("Second station name")}</label>
-                        <input id={`${surface}-station2-name`} {...FIELDS.renameStation.name} value={renameInput} onChange={(e) => setRenameInput(e.target.value)} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-                        <button type="button" onClick={() => { setError(""); renameStationMut.mutate(); }} disabled={renameStationMut.isPending || !renameInput.trim()} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                          {renameStationMut.isPending ? tr("Saving…") : tr("Save name")}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Open a second station under your name — its own live shows, its own queue, its own room.")}</p>
-                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                        <label className="sr-only" htmlFor={`${surface}-station2-new`}>{tr("Second station name")}</label>
-                        <input id={`${surface}-station2-new`} {...FIELDS.createStation.name} value={newStationName} onChange={(e) => setNewStationName(e.target.value)} placeholder={tr("Name your second station")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-                        <button type="button" onClick={() => { setError(""); createStationMut.mutate(); }} disabled={createStationMut.isPending || !newStationName.trim()} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                          {createStationMut.isPending ? tr("Opening…") : tr("Open second station")}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div>
-                  <p className="text-sm font-bold text-white">{tr("Co-host")}</p>
-                  <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Your co-host can go live and run the queue on both your stations. They can't touch money, station names or links, the co-host pick, or any of your settings.")}</p>
-                  {host.coHostArtistId != null && (
-                    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                      <span>{tr("Your co-host:")} <span className="font-semibold text-white">{artists.find((a) => a.id === host.coHostArtistId)?.name ?? ""}</span></span>
-                      <button type="button" onClick={() => { setError(""); setCoHostMut.mutate(null); }} disabled={setCoHostMut.isPending} className="inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                        {tr("Remove co-host")}
-                      </button>
-                    </p>
-                  )}
-                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                    <label className="sr-only" htmlFor={`${surface}-cohost-pick`}>{tr("Pick a co-host")}</label>
-                    <select id={`${surface}-cohost-pick`} value={coHostPickId} onChange={(e) => setCoHostPickId(Number(e.target.value))} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
-                      <option value={0}>{tr("Pick an artist")}</option>
-                      {artists.filter((a) => a.id !== host.id && a.id !== host.coHostArtistId).map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
-                    </select>
-                    <button type="button" onClick={() => { setError(""); setCoHostMut.mutate(coHostPickId); }} disabled={setCoHostMut.isPending || coHostPickId === 0} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                      {setCoHostMut.isPending ? tr("Saving…") : host.coHostArtistId != null ? tr("Change co-host") : tr("Name co-host")}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {primaryStation?.ownerSlug && <p className="text-sm text-[#cfcfd4]">{tr("Your link name")} <span className="font-semibold text-white">{primaryStation.ownerSlug}</span> {tr("is saved — the link works again the moment Host Premium is back.")}</p>}
-                {secondStation && <p className="text-sm text-[#cfcfd4]">{tr("Your second station")} <span className="font-semibold text-white">{secondStation.name}</span> {tr("is saved — it goes live again when Host Premium is back.")}</p>}
-                {host.coHostArtistId != null && <p className="text-sm text-[#cfcfd4]">{tr("Your co-host's keys are paused while Host Premium is off — they come back with it, nothing to redo.")}</p>}
-              </div>
-            )}
-          </LiveSection>
-          )}
       </div>
     </div>
   );
