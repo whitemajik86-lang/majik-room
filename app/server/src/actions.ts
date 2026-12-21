@@ -560,6 +560,10 @@ const artistOut = z.object({
   photos: z.array(artistPhotoOut),
   isFounder: z.boolean(),
   isHost: z.boolean(),
+  // The co-host this host has named (Host Premium), or null. Public:
+  // the room credits who can run the host's shows, and the co-host's
+  // own console finds its station through this.
+  coHostArtistId: z.number().nullable(),
   // Premium (2026-12-20): isVerified rides while EITHER premium is
   // active; the two kind flags say which doors are open. pimpProfile
   // / pimpStation carry the confirmed Pimp My Room setup for that
@@ -965,6 +969,9 @@ const liveQueueItemOut = z.object({
 const offlineSubmissionOut = z.object({
   id: z.number(),
   hostArtistId: z.number(),
+  // The station the submission waits for (the primary's id when the
+  // row predates stations).
+  stationId: z.number().nullable(),
   trackId: z.number(),
   trackTitle: z.string().nullable(),
   trackArtistName: z.string().nullable(),
@@ -1003,9 +1010,31 @@ const directMessageConversationOut = z.object({
   unreadCount: z.number(),
 });
 
+// One of a host's stations (Host Premium stations, 2026-12-21).
+// Every host has the primary; a Host Premium host may add a second.
+// `slug` is the public named link (themajikroom.com/live/<slug>) —
+// sent only while the host's Host Premium is live, so a lapsed link
+// simply stops resolving; `ownerSlug` is the saved name, sent only
+// to the station's owner so their console can show it either way.
+const stationOut = z.object({
+  id: z.number(),
+  hostArtistId: z.number(),
+  hostName: z.string(),
+  name: z.string(),
+  isPrimary: z.boolean(),
+  slug: z.string().nullable(),
+  ownerSlug: z.string().nullable(),
+  isLive: z.boolean(),
+  liveSessionId: z.number().nullable(),
+  liveTitle: z.string(),
+});
+
 const liveSessionOut = z.object({
   id: z.number(),
   hostArtistId: z.number(),
+  // Which of the host's stations this show runs on — the primary
+  // station's id for shows from before stations existed.
+  stationId: z.number().nullable(),
   hostName: z.string(),
   stationName: z.string(),
   hostAvatarUrl: z.string().nullable(),
@@ -1079,6 +1108,9 @@ const songRequestOut = z.object({
   hostArtistId: z.number(),
   hostName: z.string(),
   stationName: z.string(),
+  // The station the request belongs to: its session's station, or
+  // the host's primary for external-stream requests (no session).
+  stationId: z.number().nullable(),
   sessionId: z.number().nullable(),
   trackId: z.number().nullable(),
   trackTitle: z.string().nullable(),
@@ -1386,6 +1418,10 @@ const platformResponse = z.object({
   artists: z.array(artistOut),
   tracks: z.array(trackOut),
   charts: chartsOut,
+  // Every host's stations (primary for all hosts; a second one for
+  // Host Premium hosts who opened it) — the directory lists these,
+  // and named links resolve through them.
+  stations: z.array(stationOut),
   liveSessions: z.array(liveSessionOut),
   offlineSubmissions: z.array(offlineSubmissionOut),
   boosts: z.array(boostOut),
@@ -1836,6 +1872,110 @@ async function artistKeepsHosting(db: Db, artistId: number): Promise<boolean> {
   const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
   return premiumKindsFromRows(premiumRows, artistId).has("host_premium");
 }
+
+// ---- Stations (Host Premium, 2026-12-21) ----
+// A host's rooms: the primary station that always existed (its row
+// was backfilled by migration 0052, and is created lazily here for
+// hosts who sign up later) plus, for Host Premium hosts, one second
+// station. Live sessions and waiting submissions carry the station
+// they belong to; a null station_id reads as the primary everywhere.
+
+type StationRow = typeof schema.stations.$inferSelect;
+
+/** Every station a host owns, primary first, then by creation. */
+async function listStations(db: Db, hostArtistId: number): Promise<StationRow[]> {
+  const rows = await db.select().from(schema.stations).where(eq(schema.stations.hostArtistId, hostArtistId));
+  return rows.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.id - b.id);
+}
+
+async function findPrimaryStation(db: Db, hostArtistId: number): Promise<StationRow | null> {
+  const rows = await listStations(db, hostArtistId);
+  return rows.find((s) => s.isPrimary === 1) ?? rows[0] ?? null;
+}
+
+/** Station #1 for a host, created from the artist row on first use. */
+async function getOrCreatePrimaryStation(
+  db: Db,
+  artist: { id: number; stationName: string },
+): Promise<StationRow> {
+  const existing = await findPrimaryStation(db, artist.id);
+  if (existing) return existing;
+  const [row] = await db
+    .insert(schema.stations)
+    .values({ hostArtistId: artist.id, name: artist.stationName ?? "", isPrimary: 1 })
+    .returning();
+  if (!row) throw new Error("getOrCreatePrimaryStation: insert returned no rows");
+  return row;
+}
+
+/** Every path that turns hosting ON also makes sure the primary
+ *  station row exists, so the stations list, the named link and the
+ *  second-station door always have their row to hang on. Hosts from
+ *  before stations existed were backfilled by migration 0052. */
+async function ensurePrimaryStationFor(db: Db, artistId: number): Promise<void> {
+  const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  if (rows[0]) await getOrCreatePrimaryStation(db, rows[0]);
+}
+
+/** Host Premium open for this artist right now — the founder holds
+ *  it free, exactly like every other premium surface. */
+async function artistHasHostPremium(db: Db, artistId: number): Promise<boolean> {
+  const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  if (rows[0]?.isFounder === 1) return true;
+  const premiumRows = await db
+    .select()
+    .from(schema.premiumSubscriptions)
+    .where(eq(schema.premiumSubscriptions.artistId, artistId));
+  return premiumKindsFromRows(premiumRows, artistId).has("host_premium");
+}
+
+/**
+ * Who may run a host's shows: the host themselves, or the co-host
+ * they named — and the co-host's keys only turn while the host's
+ * Host Premium is live (the co-host is a Host Premium extra; a lapse
+ * pauses the keys, it never deletes the pick). Money and settings
+ * actions keep calling requireOwnArtist: a co-host never passes
+ * those, here or anywhere else.
+ */
+async function requireHostOrCoHost(
+  ctx: Ctx,
+  hostArtistId: number,
+): Promise<{ user: AuthUser; role: "host" | "cohost" }> {
+  const user = requireAuth(ctx);
+  if (user.artistId === hostArtistId) return { user, role: "host" };
+  if (user.artistId != null) {
+    const db = ctx.db<typeof schema>();
+    const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, hostArtistId)).limit(1);
+    if (rows[0]?.coHostArtistId === user.artistId && (await artistHasHostPremium(db, hostArtistId))) {
+      return { user, role: "cohost" };
+    }
+  }
+  throw new Error("That's not your station — only the host, or their co-host, can run this show.");
+}
+
+/** The artist row's live fields mirror the host's live sessions:
+ *  on air while any station is live, titled after the primary
+ *  station's show when it is the one running (else the earliest
+ *  running show). Returns false when nothing is live — the caller
+ *  decides what "off air" writes (external streams clear by hand). */
+async function syncArtistLiveFields(db: Db, hostArtistId: number): Promise<boolean> {
+  const sessions = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, hostArtistId));
+  const live = sessions.filter((s) => s.status === "live").sort((a, b) => a.id - b.id);
+  if (live.length === 0) return false;
+  const primary = await findPrimaryStation(db, hostArtistId);
+  const rep = live.find((s) => (s.stationId ?? primary?.id ?? null) === (primary?.id ?? null)) ?? live[0]!;
+  await db
+    .update(schema.artists)
+    .set({ isLive: 1, liveTitle: rep.title, liveStartedAt: rep.createdAt })
+    .where(eq(schema.artists.id, hostArtistId));
+  return true;
+}
+
+// Link names the site's own doors already own — a station link can
+// never shadow one of them.
+const STATION_SLUG_RESERVED = new Set([
+  "live", "home", "artists", "profile", "community", "battles", "api", "actions", "admin", "www",
+]);
 
 /**
  * The upgrade swap: Host Premium REPLACES the Basic host plan —
@@ -2868,6 +3008,7 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
     });
     await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, g.artistId));
     await grantHostFreeBoosts(db, g.artistId);
+    await ensurePrimaryStationFor(db, g.artistId);
   }
   return grants;
 }
@@ -3030,6 +3171,17 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const allShopOrders = (await db.select().from(schema.shopOrders)).filter((o) => o.paymentStatus !== "refunded");
   const allLiveSessionRows = await db.select().from(schema.liveSessions);
   const liveSessionRows = allLiveSessionRows.filter((s) => s.status === "live").sort((a, b) => b.id - a.id);
+  // Stations: a session with no station stamped on it belongs to its
+  // host's primary station (every session written before stations
+  // existed, and external-mode bookkeeping).
+  const stationRows = await db.select().from(schema.stations);
+  const primaryStationIdByHost = new Map<number, number>();
+  for (const st of stationRows) {
+    if (st.isPrimary === 1) primaryStationIdByHost.set(st.hostArtistId, st.id);
+  }
+  const effSessionStationId = (s: { hostArtistId: number; stationId: number | null }): number | null =>
+    s.stationId ?? primaryStationIdByHost.get(s.hostArtistId) ?? null;
+  const liveSessionStationById = new Map(liveSessionRows.map((s) => [s.id, effSessionStationId(s)]));
   // ONE live state for every indicator: a station is on air when its
   // isLive flag is set (external stream) OR it has a live on-platform
   // session. Deriving both from this set keeps the ON AIR badge, the
@@ -3198,6 +3350,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       isVerified: (premiumKinds.get(a.id)?.size ?? 0) > 0,
       isArtistPremium: premiumKinds.get(a.id)?.has("artist_premium") === true,
       isHostPremium: premiumKinds.get(a.id)?.has("host_premium") === true,
+      coHostArtistId: a.coHostArtistId ?? null,
       pimpProfile: await pimpProfileFor(a.id),
       pimpStation: await pimpStationFor(a.id),
       badges: [],
@@ -3651,8 +3804,13 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     liveSessions.push({
       id: s.id,
       hostArtistId: s.hostArtistId,
+      stationId: effSessionStationId(s),
       hostName: host ? host.name : "Unknown host",
-      stationName: host ? (host.stationName ?? "") : "",
+      // A second station's show carries the second station's name —
+      // the room is branded by the station running it. The primary
+      // station's row was backfilled from the host's station name, so
+      // this matches the old host-row value there.
+      stationName: stationRows.find((st) => st.id === effSessionStationId(s))?.name ?? (host ? (host.stationName ?? "") : ""),
       hostAvatarUrl: host?.avatarBlobKey ? await ctx.blobs.getUrl(host.avatarBlobKey) : null,
       title: s.title,
       currentQueueItemId: s.currentQueueItemId ?? null,
@@ -3760,6 +3918,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       hostName: host ? host.name : "Unknown host",
       stationName: host ? (host.stationName ?? "") : "",
       sessionId: r.sessionId ?? null,
+      stationId: r.sessionId != null ? (liveSessionStationById.get(r.sessionId) ?? null) : null,
       trackId: r.trackId ?? null,
       trackTitle: track ? track.title : null,
       trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
@@ -4421,10 +4580,37 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       }));
   })();
 
+  // Stations (Host Premium doors): every host's primary station plus
+  // any second station, each labeled with its host. The public slug
+  // rides along only while the owner holds Host Premium right now —
+  // a lapse hides it, a resubscribe brings it back, and the saved
+  // name is never deleted. The owner always sees their own saved
+  // slug (ownerSlug) so their host settings can show the link they
+  // picked even mid-lapse.
+  const stations: z.infer<typeof stationOut>[] = stationRows.map((st) => {
+    const host = artistById.get(st.hostArtistId);
+    const hostPremium = premiumKinds.get(st.hostArtistId)?.has("host_premium") === true;
+    const live = liveSessionRows.find((s) => s.hostArtistId === st.hostArtistId && effSessionStationId(s) === st.id) ?? null;
+    const externalLive = st.isPrimary === 1 && host?.isLive === 1;
+    return {
+      id: st.id,
+      hostArtistId: st.hostArtistId,
+      hostName: host?.name ?? "Unknown host",
+      name: st.name,
+      isPrimary: st.isPrimary === 1,
+      slug: hostPremium ? st.slug : null,
+      ownerSlug: viewerArtistId === st.hostArtistId ? st.slug : null,
+      isLive: live != null || externalLive,
+      liveSessionId: live?.id ?? null,
+      liveTitle: live?.title ?? (externalLive ? (host?.liveTitle ?? "") : ""),
+    };
+  });
+
   return {
     viewer,
     charts,
     artists,
+    stations,
     // The full track list: profile-only songs are visible and playable
     // to everyone on their artist's profile — they only stay out of the
     // feed and the public lists (charts), which are computed separately.
@@ -4439,6 +4625,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       return {
         id: s.id,
         hostArtistId: s.hostArtistId,
+        stationId: s.stationId ?? null,
         trackId: s.trackId,
         trackTitle: track ? track.title : null,
         trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
@@ -5062,13 +5249,22 @@ async function enqueueBoostGuaranteedPlay(
   hostArtistId: number,
   trackId: number,
   boosterName: string,
+  stationId?: number | null,
 ): Promise<void> {
   const sessions = await db
     .select()
     .from(schema.liveSessions)
     .where(eq(schema.liveSessions.hostArtistId, hostArtistId))
     .orderBy(desc(schema.liveSessions.id));
-  const session = sessions.find((s) => s.status === "live") ?? null;
+  const primary = await findPrimaryStation(db, hostArtistId);
+  const effStation = (s: (typeof sessions)[number]) => s.stationId ?? primary?.id ?? null;
+  const liveSessions = sessions.filter((s) => s.status === "live");
+  // A boost names its station when it was bought in a room; without
+  // one it lands on the primary station's show, as it always has.
+  const session =
+    stationId != null
+      ? (liveSessions.find((s) => effStation(s) === stationId) ?? null)
+      : (liveSessions.find((s) => effStation(s) === (primary?.id ?? null)) ?? liveSessions[0] ?? null);
   if (session) {
     const items = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
     const unplayed = items.filter((i) => i.played !== 1 && i.id !== session.currentQueueItemId);
@@ -5108,6 +5304,7 @@ async function enqueueBoostGuaranteedPlay(
   if (waiting.length === 0) {
     await db.insert(schema.offlineSubmissions).values({
       hostArtistId,
+      stationId: stationId ?? null,
       trackId,
       submittedBy: boosterName,
       status: "pending",
@@ -5115,14 +5312,17 @@ async function enqueueBoostGuaranteedPlay(
   }
 }
 
-async function loadLiveSessionForHost(ctx: Ctx, hostArtistId: number) {
+async function loadLiveSessionForHost(ctx: Ctx, hostArtistId: number, stationId?: number | null) {
   const db = ctx.db<typeof schema>();
   const rows = await db
     .select()
     .from(schema.liveSessions)
     .where(eq(schema.liveSessions.hostArtistId, hostArtistId))
     .orderBy(desc(schema.liveSessions.id));
-  return rows.find((s) => s.status === "live") ?? null;
+  const live = rows.filter((s) => s.status === "live");
+  if (stationId == null) return live[0] ?? null;
+  const primary = await findPrimaryStation(db, hostArtistId);
+  return live.find((s) => (s.stationId ?? primary?.id ?? null) === stationId) ?? null;
 }
 
 // Fairness rule across shows: a submitted song that didn't get played
@@ -5144,11 +5344,17 @@ async function settleSessionSubmissions(db: Db, session: typeof schema.liveSessi
   // Offline rows this host had moved into a live queue ('queued').
   // Each queue item consumes at most one matching row (same track +
   // submitter), so duplicate submissions of one track settle one by one.
-  const queuedRows = await db
-    .select()
-    .from(schema.offlineSubmissions)
-    .where(and(eq(schema.offlineSubmissions.hostArtistId, session.hostArtistId), eq(schema.offlineSubmissions.status, "queued")))
-    .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
+  // Only rows waiting for THIS session's station settle here — the
+  // other station's waiting songs are not this show's to settle.
+  const primaryStation = await findPrimaryStation(db, session.hostArtistId);
+  const sessionStationId = session.stationId ?? primaryStation?.id ?? null;
+  const queuedRows = (
+    await db
+      .select()
+      .from(schema.offlineSubmissions)
+      .where(and(eq(schema.offlineSubmissions.hostArtistId, session.hostArtistId), eq(schema.offlineSubmissions.status, "queued")))
+      .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id))
+  ).filter((r) => (r.stationId ?? primaryStation?.id ?? null) === sessionStationId);
   const existingTrackIds = new Set(
     submissions.length === 0
       ? []
@@ -5169,9 +5375,10 @@ async function settleSessionSubmissions(db: Db, session: typeof schema.liveSessi
       await db.update(schema.offlineSubmissions).set({ status: "pending" }).where(eq(schema.offlineSubmissions.id, match.id));
     } else {
       // Submitted during the live show itself — park it as waiting
-      // for the next one.
+      // for the next one, on the same station it was submitted to.
       await db.insert(schema.offlineSubmissions).values({
         hostArtistId: session.hostArtistId,
+        stationId: session.stationId,
         trackId: item.trackId,
         submittedBy: item.submittedBy,
         status: "pending",
@@ -5585,18 +5792,26 @@ async function submissionCounts(
   ctx: Ctx,
   hostArtistId: number,
   submitterName: string,
+  stationId?: number | null,
 ): Promise<{ queueCount: number; myToday: number }> {
   const db = ctx.db<typeof schema>();
-  const session = await loadLiveSessionForHost(ctx, hostArtistId);
-  const pendingOffline = await db
-    .select()
-    .from(schema.offlineSubmissions)
-    .where(
-      and(
-        eq(schema.offlineSubmissions.hostArtistId, hostArtistId),
-        session ? eq(schema.offlineSubmissions.status, "pending") : inArray(schema.offlineSubmissions.status, ["pending", "queued"]),
-      ),
-    );
+  const session = await loadLiveSessionForHost(ctx, hostArtistId, stationId);
+  // With a station named, the caps count that station's line only;
+  // without one they count the host's whole line, as before stations.
+  const primary = stationId != null ? await findPrimaryStation(db, hostArtistId) : null;
+  const forStation = (s: { stationId: number | null }) =>
+    stationId == null || (s.stationId ?? primary?.id ?? null) === stationId;
+  const pendingOffline = (
+    await db
+      .select()
+      .from(schema.offlineSubmissions)
+      .where(
+        and(
+          eq(schema.offlineSubmissions.hostArtistId, hostArtistId),
+          session ? eq(schema.offlineSubmissions.status, "pending") : inArray(schema.offlineSubmissions.status, ["pending", "queued"]),
+        ),
+      )
+  ).filter(forStation);
   let liveItems: (typeof schema.liveQueueItems.$inferSelect)[] = [];
   if (session) {
     liveItems = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
@@ -5604,7 +5819,7 @@ async function submissionCounts(
   const unplayedLiveSubs = liveItems.filter((i) => i.isSubmission === 1 && i.played !== 1);
   const queueCount = pendingOffline.length + unplayedLiveSubs.length;
   const todayStart = startOfTodayUtc();
-  const offlineRows = await db.select().from(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.hostArtistId, hostArtistId));
+  const offlineRows = (await db.select().from(schema.offlineSubmissions).where(eq(schema.offlineSubmissions.hostArtistId, hostArtistId))).filter(forStation);
   const myToday =
     offlineRows.filter((s) => s.submittedBy === submitterName && s.createdAt >= todayStart).length +
     liveItems.filter((i) => i.isSubmission === 1 && i.submittedBy === submitterName && i.createdAt >= todayStart).length;
@@ -5615,8 +5830,9 @@ async function checkSubmissionLimits(
   ctx: Ctx,
   host: SubmissionHostRow,
   submitterName: string,
+  stationId?: number | null,
 ): Promise<{ queueCount: number; myToday: number }> {
-  const counts = await submissionCounts(ctx, host.id, submitterName);
+  const counts = await submissionCounts(ctx, host.id, submitterName, stationId);
   if (host.maxSubmissions != null && counts.queueCount >= host.maxSubmissions) {
     throw new Error(`This station's submission queue is full — the host caps it at ${host.maxSubmissions} submission${host.maxSubmissions === 1 ? "" : "s"}.`);
   }
@@ -5721,7 +5937,13 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         stripeSessionId: sessionId,
         stripePaymentIntentId: paymentIntentId,
       });
-      await enqueueBoostGuaranteedPlay(db, num(meta.hostArtistId), num(meta.trackId), meta.boosterName ?? "");
+      await enqueueBoostGuaranteedPlay(
+        db,
+        num(meta.hostArtistId),
+        num(meta.trackId),
+        meta.boosterName ?? "",
+        meta.stationId ? num(meta.stationId) : null,
+      );
     } else if (kind === "shop") {
       const existing = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.stripeSessionId, sessionId)).limit(1);
       if (existing.length > 0) return;
@@ -5784,6 +6006,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       }
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: meta.stationName ?? "" }).where(eq(schema.artists.id, artistId));
       await grantHostFreeBoosts(db, artistId);
+      await ensurePrimaryStationFor(db, artistId);
     } else if (kind === "shelf") {
       // Reel Shelf: a subscription of its own — activating it never
       // touches host status, and its lapse never touches anything but
@@ -5854,6 +6077,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         // it, so activation turns hosting ON — a fresh buyer becomes
         // a host, an upgrader's room never closes.
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, artistId));
+        await ensurePrimaryStationFor(db, artistId);
       }
       const invoiceId = str(obj.invoice);
       if (invoiceId) await grantPremiumDrop(db, subRow, invoiceId);
@@ -5879,6 +6103,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       await db.update(schema.hostSubscriptions).set({ status: "active" }).where(eq(schema.hostSubscriptions.id, sub.id));
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, sub.artistId));
       await grantHostFreeBoosts(db, sub.artistId);
+      await ensurePrimaryStationFor(db, sub.artistId);
       return;
     }
     // Not a host subscription — it may be a Reel Shelf one. A
@@ -5902,6 +6127,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         // The room rides inside Host Premium — a paid premium cycle
         // always means hosting is on.
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, premium.artistId));
+        await ensurePrimaryStationFor(db, premium.artistId);
       }
       if (type === "invoice.paid") {
         await grantPremiumDrop(db, premium, str(obj.id));
@@ -6422,6 +6648,7 @@ export const Actions = {
       if (live) {
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
         await grantHostFreeBoosts(db, args.artistId);
+        await ensurePrimaryStationFor(db, args.artistId);
         ctx.invalidateQueries();
         return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null, checkoutClientSecret: null };
       }
@@ -6440,6 +6667,7 @@ export const Actions = {
       if (!row) throw new Error("becomeHost: insert returned no rows");
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
       await grantHostFreeBoosts(db, args.artistId);
+      await ensurePrimaryStationFor(db, args.artistId);
       ctx.invalidateQueries();
       return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null, checkoutClientSecret: null };
     },
@@ -6627,6 +6855,7 @@ export const Actions = {
         // replaces Basic on the spot — hosting never gaps because
         // the premium row is already live when Basic is cancelled.
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, args.artistId));
+        await ensurePrimaryStationFor(db, args.artistId);
         await cancelBasicHostRowsForUpgrade(db, args.artistId);
       }
       // Ledger mode: the row already counts as live, so the first
@@ -7239,6 +7468,7 @@ export const Actions = {
       if (!row) throw new Error("grantFreeHostMonth: insert returned no rows");
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
       await grantHostFreeBoosts(db, args.artistId);
+      await ensurePrimaryStationFor(db, args.artistId);
       ctx.invalidateQueries();
       return { id: row.id, endsAt: row.endsAt.toISOString() };
     },
@@ -7545,6 +7775,10 @@ export const Actions = {
     request: z.object({
       trackId: z.number().int().positive(),
       hostArtistId: z.number().int().positive(),
+      // The station the boost was bought on, when bought in a room —
+      // guaranteed play lands on that station's show. Without it the
+      // primary station takes it, as before stations.
+      stationId: z.number().int().positive().nullable().optional(),
       boosterName: z.string().trim().min(1).max(60),
       amountCents: z.number().int().min(HOST_BOOST_MIN_CENTS).max(HOST_BOOST_MAX_CENTS),
       message: z.string().trim().max(300).default(""),
@@ -7590,6 +7824,12 @@ export const Actions = {
       const host = hostRows[0];
       if (!host) throw new Error("That host doesn't exist anymore.");
       if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Boosts go to a host's station — pick an artist with a HOST badge.");
+      if (args.stationId != null) {
+        const stRows = await db.select().from(schema.stations).where(eq(schema.stations.id, args.stationId)).limit(1);
+        if (!stRows[0] || stRows[0].hostArtistId !== args.hostArtistId) {
+          throw new Error("That station doesn't exist anymore.");
+        }
+      }
 
       // Host's own pricing: if the host set custom tiers, the amount must match one of them.
       const customRows = await db
@@ -7648,7 +7888,7 @@ export const Actions = {
           })
           .returning();
         if (!freeRow) throw new Error("sendBoost: insert returned no rows");
-        await enqueueBoostGuaranteedPlay(db, args.hostArtistId, args.trackId, boosterName);
+        await enqueueBoostGuaranteedPlay(db, args.hostArtistId, args.trackId, boosterName, args.stationId);
         ctx.invalidateQueries();
         return {
           id: freeRow.id,
@@ -7673,6 +7913,7 @@ export const Actions = {
             kind: "boost",
             trackId: String(args.trackId),
             hostArtistId: String(args.hostArtistId),
+            stationId: args.stationId != null ? String(args.stationId) : "",
             boosterName,
             ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
             amountCents: String(args.amountCents),
@@ -7699,7 +7940,7 @@ export const Actions = {
       if (!row) throw new Error("sendBoost: insert returned no rows");
       // Guaranteed play is real: the track joins the host's queue now
       // (live) or waits for their next show (offline).
-      await enqueueBoostGuaranteedPlay(db, args.hostArtistId, args.trackId, boosterName);
+      await enqueueBoostGuaranteedPlay(db, args.hostArtistId, args.trackId, boosterName, args.stationId);
       ctx.invalidateQueries();
       return {
         id: row.id,
@@ -8307,24 +8548,48 @@ export const Actions = {
   }),
 
   goLive: defineAction({
-    description: "Puts a host's station LIVE NOW. Mode 'onsite' starts a live session right on this platform — the host runs a queue of platform tracks and listeners tune in here. Mode 'external' marks the station live through the host's Twitch/TikTok/YouTube stream links.",
+    description: "Puts a host's station LIVE NOW. Mode 'onsite' starts a live session right on this platform — the host runs a queue of platform tracks and listeners tune in here. Mode 'external' marks the station live through the host's Twitch/TikTok/YouTube stream links. With stationId the show runs on that station (the second station is a Host Premium door); without it, the primary station. The host's co-host may call this for the host's stations while the host's Host Premium is live.",
     request: z.object({
       artistId: z.number().int().positive(),
       title: z.string().trim().max(120).default(""),
       mode: z.enum(["onsite", "external"]).default("onsite"),
+      stationId: z.number().int().positive().nullable().optional(),
     }),
     response: z.object({ ok: z.boolean(), sessionId: z.number().nullable() }),
     async handler(ctx, args): Promise<{ ok: boolean; sessionId: number | null }> {
       const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.artistId);
+      await requireHostOrCoHost(ctx, args.artistId);
       const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       const artist = rows[0];
       if (!artist) throw new Error("That artist profile doesn't exist anymore.");
       if (artist.isHost !== 1 && artist.isFounder !== 1) throw new Error("Only hosts can go live — become a host first, then hit Go Live.");
-      // End any live session this host already has running.
+      // Which station this show runs on. External streams stay an
+      // artist-level state (the links live on the artist), exactly as
+      // before stations; an on-platform show belongs to one station.
+      let station: StationRow | null = null;
+      if (args.mode !== "external") {
+        if (args.stationId != null) {
+          const stRows = await db.select().from(schema.stations).where(eq(schema.stations.id, args.stationId)).limit(1);
+          station = stRows[0] ?? null;
+          if (!station || station.hostArtistId !== args.artistId) throw new Error("That station doesn't exist anymore.");
+          if (station.isPrimary !== 1 && !(await artistHasHostPremium(db, args.artistId))) {
+            throw new Error("Your second station is a Host Premium extra — it opens again when Host Premium is back on.");
+          }
+        } else {
+          station = await getOrCreatePrimaryStation(db, artist);
+        }
+      }
+      // The primary row, after any lazy creation above — a waiting
+      // submission with no station stamped on it belongs to it.
+      const primary = station && station.isPrimary === 1 ? station : await findPrimaryStation(db, args.artistId);
+      // End the live session this show replaces: the same station's
+      // running show (an external go-live still takes over the whole
+      // station, as it always has). The other station's show, if one
+      // is running, keeps running — two stations, two shows.
       const existing = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, args.artistId));
       for (const s of existing) {
         if (s.status === "live") {
+          if (station && (s.stationId ?? primary?.id ?? null) !== station.id) continue;
           await db
             .update(schema.liveSessions)
             .set({ status: "ended", endedAt: new Date(), currentQueueItemId: null, currentStartedAt: null })
@@ -8339,25 +8604,33 @@ export const Actions = {
         if (!artist.twitchUrl && !artist.tiktokUrl && !artist.youtubeUrl) {
           throw new Error("Add at least one stream link first — Twitch, TikTok or YouTube — so listeners have somewhere to watch.");
         }
-      } else {
+        await db
+          .update(schema.artists)
+          .set({ isLive: 1, liveTitle: args.title, liveStartedAt: new Date() })
+          .where(eq(schema.artists.id, args.artistId));
+      } else if (station) {
         const [row] = await db
           .insert(schema.liveSessions)
-          .values({ hostArtistId: args.artistId, title: args.title, status: "live" })
+          .values({ hostArtistId: args.artistId, stationId: station.id, title: args.title, status: "live" })
           .returning();
         if (!row) throw new Error("goLive: insert returned no rows");
         sessionId = row.id;
-        // Submissions that came in while this host was offline join the
-        // new live queue in arrival order — the fairness rule still
+        // Submissions that came in while this station was offline join
+        // the new live queue in arrival order — the fairness rule still
         // applies, so they must be played. A submission for a track that
         // no longer exists is dropped instead of blocking the queue.
         // 'queued' rows here are stranded from an earlier show (this
         // session just started, nothing is in its queue yet) — they
-        // join too, so a waiting submission can never be skipped.
-        const pendingOffline = await db
-          .select()
-          .from(schema.offlineSubmissions)
-          .where(and(eq(schema.offlineSubmissions.hostArtistId, args.artistId), inArray(schema.offlineSubmissions.status, ["pending", "queued"])))
-          .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id));
+        // join too, so a waiting submission can never be skipped. Only
+        // this station's waiting songs join; the other station's wait
+        // for their own show.
+        const pendingOffline = (
+          await db
+            .select()
+            .from(schema.offlineSubmissions)
+            .where(and(eq(schema.offlineSubmissions.hostArtistId, args.artistId), inArray(schema.offlineSubmissions.status, ["pending", "queued"])))
+            .orderBy(asc(schema.offlineSubmissions.createdAt), asc(schema.offlineSubmissions.id))
+        ).filter((s) => (s.stationId ?? primary?.id ?? null) === station.id);
         if (pendingOffline.length > 0) {
           const existingTrackIds = new Set(
             (await db.select({ id: schema.tracks.id }).from(schema.tracks).where(inArray(schema.tracks.id, pendingOffline.map((s) => s.trackId)))).map((t) => t.id),
@@ -8372,29 +8645,36 @@ export const Actions = {
             await db.update(schema.offlineSubmissions).set({ status: "queued" }).where(eq(schema.offlineSubmissions.id, sub.id));
           }
         }
+        await syncArtistLiveFields(db, args.artistId);
       }
-      await db
-        .update(schema.artists)
-        .set({ isLive: 1, liveTitle: args.title, liveStartedAt: new Date() })
-        .where(eq(schema.artists.id, args.artistId));
       ctx.invalidateQueries();
       return { ok: true, sessionId };
     },
   }),
 
   endLive: defineAction({
-    description: "Ends a host's live state — closes their on-platform live session if one is running and takes the LIVE NOW badge off their station. Returns the show results recap for the session that just ended (null when the host was live on an external stream, where the platform tracks no show stats).",
-    request: z.object({ artistId: z.number().int().positive() }),
+    description: "Ends a host's live state — closes their on-platform live session if one is running and takes the LIVE NOW badge off their station. With stationId, only that station's show ends (the other station keeps playing); without it, every show the host has running ends, as before stations. Returns the show results recap for the session that just ended (null when the host was live on an external stream, where the platform tracks no show stats). The host's co-host may call this while the host's Host Premium is live.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      stationId: z.number().int().positive().nullable().optional(),
+    }),
     response: z.object({ ok: z.boolean(), results: showResultsOut.nullable() }),
     async handler(ctx, args): Promise<{ ok: boolean; results: z.infer<typeof showResultsOut> | null }> {
       const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.artistId);
+      await requireHostOrCoHost(ctx, args.artistId);
       const endedAt = new Date();
+      let station: StationRow | null = null;
+      if (args.stationId != null) {
+        const stRows = await db.select().from(schema.stations).where(eq(schema.stations.id, args.stationId)).limit(1);
+        station = stRows[0] ?? null;
+        if (!station || station.hostArtistId !== args.artistId) throw new Error("That station doesn't exist anymore.");
+      }
+      const primary = await findPrimaryStation(db, args.artistId);
       const existing = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.hostArtistId, args.artistId));
-      let endedSession: typeof schema.liveSessions.$inferSelect | null = null;
+      const endedSessions: (typeof schema.liveSessions.$inferSelect)[] = [];
       for (const s of existing) {
         if (s.status === "live") {
-          endedSession = s;
+          if (station && (s.stationId ?? primary?.id ?? null) !== station.id) continue;
           await db
             .update(schema.liveSessions)
             .set({ status: "ended", endedAt, currentQueueItemId: null, currentStartedAt: null })
@@ -8403,12 +8683,24 @@ export const Actions = {
           // next show (fairness rule) instead of stranding as
           // invisible 'queued' rows.
           await settleSessionSubmissions(db, s);
+          endedSessions.push(s);
         }
       }
-      await db
-        .update(schema.artists)
-        .set({ isLive: 0, liveTitle: "", liveStartedAt: null })
-        .where(eq(schema.artists.id, args.artistId));
+      // The recap belongs to the show that was asked about: the named
+      // station's, else the primary station's, else the latest ended.
+      const endedSession =
+        endedSessions.find((s) => station != null && (s.stationId ?? primary?.id ?? null) === station.id) ??
+        endedSessions.find((s) => (s.stationId ?? primary?.id ?? null) === (primary?.id ?? null)) ??
+        endedSessions[endedSessions.length - 1] ??
+        null;
+      // Another station still on air keeps the badge and title; the
+      // last show ending takes them off, exactly as before.
+      if (!(await syncArtistLiveFields(db, args.artistId))) {
+        await db
+          .update(schema.artists)
+          .set({ isLive: 0, liveTitle: "", liveStartedAt: null })
+          .where(eq(schema.artists.id, args.artistId));
+      }
       ctx.invalidateQueries();
       const results = endedSession ? await computeShowResults(ctx, endedSession, endedAt) : null;
       return { ok: true, results };
@@ -8447,16 +8739,17 @@ export const Actions = {
   }),
 
   addToLiveQueue: defineAction({
-    description: "Adds a platform track to a host's on-platform live session queue. The host plays queued tracks live and listeners tuned in hear them in order.",
+    description: "Adds a platform track to a host's on-platform live session queue. The host plays queued tracks live and listeners tuned in hear them in order. With stationId the pick lands on that station's show. The host's co-host may add picks while the host's Host Premium is live.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       trackId: z.number().int().positive(),
+      stationId: z.number().int().positive().nullable().optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.hostArtistId);
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      await requireHostOrCoHost(ctx, args.hostArtistId);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId, args.stationId);
       if (!session) throw new Error("That host isn't live on the platform right now — go live on-site first.");
       const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
       if (trackRows.length === 0) throw new Error("That track doesn't exist anymore.");
@@ -8482,7 +8775,7 @@ export const Actions = {
       if (item) {
         const sessionRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, item.sessionId)).limit(1);
         const session = sessionRows[0];
-        if (session) requireOwnArtist(ctx, session.hostArtistId);
+        if (session) await requireHostOrCoHost(ctx, session.hostArtistId);
         if (item.isSubmission === 1 && item.played !== 1) {
           throw new Error("That song was submitted to your station — submitted songs must be played, so it can't be removed from the queue.");
         }
@@ -8500,16 +8793,17 @@ export const Actions = {
   }),
 
   playLiveQueueItem: defineAction({
-    description: "Starts playing one queued track right now in a host's live session — every listener tuned in hears it from the top, together.",
+    description: "Starts playing one queued track right now in a host's live session — every listener tuned in hears it from the top, together. The host's co-host may start tracks while the host's Host Premium is live.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       queueItemId: z.number().int().positive(),
+      stationId: z.number().int().positive().nullable().optional(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.hostArtistId);
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      await requireHostOrCoHost(ctx, args.hostArtistId);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId, args.stationId);
       if (!session) throw new Error("That host isn't live on the platform right now.");
       const itemRows = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.id, args.queueItemId)).limit(1);
       const item = itemRows[0];
@@ -8525,13 +8819,16 @@ export const Actions = {
   }),
 
   advanceLiveQueue: defineAction({
-    description: "Moves a host's live session to the next unplayed track in the queue — the live 'next track' button. Marks the current track played; if nothing is left, the station goes quiet.",
-    request: z.object({ hostArtistId: z.number().int().positive() }),
+    description: "Moves a host's live session to the next unplayed track in the queue — the live 'next track' button. Marks the current track played; if nothing is left, the station goes quiet. The host's co-host may advance while the host's Host Premium is live.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      stationId: z.number().int().positive().nullable().optional(),
+    }),
     response: z.object({ ok: z.boolean(), hasNext: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean; hasNext: boolean }> {
       const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.hostArtistId);
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      await requireHostOrCoHost(ctx, args.hostArtistId);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId, args.stationId);
       if (!session) throw new Error("That host isn't live on the platform right now.");
       if (session.currentQueueItemId != null) {
         await db.update(schema.liveQueueItems).set({ played: 1 }).where(eq(schema.liveQueueItems.id, session.currentQueueItemId));
@@ -8572,16 +8869,17 @@ export const Actions = {
   }),
 
   setAutoDj: defineAction({
-    description: "Turns Auto DJ on or off for a host's on-platform live session. On: the station keeps playing on its own — boosted tracks first (guaranteed play), then submissions, then the queue — while the host is away. Off: the host takes the controls back; the station stays live.",
+    description: "Turns Auto DJ on or off for a host's on-platform live session. On: the station keeps playing on its own — boosted tracks first (guaranteed play), then submissions, then the queue — while the host is away. Off: the host takes the controls back; the station stays live. The host's co-host may flip it while the host's Host Premium is live.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       enabled: z.boolean(),
+      stationId: z.number().int().positive().nullable().optional(),
     }),
     response: z.object({ ok: z.boolean(), autoDj: z.boolean(), playing: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean; autoDj: boolean; playing: boolean }> {
       const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.hostArtistId);
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      await requireHostOrCoHost(ctx, args.hostArtistId);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId, args.stationId);
       if (!session) throw new Error("Your station isn't live on the platform right now — go live right here first, then turn on Auto DJ.");
       await db.update(schema.liveSessions).set({ autoDj: args.enabled ? 1 : 0 }).where(eq(schema.liveSessions.id, session.id));
       let playing = session.currentQueueItemId != null;
@@ -8611,10 +8909,21 @@ export const Actions = {
       // on early. A listener-driven advance must wait until the current
       // track has actually had time to play — the client retries, so a
       // track that really ended still advances once the floor passes.
+      // The host's co-host counts as the host's own room while the
+      // host's Host Premium keeps their keys live.
       if (session.currentQueueItemId != null && ctx.user?.artistId !== session.hostArtistId) {
-        const startedAt = session.currentStartedAt?.getTime() ?? null;
-        if (startedAt == null || Date.now() - startedAt < AUTO_DJ_MIN_TRACK_AGE_MS) {
-          return { ok: true, advanced: false };
+        let isCoHostRoom = false;
+        if (ctx.user?.artistId != null) {
+          const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, session.hostArtistId)).limit(1);
+          isCoHostRoom =
+            hostRows[0]?.coHostArtistId === ctx.user.artistId &&
+            (await artistHasHostPremium(db, session.hostArtistId));
+        }
+        if (!isCoHostRoom) {
+          const startedAt = session.currentStartedAt?.getTime() ?? null;
+          if (startedAt == null || Date.now() - startedAt < AUTO_DJ_MIN_TRACK_AGE_MS) {
+            return { ok: true, advanced: false };
+          }
         }
       }
       const advanced = await runAutoDjAdvance(ctx, session);
@@ -8688,6 +8997,126 @@ export const Actions = {
         .update(schema.artists)
         .set({ autoDjFillQueue: args.enabled ? 1 : 0 })
         .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setStationSlug: defineAction({
+    description: "Sets (or changes) the host's named station link — themajikroom.com/live/<name> — a Host Premium extra. The name lives on the primary station: small letters, numbers and dashes, 3–24 characters, one name per platform, and the site's own door names are reserved. Changing it breaks the old link right away. The name stays saved through a Host Premium lapse; the link just stops resolving until the premium is back.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      slug: z.string().trim().max(40),
+    }),
+    response: z.object({ ok: z.boolean(), slug: z.string() }),
+    async handler(ctx, args): Promise<{ ok: boolean; slug: string }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isHost !== 1 && artist.isFounder !== 1) throw new Error("Only hosts have a station link — become a host first.");
+      if (!(await artistHasHostPremium(db, args.artistId))) {
+        throw new Error("Your own station link is a Host Premium extra — turn on Host Premium and the link is yours.");
+      }
+      const slug = args.slug.toLowerCase();
+      if (slug.length < 3 || slug.length > 24 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+        throw new Error("Pick a name with small letters, numbers and dashes only — 3 to 24 characters, like majik-made-live.");
+      }
+      if (STATION_SLUG_RESERVED.has(slug)) {
+        throw new Error("That name is one of the site's own doors — pick another.");
+      }
+      const primary = await getOrCreatePrimaryStation(db, artist);
+      const clash = await db.select().from(schema.stations).where(eq(schema.stations.slug, slug));
+      if (clash.some((s) => s.id !== primary.id)) {
+        throw new Error("That link name is taken — try another.");
+      }
+      await db.update(schema.stations).set({ slug }).where(eq(schema.stations.id, primary.id));
+      ctx.invalidateQueries();
+      return { ok: true, slug };
+    },
+  }),
+
+  createStation: defineAction({
+    description: "Opens a Host Premium host's SECOND station: its own name, its own live sessions and queue, listed beside the first in Host Stations. One second station per host; it is never deleted by a lapse — it just can't go live while Host Premium is off.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      name: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args): Promise<{ id: number }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isHost !== 1 && artist.isFounder !== 1) throw new Error("Only hosts run stations — become a host first.");
+      if (!(await artistHasHostPremium(db, args.artistId))) {
+        throw new Error("A second station is a Host Premium extra — turn on Host Premium to open it.");
+      }
+      await getOrCreatePrimaryStation(db, artist);
+      const mine = await listStations(db, args.artistId);
+      if (mine.some((s) => s.isPrimary !== 1)) {
+        throw new Error("Your second station is already open — rename it from your host console.");
+      }
+      const [row] = await db
+        .insert(schema.stations)
+        .values({ hostArtistId: args.artistId, name: args.name, isPrimary: 0 })
+        .returning();
+      if (!row) throw new Error("createStation: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  renameStation: defineAction({
+    description: "Renames one of the host's own stations. Renaming the primary station also renames the artist's station name everywhere it already shows (the two are the same name). Host only — a co-host can't rename stations.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      stationId: z.number().int().positive(),
+      name: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const rows = await db.select().from(schema.stations).where(eq(schema.stations.id, args.stationId)).limit(1);
+      const station = rows[0];
+      if (!station || station.hostArtistId !== args.artistId) throw new Error("That station doesn't exist anymore.");
+      await db.update(schema.stations).set({ name: args.name }).where(eq(schema.stations.id, station.id));
+      if (station.isPrimary === 1) {
+        await db.update(schema.artists).set({ stationName: args.name }).where(eq(schema.artists.id, args.artistId));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setCoHost: defineAction({
+    description: "Names (or removes) the host's ONE co-host — a Host Premium extra. The co-host can go live and run the queue on both of the host's stations while the host's Host Premium is live; they can never touch money, station names or links, the co-host pick, or any host settings. Removing the co-host takes their keys back right away; naming one needs Host Premium on.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      coHostArtistId: z.number().int().positive().nullable(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = rows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isHost !== 1 && artist.isFounder !== 1) throw new Error("Only hosts can name a co-host — become a host first.");
+      if (args.coHostArtistId != null) {
+        if (!(await artistHasHostPremium(db, args.artistId))) {
+          throw new Error("Naming a co-host is a Host Premium extra — turn on Host Premium first.");
+        }
+        if (args.coHostArtistId === args.artistId) {
+          throw new Error("You're the host — pick another artist as your co-host.");
+        }
+        const coRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.coHostArtistId)).limit(1);
+        if (!coRows[0]) throw new Error("That artist doesn't exist anymore.");
+      }
+      await db.update(schema.artists).set({ coHostArtistId: args.coHostArtistId }).where(eq(schema.artists.id, args.artistId));
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -8861,10 +9290,11 @@ export const Actions = {
   }),
 
   submitTrackToLive: defineAction({
-    description: "Submits a track to a host's queue — live on the platform, or while the host is offline when the host takes offline submissions. Live submissions land in the live session's queue; offline ones queue up and join the live queue when the host next goes live on the platform. Per the platform fairness rule, a submitted song must be played by the host. The host's own queue cap and per-listener daily cap are enforced here.",
+    description: "Submits a track to a host's queue — live on the platform, or while the host is offline when the host takes offline submissions. Live submissions land in the live session's queue; offline ones queue up and join the live queue when the host next goes live on the platform. With stationId the song goes to that station's line; without it, the host's live show or primary station, as before. Per the platform fairness rule, a submitted song must be played by the host. The host's own queue cap and per-listener daily cap are enforced here.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       trackId: z.number().int().positive(),
+      stationId: z.number().int().positive().nullable().optional(),
       // Ignored — the submitter name comes from the signed-in artist's
       // profile, never from typed text. Kept optional for old clients.
       submitterName: z.string().trim().max(60).optional(),
@@ -8876,6 +9306,14 @@ export const Actions = {
       const host = hostRows[0];
       if (!host) throw new Error("That station doesn't exist anymore.");
       if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("That artist isn't a host — only hosts take submissions.");
+      let targetStation: StationRow | null = null;
+      if (args.stationId != null) {
+        const stRows = await db.select().from(schema.stations).where(eq(schema.stations.id, args.stationId)).limit(1);
+        targetStation = stRows[0] ?? null;
+        if (!targetStation || targetStation.hostArtistId !== args.hostArtistId) {
+          throw new Error("That station doesn't exist anymore.");
+        }
+      }
       // Submissions are an artist sending their OWN public song: login
       // required, the track must belong to the caller, and a
       // profile-only song stays on the profile.
@@ -8894,8 +9332,8 @@ export const Actions = {
       }
       const submitterRows = await db.select().from(schema.artists).where(eq(schema.artists.id, user.artistId)).limit(1);
       const submitterName = submitterRows[0]?.name ?? user.displayName;
-      await checkSubmissionLimits(ctx, host, submitterName);
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      await checkSubmissionLimits(ctx, host, submitterName, targetStation?.id);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId, targetStation?.id);
       if (session) {
         const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
         const [row] = await db
@@ -8910,9 +9348,10 @@ export const Actions = {
       if (host.acceptOfflineSubmissions !== 1) {
         throw new Error("That station isn't live on the platform right now — and this host doesn't take submissions while offline.");
       }
+      const primary = targetStation ?? (await findPrimaryStation(db, args.hostArtistId));
       const [row] = await db
         .insert(schema.offlineSubmissions)
-        .values({ hostArtistId: args.hostArtistId, trackId: args.trackId, submittedBy: submitterName, status: "pending" })
+        .values({ hostArtistId: args.hostArtistId, stationId: primary?.id ?? null, trackId: args.trackId, submittedBy: submitterName, status: "pending" })
         .returning();
       if (!row) throw new Error("submitTrackToLive: insert returned no rows");
       ctx.invalidateQueries();
@@ -8921,9 +9360,10 @@ export const Actions = {
   }),
 
   requestSong: defineAction({
-    description: "Sends a listener song request to a live station — the listener asks the host to play a song, either a track on the platform or a song they name by title and artist. Requests land on the host's request board; unlike artist submissions they do not auto-enter the live queue — the host picks them up and plays them.",
+    description: "Sends a listener song request to a live station — the listener asks the host to play a song, either a track on the platform or a song they name by title and artist. Requests land on the host's request board; unlike artist submissions they do not auto-enter the live queue — the host picks them up and plays them. With stationId the request lands on that station's running show.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
+      stationId: z.number().int().positive().nullable().optional(),
       trackId: z.number().int().positive().nullable().default(null),
       requestedTitle: z.string().trim().max(120).default(""),
       requestedArtist: z.string().trim().max(120).default(""),
@@ -8951,7 +9391,7 @@ export const Actions = {
         artistName = ownerRows[0]?.name ?? "";
       }
       if (!title) throw new Error("Name the song you want to hear — pick a track on the platform or type the song title.");
-      const session = await loadLiveSessionForHost(ctx, args.hostArtistId);
+      const session = await loadLiveSessionForHost(ctx, args.hostArtistId, args.stationId);
       const requesterName = await resolveListenerName(ctx, args.requesterName);
       const [row] = await db
         .insert(schema.songRequests)
@@ -8983,7 +9423,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.songRequests).where(eq(schema.songRequests.id, args.id)).limit(1);
       if (rows.length === 0) throw new Error("That request doesn't exist anymore.");
-      requireOwnArtist(ctx, rows[0]!.hostArtistId);
+      await requireHostOrCoHost(ctx, rows[0]!.hostArtistId);
       await db.update(schema.songRequests).set({ status: args.decision }).where(eq(schema.songRequests.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
@@ -8999,10 +9439,17 @@ export const Actions = {
       const rows = await db.select().from(schema.songRequests).where(eq(schema.songRequests.id, args.id)).limit(1);
       const req = rows[0];
       if (!req) throw new Error("That request doesn't exist anymore.");
-      requireOwnArtist(ctx, req.hostArtistId);
+      await requireHostOrCoHost(ctx, req.hostArtistId);
       let queued = false;
       if (req.trackId != null) {
-        const session = await loadLiveSessionForHost(ctx, req.hostArtistId);
+        // The request's own show first — with two stations live, the
+        // song belongs in the room it was requested in.
+        let session: typeof schema.liveSessions.$inferSelect | null = null;
+        if (req.sessionId != null) {
+          const sRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, req.sessionId)).limit(1);
+          if (sRows[0]?.status === "live") session = sRows[0];
+        }
+        if (!session) session = await loadLiveSessionForHost(ctx, req.hostArtistId);
         if (session) {
           const existing = await db.select().from(schema.liveQueueItems).where(eq(schema.liveQueueItems.sessionId, session.id));
           const [item] = await db
@@ -10616,6 +11063,11 @@ export const Actions = {
         await db.delete(schema.premiumSpots).where(eq(schema.premiumSpots.artistId, artistId));
         await db.delete(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.artistId, artistId));
         await db.delete(schema.pimpRooms).where(eq(schema.pimpRooms.artistId, artistId));
+        // Stations go with the profile — both of them, named link and
+        // all — and any host who named this artist as co-host just
+        // loses the name from their slot.
+        await db.delete(schema.stations).where(eq(schema.stations.hostArtistId, artistId));
+        await db.update(schema.artists).set({ coHostArtistId: null }).where(eq(schema.artists.coHostArtistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
         await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));

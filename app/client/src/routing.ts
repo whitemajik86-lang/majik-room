@@ -10,6 +10,10 @@
 //                              used whenever a slug would be ambiguous)
 //   /track/<id>                the track's artist profile, Songs open,
 //                              that track highlighted (never autoplay)
+//   /live/<slug>               a Host Premium host's named station link:
+//                              the Live tab, tuned in if that station is
+//                              on air, its directory card if it is not;
+//                              an unknown or lapsed name lands on Home
 //   /forgot-password           ask for a password reset link
 //   /reset-password?token=…    set a new password from the emailed link
 //
@@ -30,6 +34,7 @@ export type Route =
   | { kind: "tab"; tab: AppTab; sessionId: number | null }
   | { kind: "artist"; ref: string }
   | { kind: "track"; trackId: number }
+  | { kind: "station"; slug: string }
   | { kind: "forgot-password" }
   | { kind: "reset-password"; token: string | null };
 
@@ -82,6 +87,11 @@ export function trackPath(trackId: number): string {
   return `/track/${trackId}`;
 }
 
+/** A Host Premium host's named station link: /live/<slug>. */
+export function stationPath(slug: string): string {
+  return `/live/${encodeURIComponent(slug)}`;
+}
+
 export function forgotPasswordPath(): string {
   return "/forgot-password";
 }
@@ -110,6 +120,15 @@ export function parseRoute(pathname: string, search: string): Route {
   }
   if (segments.length === 2 && segments[0] === "track" && /^\d+$/.test(segments[1] ?? "")) {
     return { kind: "track", trackId: Number(segments[1]) };
+  }
+  if (segments.length === 2 && segments[0] === "live") {
+    let slug = segments[1] ?? "";
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      // malformed escape — keep the raw segment; it simply won't resolve
+    }
+    if (slug) return { kind: "station", slug: slug.toLowerCase() };
   }
   if (segments.length === 1 && segments[0] === "forgot-password") {
     return { kind: "forgot-password" };

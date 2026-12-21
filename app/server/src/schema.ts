@@ -50,6 +50,13 @@ export const artists = sqliteTable("artists", {
   // listener name can send this host per UTC day.
   maxSubmissions: integer("max_submissions"),
   maxSubmissionsPerListenerPerDay: integer("max_submissions_per_listener_per_day"),
+  // The ONE co-host this host has named (Host Premium, 2026-12-21):
+  // another artist who can go live and run the queue on the host's
+  // stations while the host's Host Premium is live. Never money,
+  // never settings — those checks stay with requireOwnArtist. Null =
+  // no co-host. The pick is never deleted by a lapse; the keys just
+  // stop turning until Host Premium is back.
+  coHostArtistId: integer("co_host_artist_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -557,9 +564,39 @@ export const payouts = sqliteTable("payouts", {
   completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 });
 
+// Stations (Host Premium, 2026-12-21): a host's rooms, one row each.
+// Every host has exactly one PRIMARY station (is_primary = 1) — the
+// station that always existed, backfilled by migration 0052 from the
+// artist row (its name starts as the artist's station_name and the
+// two stay in step for the primary). A Host Premium host may open
+// ONE second station (is_primary = 0): its own name, its own live
+// sessions and queue. `slug` is the primary station's named link
+// (themajikroom.com/live/<slug>) — Host Premium only, unique across
+// the platform, stored only on the primary row; it stays saved
+// through a lapse and simply stops resolving until Host Premium is
+// back. Rows are never deleted by a lapse.
+export const stations = sqliteTable(
+  "stations",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    hostArtistId: integer("host_artist_id").notNull(),
+    name: text("name").notNull().default(""),
+    slug: text("slug"),
+    isPrimary: integer("is_primary").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [uniqueIndex("stations_slug_uidx").on(t.slug)],
+);
+
 export const liveSessions = sqliteTable("live_sessions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   hostArtistId: integer("host_artist_id").notNull(),
+  // Which of the host's stations this show belongs to (migration
+  // 0052). Null on rows written before stations existed — those read
+  // as the host's primary station everywhere.
+  stationId: integer("station_id"),
   title: text("title").notNull().default(""),
   status: text("status", { enum: ["live", "ended"] }).notNull().default("live"),
   currentQueueItemId: integer("current_queue_item_id"),
@@ -604,6 +641,9 @@ export const liveQueueItems = sqliteTable("live_queue_items", {
 export const offlineSubmissions = sqliteTable("offline_submissions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   hostArtistId: integer("host_artist_id").notNull(),
+  // Which of the host's stations the submission waits for (migration
+  // 0052). Null = the host's primary station, as before stations.
+  stationId: integer("station_id"),
   trackId: integer("track_id").notNull(),
   submittedBy: text("submitted_by").notNull().default(""),
   // Same weekly coldest boost, waiting for an offline host's next show.

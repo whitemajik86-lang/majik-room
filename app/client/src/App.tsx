@@ -17,6 +17,7 @@ Bot,
 Camera,
 Check,
 ChevronDown,
+Copy,
 Crown,
 Disc3,
 DoorOpen,
@@ -81,7 +82,7 @@ import { api, type ApiResponse } from "./api";
 import { useEmbeddedCheckout, setStripePublishableKey } from "./embeddedCheckout";
 import { t as tr, LANGUAGES, getLang, setLang, initLang, subscribeLang, langVersion, currentLocale, type Lang } from "./i18n";
 import { getAutoTranslate, setAutoTranslate, subscribeAutoTranslate, autoTranslateVersion, useMessageTranslation, type MessageKind } from "./translate";
-import { artistPath, foldText, forgotPasswordPath, parseRoute, resolveArtistRef, tabPath, trackPath, type AppTab, type Route } from "./routing";
+import { artistPath, foldText, forgotPasswordPath, parseRoute, resolveArtistRef, stationPath, tabPath, trackPath, type AppTab, type Route } from "./routing";
 import { defaultStationHost } from "./stationDefault";
 import burningSkyline from "./assets/burning-skyline.webp";
 import aiSignSkyline from "./assets/ai-sign-skyline.webp";
@@ -120,6 +121,7 @@ type Follow = Platform["follows"][number];
 type ShopProduct = Platform["shopProducts"][number];
 type ShopOrder = Platform["shopOrders"][number];
 type LiveSession = Platform["liveSessions"][number];
+type Station = Platform["stations"][number];
 type ShowResults = NonNullable<ApiResponse<typeof api, "getShowResults">["last"]>;
 type ShowHistoryItem = ApiResponse<typeof api, "getShowResults">["history"][number];
 type OfflineSubmission = Platform["offlineSubmissions"][number];
@@ -1118,6 +1120,7 @@ export function App() {
   const [tab, setTab] = useState<AppTab>(
     initialRoute.kind === "tab" ? initialRoute.tab
     : initialRoute.kind === "artist" || initialRoute.kind === "track" ? "profile"
+    : initialRoute.kind === "station" ? "live"
     : "listen",
   );
   // Forgot/reset password pages live over the tabs: a cold
@@ -1162,8 +1165,12 @@ export function App() {
   const historyIdxRef = useRef(0);
   const navCountRef = useRef(0);
   const pendingDeepLinkRef = useRef<Route | null>(
-    initialRoute.kind === "artist" || initialRoute.kind === "track" ? initialRoute : null,
+    initialRoute.kind === "artist" || initialRoute.kind === "track" || initialRoute.kind === "station" ? initialRoute : null,
   );
+  // A named station link (/live/<slug>) that landed on an off-air
+  // station: the Live tab scrolls this station's directory card into
+  // view so the link never looks dead.
+  const [focusStationId, setFocusStationId] = useState<number | null>(null);
   const dataRef = useRef<Platform | undefined>(undefined);
   const [listenerName, setListenerName] = useState<string>(() => {
     try { return localStorage.getItem("mp-listener-name") ?? ""; } catch { return ""; }
@@ -1257,7 +1264,7 @@ export function App() {
   const countedRef = useRef<number | null>(null);
 
   const [tipTarget, setTipTarget] = useState<{ artist: Artist; track: Track | null } | null>(null);
-  const [boostTarget, setBoostTarget] = useState<{ track: Track; hostArtistId?: number } | null>(null);
+  const [boostTarget, setBoostTarget] = useState<{ track: Track; hostArtistId?: number; stationId?: number | null } | null>(null);
   const [reportTarget, setReportTarget] = useState<Track | null>(null);
   const [buyTarget, setBuyTarget] = useState<ShopProduct | null>(null);
   const [playlistTarget, setPlaylistTarget] = useState<Track | null>(null);
@@ -1339,6 +1346,46 @@ export function App() {
       return;
     }
     const loaded = dataRef.current;
+    if (route.kind === "station") {
+      if (!loaded) {
+        // Data hasn't landed yet — resolve when it does.
+        pendingDeepLinkRef.current = route;
+        setTab("live");
+        return;
+      }
+      // The payload only carries a station's public slug while its
+      // host holds Host Premium, so a match here is a live link.
+      const station = loaded.stations.find((s) => s.slug != null && s.slug === route.slug) ?? null;
+      if (station) {
+        setTab("live");
+        if (station.liveSessionId != null) {
+          setTunedSessionId(station.liveSessionId);
+          setFocusStationId(null);
+        } else {
+          // Off air: land on the station's directory card instead of
+          // a dead end — the link still arrives somewhere real.
+          setTunedSessionId(null);
+          setFocusStationId(station.id);
+        }
+        return;
+      }
+      // Unknown or lapsed name: the plain site, no error page — and
+      // fix the address bar so Back doesn't loop on the dead link.
+      setTab("listen");
+      window.history.replaceState(
+        {
+          majik: {
+            route: { kind: "tab", tab: "listen", sessionId: null } as Route,
+            section: null,
+            dmThreadArtistId: null,
+            idx: historyIdxRef.current,
+          },
+        },
+        "",
+        tabPath("listen"),
+      );
+      return;
+    }
     if (route.kind === "artist") {
       const artist = loaded ? resolveArtistRef(route.ref, loaded.artists) : null;
       if (artist && loaded) {
@@ -2249,6 +2296,8 @@ export function App() {
             hostWatchdog={data.hostWatchdog}
             freeBoostsBalance={viewer?.freeBoostsBalance ?? 0}
             artists={data.artists}
+            stations={data.stations}
+            focusStationId={focusStationId}
             sessions={data.liveSessions}
             offlineSubmissions={data.offlineSubmissions}
             songRequests={data.songRequests}
@@ -2264,7 +2313,7 @@ export function App() {
             onBecomeHost={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }}
             onUpload={goUploadSong}
             onTip={(artist, track) => setTipTarget({ artist, track })}
-            onBoost={(track, hostArtistId) => setBoostTarget({ track, hostArtistId })}
+            onBoost={(track, hostArtistId, stationId) => setBoostTarget({ track, hostArtistId, stationId })}
             onOpenArtist={(artistId) => openProfile(artistId)}
           />
         )}
@@ -2338,6 +2387,7 @@ export function App() {
           paymentsEnabled={data.paymentsEnabled}
           track={boostTarget.track}
           initialHostId={boostTarget.hostArtistId}
+          initialStationId={boostTarget.stationId}
           hosts={data.artists.filter((a) => a.isHost && (a.id !== viewer?.artistId || (viewer?.freeBoostsBalance ?? 0) > 0))}
           ownArtistId={viewer?.artistId ?? null}
           freeBoostsBalance={viewer?.freeBoostsBalance ?? 0}
@@ -2695,7 +2745,7 @@ function PlatformRules() {
       // grid used to stack five overlapping money rules).
       icon: <BadgeDollarSign size={20} />,
       title: tr("What things cost — every door, once"),
-      body: tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks. Access to go live is granted upon successful payment of the host subscription. Artist Premium — $2.99/month. Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations). Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled. Premium lives on your profile, in the Pimp My Room tab. Reel Shelf — $10/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge. Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line. Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
+      body: tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks. Access to go live is granted upon successful payment of the host subscription. Artist Premium — $2.99/month. Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations). Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings. If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe. Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled. Premium lives on your profile, in the Pimp My Room tab. Reel Shelf — $10/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge. Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line. Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
     },
     {
       icon: <Users size={20} />,
@@ -7126,7 +7176,7 @@ function PimpMyRoomForm({
         <p className="mt-1 text-sm text-[#cfcfd4]">
           {isArtist
             ? tr("The verified badge, 5 free boosts a month, a 24-hour front-page reel spot a month, and your profile, pimped your way.")
-            : tr("The verified badge, 5 free boosts a month, a 24-hour front-page reel spot a month, top billing in Host Stations, a pinned welcome line in your live chat — and your station and live room, pimped your way.")}
+            : tr("The verified badge, 5 free boosts a month, a 24-hour front-page reel spot a month, top billing in Host Stations, a pinned welcome line in your live chat — and your station and live room, pimped your way. Plus your own station link (themajikroom.com/live/your-name), a second station, and a co-host who can run your shows.")}
         </p>
         {!isArtist && (
           <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Host Premium includes the room itself — hosting comes with it.")}</p>
@@ -8228,7 +8278,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: data.viewer?.freeBoostsBalance ?? 0 })}</p>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
-      <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
+      <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={data.artists} stations={data.stations} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
       {boosts.length > 0 && (
@@ -9258,6 +9308,8 @@ function LiveTab({
   hostWatchdog = [],
   freeBoostsBalance = 0,
   artists,
+  stations,
+  focusStationId,
   sessions,
   offlineSubmissions,
   songRequests,
@@ -9282,6 +9334,8 @@ function LiveTab({
   hostWatchdog?: HostWatchdogItem[];
   freeBoostsBalance?: number;
   artists: Artist[];
+  stations: Station[];
+  focusStationId?: number | null;
   sessions: LiveSession[];
   offlineSubmissions: OfflineSubmission[];
   songRequests: SongRequest[];
@@ -9297,11 +9351,24 @@ function LiveTab({
   onGoSignup: () => void;
   onBecomeHost: () => void;
   onTip: (artist: Artist, track: Track | null) => void;
-  onBoost: (track: Track, hostArtistId: number) => void;
+  onBoost: (track: Track, hostArtistId: number, stationId?: number | null) => void;
   onOpenArtist: (artistId: number) => void;
 }) {
   const viewerTrackCount = viewerArtistId == null ? 0 : tracks.filter((t) => t.artistId === viewerArtistId).length;
-  const liveArtists = artists.filter((a) => stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off");
+  // Live rows are per SHOW, not per host: a Host Premium host can run
+  // two stations at once, and each running show gets its own row with
+  // its own station name. External-stream hosts (live flag, no
+  // on-platform session) keep their single artist row.
+  const liveRows: { artist: Artist; session: LiveSession | null }[] = [
+    ...sessions.flatMap((s) => {
+      const artist = artists.find((a) => a.id === s.hostArtistId);
+      return artist ? [{ artist, session: s as LiveSession | null }] : [];
+    }),
+    ...artists
+      .filter((a) => a.isLive && !sessions.some((s) => s.hostArtistId === a.id))
+      .map((artist) => ({ artist, session: null as LiveSession | null })),
+  ];
+  const liveArtists = liveRows.map((r) => r.artist);
   // Host Stations: Host Premium stations take top billing — premium
   // hosts list before basic hosts (stable sort keeps the house
   // order inside each group).
@@ -9317,13 +9384,38 @@ function LiveTab({
   };
   const [submitForId, setSubmitForId] = useState<number | null>(null);
   const [submitStationForId, setSubmitStationForId] = useState<number | null>(null);
-  const [requestForId, setRequestForId] = useState<number | null>(null);
+  const [requestForKey, setRequestForKey] = useState<string | null>(null);
+  // A host this viewer co-hosts for (Host Premium live): their
+  // stations get a console here too, run with the co-host's keys.
+  const coHostForStation = viewerArtistId == null ? null
+    : (artists.find((a) => a.isHost && a.isHostPremium && a.coHostArtistId === viewerArtistId && a.id !== viewerArtistId) ?? null);
+  // Host Stations directory rows are per STATION: a host with a
+  // second station lists twice, each row labeled with its own
+  // station name under the host's name. A host with no station row
+  // yet (never went live) still lists once, from their artist row.
+  const directoryRows: { artist: Artist; station: Station | null }[] = hosts.flatMap((a) => {
+    const own = stations
+      .filter((s) => s.hostArtistId === a.id)
+      .sort((x, y) => Number(y.isPrimary) - Number(x.isPrimary));
+    return own.length > 0
+      ? own.map((station) => ({ artist: a, station: station as Station | null }))
+      : [{ artist: a, station: null as Station | null }];
+  });
+  // Named-link landing: scroll the focused station's directory card
+  // into view once the tab settles.
+  useEffect(() => {
+    if (focusStationId == null) return;
+    const t = window.setTimeout(() => {
+      document.getElementById(`station-card-${focusStationId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [focusStationId]);
 
   return (
     <section aria-label={tr("Live stations")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">{tr("LIVE")}</h2>
-        <span className="text-sm text-[var(--dim)]">{`${liveArtists.length} ${tr(liveArtists.length === 1 ? "station" : "stations")}`}</span>
+        <span className="text-sm text-[var(--dim)]">{`${liveRows.length} ${tr(liveRows.length === 1 ? "station" : "stations")}`}</span>
       </div>
       {tunedSession && (
         <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onTip={onTip} onBoost={onBoost} />
@@ -9337,30 +9429,34 @@ function LiveTab({
         </div>
       )}
 
-      {liveArtists.length === 0 && (
+      {liveRows.length === 0 && (
         <p className="mt-4 text-sm text-[var(--dim)]">{tr("Nobody's live right now.")}</p>
       )}
       <ul className="mt-3 space-y-3">
-        {liveArtists.filter((a) => !tunedSession || a.id !== tunedSession.hostArtistId).map((artist) => {
-          const session = sessions.find((s) => s.hostArtistId === artist.id);
+        {liveRows.filter((row) => !tunedSession || row.session?.id !== tunedSession.id).map(({ artist, session }) => {
           const nowPlaying = session?.queue.find((q) => q.isCurrent);
           const upNext = session ? liveQueueCounts(session.queue).upNext : 0;
-          const pendingRequests = songRequests.filter((r) => r.hostArtistId === artist.id && r.status === "pending").length;
-          const status = submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
+          const pendingRequests = songRequests.filter((r) => r.hostArtistId === artist.id && r.status === "pending" && (session ? r.sessionId == null || r.sessionId === session.id : r.sessionId == null)).length;
+          const status = session
+            ? submissionStatusFor(artist, [session], offlineSubmissions.filter((s) => s.stationId == null || s.stationId === session.stationId), listenerName)
+            : submissionStatusFor(artist, sessions, offlineSubmissions, listenerName);
+          const rowKey = session ? `s${session.id}` : `a${artist.id}`;
+          const rowStationName = session ? (session.stationName || artist.stationName || artist.name) : (artist.stationName || artist.name);
+          const rowTitle = session ? session.title : artist.liveTitle;
           return (
-            <li key={artist.id} className="px-4 py-3">
+            <li key={rowKey} className="px-4 py-3">
               <div className="flex items-start gap-3">
                 <button type="button" onClick={() => onOpenArtist(artist.id)} aria-label={tr("Open {a}'s profile", { a: artist.name })} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
                   <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
                 </button>
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-semibold">
-                    <button type="button" onClick={() => onOpenArtist(artist.id)} className="min-w-0 break-words py-1 text-left font-semibold">{artist.stationName || artist.name}</button> <LiveBadge />
+                    <button type="button" onClick={() => onOpenArtist(artist.id)} className="min-w-0 break-words py-1 text-left font-semibold">{rowStationName}</button> <LiveBadge />
                     {session?.autoDj && <span className="inline-flex max-w-full items-center gap-1 break-words  text-[11px] font-bold leading-snug text-[var(--accent)] underline underline-offset-4 decoration-2"><Bot size={10} /> {tr("AUTO DJ")}</span>}
                   </p>
                   <p className="text-xs text-[var(--dim)]">
                     {artist.name}<VerifiedMark artist={artist} size={12} />
-                    {artist.liveTitle && <> · “{artist.liveTitle}”</>}
+                    {rowTitle && <> · “{rowTitle}”</>}
                     {artist.liveStartedAt && <> · {new Date(artist.liveStartedAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}</>}
                   </p>
                   {session && (
@@ -9411,7 +9507,7 @@ function LiveTab({
                   {session && nowPlaying && viewerArtistId !== artist.id && (() => {
                     const boostTrack = tracks.find((t) => t.id === nowPlaying.trackId) ?? null;
                     return boostTrack ? (
-                      <button type="button" onClick={() => onBoost(boostTrack, artist.id)} aria-label={tr("Boost {a} onto a host station", { a: boostTrack.title })} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)]">
+                      <button type="button" onClick={() => onBoost(boostTrack, artist.id, session.stationId)} aria-label={tr("Boost {a} onto a host station", { a: boostTrack.title })} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)]">
                         <Zap size={14} /> {tr("Boost")}
                       </button>
                     ) : null;
@@ -9419,8 +9515,8 @@ function LiveTab({
                   {viewerArtistId !== artist.id && (
                   <button
                     type="button"
-                    aria-expanded={requestForId === artist.id}
-                    onClick={() => setRequestForId(requestForId === artist.id ? null : artist.id)}
+                    aria-expanded={requestForKey === rowKey}
+                    onClick={() => setRequestForKey(requestForKey === rowKey ? null : rowKey)}
                     className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
                   >
                     <Disc3 size={14} />  {tr("Request a song")}{pendingRequests > 0 ? ` (${pendingRequests})` : ""}
@@ -9429,10 +9525,10 @@ function LiveTab({
               </div>
               {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
               {session && submitForId === session.id && (
-                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />
+                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />
               )}
-              {requestForId === artist.id && (
-                <RequestSongForm hostArtistId={artist.id} stationLabel={artist.stationName || artist.name} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setRequestForId(null)} />
+              {requestForKey === rowKey && (
+                <RequestSongForm hostArtistId={artist.id} stationId={session?.stationId ?? null} stationLabel={rowStationName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setRequestForKey(null)} />
               )}
             </li>
           );
@@ -9445,27 +9541,28 @@ function LiveTab({
         <h3 className="font-display text-lg">{tr("HOST STATIONS")}</h3>
         {hosts.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("No host stations yet.")}</p>}
         <ul className="mt-3 space-y-3">
-          {hosts.map((a) => {
-            const state = stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id));
+          {directoryRows.map(({ artist: a, station }) => {
+            const isLive = station ? station.isLive : stationLiveState(a, sessions.find((s) => s.hostArtistId === a.id)) !== "off";
+            const cardTitle = station ? station.liveTitle : a.liveTitle;
             return (
-              <li key={a.id} className="px-4 py-3">
+              <li key={station ? `st${station.id}` : `a${a.id}`} id={station ? `station-card-${station.id}` : undefined} className="px-4 py-3">
                 <div className="flex items-center gap-3">
                   <button type="button" onClick={() => onOpenArtist(a.id)} aria-label={tr("Open {a}'s profile", { a: a.name })} className="flex min-h-11 min-w-11 shrink-0 items-center justify-center">
                     <img src={a.avatarUrl ?? defaultAvatar} alt="" className="h-12 w-12 rounded-full object-cover" />
                   </button>
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 font-semibold">
-                      <button type="button" onClick={() => onOpenArtist(a.id)} className="min-w-0 break-words py-1 text-left font-semibold">{a.stationName || a.name}</button>
-                      {state !== "off" && <LiveBadge />}
+                      <button type="button" onClick={() => onOpenArtist(a.id)} className="min-w-0 break-words py-1 text-left font-semibold">{station?.name || a.stationName || a.name}</button>
+                      {isLive && <LiveBadge />}
                     </p>
                     <p className="text-xs text-[var(--dim)]">
                       <span style={pimpNameStyleProps(a.pimpProfile?.nameStyle)}>{a.name}</span><VerifiedMark artist={a} size={12} />
-                      {state === "off" && <> · {tr("Off air")}</>}
-                      {a.liveTitle && state !== "off" && <> · “{a.liveTitle}”</>}
+                      {!isLive && <> · {tr("Off air")}</>}
+                      {cardTitle && isLive && <> · “{cardTitle}”</>}
                     </p>
                   </div>
                 </div>
-                {viewerArtistId !== a.id && (
+                {viewerArtistId !== a.id && (station == null || station.isPrimary) && (
                   <div className="mt-1 pl-[60px]">
                     <button type="button" onClick={() => onTip(a, null)} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
                       <BadgeDollarSign size={14} /> {tr("Tip")}
@@ -9500,8 +9597,14 @@ function LiveTab({
       </div>
 
       <div id="live-host-console" className="scroll-mt-40">
-        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} freeBoostsBalance={freeBoostsBalance} artists={artists} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
+        <GoLivePanel surface="live" ownerArtistId={viewerArtistId} freeBoostsBalance={freeBoostsBalance} artists={artists} stations={stations} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
       </div>
+
+      {coHostForStation && (
+        <div id="live-cohost-console" className="scroll-mt-40">
+          <GoLivePanel surface="cohost" ownerArtistId={viewerArtistId} onBehalfOfHostId={coHostForStation.id} artists={artists} stations={stations} sessions={sessions} songRequests={songRequests} tracks={tracks} offlineSubmissions={offlineSubmissions} />
+        </div>
+      )}
 
       {myStation && (
         <div className="mt-6">
@@ -9602,6 +9705,7 @@ function LiveTab({
 
 function RequestSongForm({
   hostArtistId,
+  stationId,
   stationLabel,
   tracks,
   listenerName,
@@ -9609,6 +9713,7 @@ function RequestSongForm({
   onDone,
 }: {
   hostArtistId: number;
+  stationId?: number | null;
   stationLabel: string;
   tracks: Track[];
   listenerName: string;
@@ -9633,6 +9738,7 @@ function RequestSongForm({
     mutationFn: async () =>
       api.requestSong({
         hostArtistId,
+        stationId: stationId ?? null,
         trackId: mode === "track" ? trackId : null,
         requestedTitle: mode === "named" ? songTitle.trim() : "",
         requestedArtist: mode === "named" ? songArtist.trim() : "",
@@ -9799,6 +9905,7 @@ function SongRequestBoard({
 
 function SubmitToLiveForm({
   hostArtistId,
+  stationId,
   stationLabel,
   liveNow,
   tracks,
@@ -9811,6 +9918,10 @@ function SubmitToLiveForm({
   onGoSignup,
 }: {
   hostArtistId: number;
+  // The station this form submits to, when opened from a specific
+  // station's row or room. Without it the server uses the host's
+  // running show / primary station, as before stations.
+  stationId?: number | null;
   stationLabel: string;
   liveNow: boolean;
   tracks: Track[];
@@ -9833,7 +9944,7 @@ function SubmitToLiveForm({
   const [done, setDone] = useState(false);
 
   const submitMut = useMutation({
-    mutationFn: async () => api.submitTrackToLive({ hostArtistId, trackId }),
+    mutationFn: async () => api.submitTrackToLive({ hostArtistId, stationId: stationId ?? null, trackId }),
     onSuccess: () => {
       setDone(true);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
@@ -10529,7 +10640,7 @@ function LiveRoom({
   onNeedLogin?: () => void;
   onGoSignup?: () => void;
   onTip: (artist: Artist, track: Track | null) => void;
-  onBoost: (track: Track, hostArtistId: number) => void;
+  onBoost: (track: Track, hostArtistId: number, stationId?: number | null) => void;
 }) {
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -10542,7 +10653,12 @@ function LiveRoom({
   const current = session.queue.find((q) => q.isCurrent) ?? null;
   // Auto DJ: this room detects the track ending and nudges the station on.
   const { trackOver, markOver } = useAutoDjAdvance(session, audioRef);
-  const roomRequests = songRequests.filter((r) => r.hostArtistId === session.hostArtistId);
+  // This room's board: requests made in this show, plus any the host
+  // hasn't picked a show for. With two stations live, the other
+  // station's requests stay on the other station's board.
+  const roomRequests = songRequests.filter(
+    (r) => r.hostArtistId === session.hostArtistId && (r.sessionId == null || r.sessionId === session.id),
+  );
   const hostArtist = artists.find((a) => a.id === session.hostArtistId) ?? null;
   const currentTrack = current ? (tracks.find((t) => t.id === current.trackId) ?? null) : null;
   const listeningNow = heartbeatedCount ?? session.listeningNow;
@@ -10778,7 +10894,7 @@ function LiveRoom({
           <button
             type="button"
             aria-label={currentTrack ? tr("Boost {a} onto a host station", { a: currentTrack.title }) : tr("Boost this song")}
-            onClick={() => { if (currentTrack) onBoost(currentTrack, session.hostArtistId); }}
+            onClick={() => { if (currentTrack) onBoost(currentTrack, session.hostArtistId, session.stationId); }}
             disabled={!currentTrack}
             className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50 sm:flex-none"
           >
@@ -10843,8 +10959,8 @@ function LiveRoom({
             >
               <Disc3 size={15} />  {tr("Request a song")}</button>
           </div>
-          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />}
-          {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
+          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />}
+          {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
           <LiveSection
             id="room-requests"
             className="mt-4 border-t pt-3"
@@ -10891,8 +11007,10 @@ function LiveRoom({
 
 function GoLivePanel({
   ownerArtistId,
+  onBehalfOfHostId,
   freeBoostsBalance = 0,
   artists,
+  stations = [],
   sessions,
   songRequests,
   tracks,
@@ -10900,22 +11018,32 @@ function GoLivePanel({
   surface = "live",
 }: {
   ownerArtistId: number | null;
+  // Set when the signed-in artist is running ANOTHER host's stations
+  // as their named co-host (Host Premium): the console then drives
+  // that host's stations, with every money/settings surface hidden —
+  // the server enforces the same split per action.
+  onBehalfOfHostId?: number | null;
   freeBoostsBalance?: number;
   artists: Artist[];
+  stations?: Station[];
   sessions: LiveSession[];
   songRequests: SongRequest[];
   tracks: Track[];
   offlineSubmissions?: OfflineSubmission[];
   // Canonical console is the Live tab; the profile Host tab keeps its
   // own copy with distinct collapse/input ids so the two never fight.
-  surface?: "live" | "profile";
+  surface?: "live" | "profile" | "cohost";
 }) {
   const queryClient = useQueryClient();
   // Host console is owner-only: it renders solely for the logged-in
   // account that owns the station. Guests and other artists get the
   // listener view — no GO LIVE, stream-link, queue, or end-session
-  // controls (the server locks those actions to the owner too).
-  const hosts = artists.filter((a) => a.isHost && a.id === ownerArtistId);
+  // controls (the server locks those actions to the owner too). A
+  // co-host's console is the one exception: it renders for the
+  // co-host, drives the host's stations, and hides everything that
+  // is money or settings.
+  const isCoHostRun = onBehalfOfHostId != null && onBehalfOfHostId !== ownerArtistId;
+  const hosts = artists.filter((a) => a.isHost && a.id === (onBehalfOfHostId ?? ownerArtistId));
   const [hostId, setHostId] = useState<number>(hosts[0]?.id ?? 0);
   const host = hosts.find((h) => h.id === hostId) ?? hosts[0];
   const [mode, setMode] = useState<"onsite" | "external">("onsite");
@@ -10942,11 +11070,45 @@ function GoLivePanel({
     if (hosts.length > 0 && !hosts.some((h) => h.id === hostId)) setHostId(hosts[0]!.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hosts.length, hostId]);
-  const session = host ? sessions.find((s) => s.hostArtistId === host.id) ?? null : null;
+  // Stations (Host Premium): the console drives ONE station at a
+  // time — the switcher picks which. The primary station is the
+  // default and behaves exactly as this console always has.
+  const myStations = host
+    ? stations.filter((s) => s.hostArtistId === host.id).sort((x, y) => Number(y.isPrimary) - Number(x.isPrimary))
+    : [];
+  const primaryStation = myStations.find((s) => s.isPrimary) ?? myStations[0] ?? null;
+  const secondStation = myStations.find((s) => !s.isPrimary) ?? null;
+  const [selStationId, setSelStationId] = useState<number | null>(null);
+  const selStation = myStations.find((s) => s.id === selStationId) ?? primaryStation;
+  const session = host
+    ? selStation
+      ? sessions.find((s) => s.hostArtistId === host.id && s.stationId === selStation.id) ?? null
+      : sessions.find((s) => s.hostArtistId === host.id) ?? null
+    : null;
   const nowPlaying = session?.queue.find((q) => q.isCurrent) ?? null;
   // One derived state drives the whole console: on air (here or on
   // their stream) shows controls + End stream, never a Go Live form.
-  const liveState = host ? stationLiveState(host, session) : "off";
+  // External streams live on the artist, so they only count on the
+  // primary station — a second station is on air only with a session.
+  // "External" means the live flag is up with NO on-platform session
+  // anywhere: with two stations, the flag alone can't tell which
+  // station it belongs to, and a session on the other station must
+  // never read as this station streaming externally.
+  const liveState = host
+    ? selStation && !selStation.isPrimary
+      ? session
+        ? "onsite"
+        : "off"
+      : session
+        ? "onsite"
+        : host.isLive && !sessions.some((s) => s.hostArtistId === host.id)
+          ? "external"
+          : "off"
+    : "off";
+  // The request board shows the selected station's show's requests.
+  const boardRequests = host
+    ? songRequests.filter((r) => r.hostArtistId === host.id && (!session || r.sessionId == null || r.sessionId === session.id))
+    : [];
 
   // When the selected station changes, load its saved stream links into the form.
   useEffect(() => {
@@ -10975,13 +11137,13 @@ function GoLivePanel({
       // External go-live sends listeners to the saved links, so unsaved
       // edits are saved first — never go live pointing at old links.
       if (mode === "external" && linksDirty) await saveLinks.mutateAsync();
-      return api.goLive({ artistId: host?.id ?? 0, title: title.trim(), mode });
+      return api.goLive({ artistId: host?.id ?? 0, title: title.trim(), mode, stationId: mode === "external" ? null : (selStation?.id ?? null) });
     },
     onSuccess: () => { setError(""); setExternalEnded(false); invalidate(); },
     onError: onErr,
   });
   const endLiveMut = useMutation({
-    mutationFn: async () => ({ data: await api.endLive({ artistId: host?.id ?? 0 }), wasExternal: liveState === "external" }),
+    mutationFn: async () => ({ data: await api.endLive({ artistId: host?.id ?? 0, stationId: liveState === "external" ? null : (session?.stationId ?? selStation?.id ?? null) }), wasExternal: liveState === "external" }),
     onSuccess: ({ data, wasExternal }) => {
       setError("");
       invalidate();
@@ -10995,7 +11157,7 @@ function GoLivePanel({
     onError: onErr,
   });
   const addQueueMut = useMutation({
-    mutationFn: async () => api.addToLiveQueue({ hostArtistId: host?.id ?? 0, trackId: queueTrackId }),
+    mutationFn: async () => api.addToLiveQueue({ hostArtistId: host?.id ?? 0, trackId: queueTrackId, stationId: session?.stationId ?? selStation?.id ?? null }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: onErr,
   });
@@ -11005,17 +11167,17 @@ function GoLivePanel({
     onError: onErr,
   });
   const playItemMut = useMutation({
-    mutationFn: async (queueItemId: number) => api.playLiveQueueItem({ hostArtistId: host?.id ?? 0, queueItemId }),
+    mutationFn: async (queueItemId: number) => api.playLiveQueueItem({ hostArtistId: host?.id ?? 0, queueItemId, stationId: session?.stationId ?? selStation?.id ?? null }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: onErr,
   });
   const advanceMut = useMutation({
-    mutationFn: async () => api.advanceLiveQueue({ hostArtistId: host?.id ?? 0 }),
+    mutationFn: async () => api.advanceLiveQueue({ hostArtistId: host?.id ?? 0, stationId: session?.stationId ?? selStation?.id ?? null }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: onErr,
   });
   const autoDjMut = useMutation({
-    mutationFn: async (enabled: boolean) => api.setAutoDj({ hostArtistId: host?.id ?? 0, enabled }),
+    mutationFn: async (enabled: boolean) => api.setAutoDj({ hostArtistId: host?.id ?? 0, enabled, stationId: session?.stationId ?? selStation?.id ?? null }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: onErr,
   });
@@ -11024,6 +11186,49 @@ function GoLivePanel({
     onSuccess: () => { setError(""); invalidate(); },
     onError: onErr,
   });
+
+  // Host Premium doors: named link, second station, co-host. Host
+  // only — a co-host never sees this section, and the server refuses
+  // these actions for them too.
+  const [slugInput, setSlugInput] = useState("");
+  const [slugNotice, setSlugNotice] = useState("");
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [newStationName, setNewStationName] = useState("");
+  const [renameInput, setRenameInput] = useState("");
+  const [coHostPickId, setCoHostPickId] = useState<number>(0);
+  useEffect(() => { setSlugInput(primaryStation?.ownerSlug ?? ""); }, [primaryStation?.ownerSlug]);
+  useEffect(() => { setRenameInput(secondStation?.name ?? ""); }, [secondStation?.name]);
+  const setSlugMut = useMutation({
+    mutationFn: async () => api.setStationSlug({ artistId: host?.id ?? 0, slug: slugInput.trim().toLowerCase() }),
+    onSuccess: () => { setSlugNotice(tr("Your link is live. If you changed the name, the old one stopped working the second you saved.")); setError(""); invalidate(); },
+    onError: onErr,
+  });
+  const createStationMut = useMutation({
+    mutationFn: async () => api.createStation({ artistId: host?.id ?? 0, name: newStationName.trim() }),
+    onSuccess: (r) => { setError(""); setNewStationName(""); setSelStationId(r.id); invalidate(); },
+    onError: onErr,
+  });
+  const renameStationMut = useMutation({
+    mutationFn: async () => api.renameStation({ artistId: host?.id ?? 0, stationId: secondStation?.id ?? 0, name: renameInput.trim() }),
+    onSuccess: () => { setError(""); invalidate(); },
+    onError: onErr,
+  });
+  const setCoHostMut = useMutation({
+    mutationFn: async (nextCoHostId: number | null) => api.setCoHost({ artistId: host?.id ?? 0, coHostArtistId: nextCoHostId }),
+    onSuccess: () => { setError(""); invalidate(); },
+    onError: onErr,
+  });
+  const copyStationLink = async () => {
+    const slug = primaryStation?.ownerSlug;
+    if (!slug) return;
+    try {
+      await navigator.clipboard.writeText(`https://themajikroom.com${stationPath(slug)}`);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2500);
+    } catch {
+      // Clipboard blocked — the link is printed on screen to copy by hand.
+    }
+  };
 
   // Auto DJ driver for the console: a silent metadata probe learns the
   // current track's duration so this console can move the station on when
@@ -11059,7 +11264,7 @@ function GoLivePanel({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <RadioTower size={20} className="text-[#ff4d5e]" />
-        <h3 className="font-display text-lg">{surface === "live" ? tr("YOUR STATION") : tr("HOST CONSOLE")}</h3>
+        <h3 className="font-display text-lg">{surface === "live" ? tr("YOUR STATION") : surface === "cohost" ? tr("RUNNING {a}'S STATIONS", { a: host?.name ?? "" }) : tr("HOST CONSOLE")}</h3>
         {liveState !== "off" && (
           <button type="button" onClick={() => { setError(""); endLiveMut.mutate(); }} disabled={endLiveMut.isPending} className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-2 text-sm font-bold text-[#ff5a6e] disabled:opacity-50">
             <Square size={14} /> {endLiveMut.isPending ? tr("Ending…") : tr("End stream")}
@@ -11083,7 +11288,17 @@ function GoLivePanel({
           </div>
           )}
 
-          {/* Stream links */}
+          {myStations.length > 1 && (
+          <div>
+            <label htmlFor={`${surface}-golive-station`} className="text-sm font-medium">{tr("Station")}</label>
+            <select id={`${surface}-golive-station`} value={selStation?.id ?? 0} onChange={(e) => setSelStationId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+              {myStations.map((s) => (<option key={s.id} value={s.id}>{s.name || (host ? stationLabelFor(host) : "")}{s.isLive ? tr(" (LIVE)") : ""}</option>))}
+            </select>
+          </div>
+          )}
+
+          {/* Stream links — the host's own settings; a co-host never sees them. */}
+          {!isCoHostRun && (
           <LiveSection
             id={`${surface}-console-stream-links`}
             defaultOpen={false}
@@ -11112,6 +11327,7 @@ function GoLivePanel({
             </div>
             {linkError && <p role="alert" className="mt-2 text-sm font-semibold text-[#ff5a6e]">{linkError}</p>}
           </LiveSection>
+          )}
 
           {liveState === "off" && (
             <LiveSection
@@ -11225,7 +11441,7 @@ function GoLivePanel({
                     </button>
                   </>
                 )}
-                {host && !host.isFounder && (
+                {host && !host.isFounder && !isCoHostRun && (
                   <div className="mt-4">
                     <p className="text-sm font-bold text-white">{tr("Auto DJ queue fill")}</p>
                     {host.autoDjFillQueue ? (
@@ -11306,9 +11522,9 @@ function GoLivePanel({
             icon={<Disc3 size={15} className="shrink-0 text-[var(--accent)]" />}
             title={tr("Song requests for this station")}
             badge={
-              host && songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length > 0 ? (
+              host && boardRequests.filter((r) => r.status === "pending").length > 0 ? (
                 <span className="shrink-0  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                  {countLabel(songRequests.filter((r) => r.hostArtistId === host.id && r.status === "pending").length, "{a} REQUEST WAITING", "{a} REQUESTS WAITING")}</span>
+                  {countLabel(boardRequests.filter((r) => r.status === "pending").length, "{a} REQUEST WAITING", "{a} REQUESTS WAITING")}</span>
               ) : undefined
             }
           >
@@ -11327,12 +11543,109 @@ function GoLivePanel({
             })()}
             {host && (
               <SongRequestBoard
-                requests={songRequests.filter((r) => r.hostArtistId === host.id)}
+                requests={boardRequests}
                 hostMode
                 emptyText={tr("No song requests yet. When listeners request songs on your live station, they land here.")}
               />
             )}
           </LiveSection>
+
+          {/* Host Premium doors — host only, never a co-host. */}
+          {host && !isCoHostRun && (host.isHostPremium || primaryStation?.ownerSlug || secondStation || host.coHostArtistId != null) && (
+          <LiveSection
+            id={`${surface}-console-premium-doors`}
+            defaultOpen={false}
+            className="p-3"
+            icon={<Crown size={15} className="shrink-0 text-[var(--accent)]" />}
+            title={tr("HOST PREMIUM — YOUR LINK, SECOND STATION, CO-HOST")}
+            titleClassName="text-sm font-bold text-white"
+          >
+            {host.isHostPremium ? (
+              <div className="space-y-5">
+                <div>
+                  <p className="text-sm font-bold text-white">{tr("Your station link")}</p>
+                  {primaryStation?.ownerSlug ? (
+                    <>
+                      <p className="mt-1 break-all text-sm font-semibold text-[var(--accent)]">themajikroom.com{stationPath(primaryStation.ownerSlug)}</p>
+                      <button type="button" onClick={() => void copyStationLink()} className="mt-1 inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                        <Copy size={14} /> {linkCopied ? tr("Copied") : tr("Copy link")}
+                      </button>
+                      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Share it anywhere — it opens the site right at your station. On air, listeners land in your room; off air, they land on your station card.")}</p>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Pick a name and your link is themajikroom.com/live/your-name — it opens the site right at your station.")}</p>
+                  )}
+                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <label className="sr-only" htmlFor={`${surface}-slug-input`}>{tr("Link name")}</label>
+                    <input id={`${surface}-slug-input`} {...FIELDS.setStationSlug.slug} value={slugInput} onChange={(e) => { setSlugInput(e.target.value); setSlugNotice(""); }} placeholder={tr("your-name")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                    <button type="button" onClick={() => { setError(""); setSlugMut.mutate(); }} disabled={setSlugMut.isPending || slugInput.trim().length < 3} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                      {setSlugMut.isPending ? tr("Saving…") : primaryStation?.ownerSlug ? tr("Save new name") : tr("Set my link name")}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{tr("Small letters, numbers and dashes — 3 to 24 characters, and one name per platform.")}</p>
+                  {primaryStation?.ownerSlug && <p className="mt-1 text-xs font-semibold text-[#f0d4d8]">{tr("Changing the name breaks the old link right away — anyone holding the old link lands on the plain site.")}</p>}
+                  {slugNotice && <p role="status" className="mt-1 text-sm font-semibold text-[var(--accent)]">{slugNotice}</p>}
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-white">{tr("Second station")}</p>
+                  {secondStation ? (
+                    <>
+                      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Open:")} <span className="font-semibold text-white">{secondStation.name}</span> {tr("— its own shows, queue and room, listed right beside your first station. Pick it in the Station switcher above to run it.")}</p>
+                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                        <label className="sr-only" htmlFor={`${surface}-station2-name`}>{tr("Second station name")}</label>
+                        <input id={`${surface}-station2-name`} {...FIELDS.renameStation.name} value={renameInput} onChange={(e) => setRenameInput(e.target.value)} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                        <button type="button" onClick={() => { setError(""); renameStationMut.mutate(); }} disabled={renameStationMut.isPending || !renameInput.trim()} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                          {renameStationMut.isPending ? tr("Saving…") : tr("Save name")}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Open a second station under your name — its own live shows, its own queue, its own room.")}</p>
+                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                        <label className="sr-only" htmlFor={`${surface}-station2-new`}>{tr("Second station name")}</label>
+                        <input id={`${surface}-station2-new`} {...FIELDS.createStation.name} value={newStationName} onChange={(e) => setNewStationName(e.target.value)} placeholder={tr("Name your second station")} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                        <button type="button" onClick={() => { setError(""); createStationMut.mutate(); }} disabled={createStationMut.isPending || !newStationName.trim()} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                          {createStationMut.isPending ? tr("Opening…") : tr("Open second station")}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <p className="text-sm font-bold text-white">{tr("Co-host")}</p>
+                  <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Your co-host can go live and run the queue on both your stations. They can't touch money, station names or links, the co-host pick, or any of your settings.")}</p>
+                  {host.coHostArtistId != null && (
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      <span>{tr("Your co-host:")} <span className="font-semibold text-white">{artists.find((a) => a.id === host.coHostArtistId)?.name ?? ""}</span></span>
+                      <button type="button" onClick={() => { setError(""); setCoHostMut.mutate(null); }} disabled={setCoHostMut.isPending} className="inline-flex min-h-11 items-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                        {tr("Remove co-host")}
+                      </button>
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <label className="sr-only" htmlFor={`${surface}-cohost-pick`}>{tr("Pick a co-host")}</label>
+                    <select id={`${surface}-cohost-pick`} value={coHostPickId} onChange={(e) => setCoHostPickId(Number(e.target.value))} className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+                      <option value={0}>{tr("Pick an artist")}</option>
+                      {artists.filter((a) => a.id !== host.id && a.id !== host.coHostArtistId).map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+                    </select>
+                    <button type="button" onClick={() => { setError(""); setCoHostMut.mutate(coHostPickId); }} disabled={setCoHostMut.isPending || coHostPickId === 0} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                      {setCoHostMut.isPending ? tr("Saving…") : host.coHostArtistId != null ? tr("Change co-host") : tr("Name co-host")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {primaryStation?.ownerSlug && <p className="text-sm text-[#cfcfd4]">{tr("Your link name")} <span className="font-semibold text-white">{primaryStation.ownerSlug}</span> {tr("is saved — the link works again the moment Host Premium is back.")}</p>}
+                {secondStation && <p className="text-sm text-[#cfcfd4]">{tr("Your second station")} <span className="font-semibold text-white">{secondStation.name}</span> {tr("is saved — it goes live again when Host Premium is back.")}</p>}
+                {host.coHostArtistId != null && <p className="text-sm text-[#cfcfd4]">{tr("Your co-host's keys are paused while Host Premium is off — they come back with it, nothing to redo.")}</p>}
+              </div>
+            )}
+          </LiveSection>
+          )}
       </div>
     </div>
   );
@@ -11784,6 +12097,7 @@ function BoostPanel({
   paymentsEnabled,
   track,
   initialHostId,
+  initialStationId,
   hosts,
   boostTiers,
   hostPercent,
@@ -11800,6 +12114,11 @@ function BoostPanel({
   // Preselected station (e.g. boosting the song playing in a live room);
   // the picker still lets the booster choose another host.
   initialHostId?: number;
+  // The exact station (a host's first or second) the boost was aimed
+  // at, when it was aimed from inside a room — guaranteed play lands
+  // on that station's show. Picking a different host in the panel
+  // drops it; the boost then lands on that host's primary station.
+  initialStationId?: number | null;
   hosts: Artist[];
   boostTiers: Platform["boostTiers"];
   hostPercent: number;
@@ -11848,6 +12167,7 @@ function BoostPanel({
       api.sendBoost({
         trackId: track.id,
         hostArtistId: host?.id ?? 0,
+        stationId: host?.id === initialHost?.id ? (initialStationId ?? null) : null,
         boosterName: name.trim(),
         amountCents: amount,
         message: message.trim(),

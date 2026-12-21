@@ -726,6 +726,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "min": 1
     },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
     "boosterName": {
       "name": "boosterName",
       "minLength": 1,
@@ -1055,6 +1061,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "mode": {
       "name": "mode"
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "min": 1
     }
   },
   "endLive": {
@@ -1063,6 +1075,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "type": "number",
       "step": 1,
       "required": true,
+      "min": 1
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
       "min": 1
     }
   },
@@ -1089,6 +1107,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "min": 1
     }
   },
   "removeLiveQueueItem": {
@@ -1114,6 +1138,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "required": true,
       "min": 1
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "min": 1
     }
   },
   "advanceLiveQueue": {
@@ -1122,6 +1152,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "type": "number",
       "step": 1,
       "required": true,
+      "min": 1
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
       "min": 1
     }
   },
@@ -1135,6 +1171,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "enabled": {
       "name": "enabled"
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "min": 1
     }
   },
   "advanceAutoDj": {
@@ -1207,6 +1249,71 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "name": "enabled"
     }
   },
+  "setStationSlug": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "slug": {
+      "name": "slug",
+      "maxLength": 40
+    }
+  },
+  "createStation": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "name": {
+      "name": "name",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "renameStation": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "name": {
+      "name": "name",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "setCoHost": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "coHostArtistId": {
+      "name": "coHostArtistId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    }
+  },
   "startConnectOnboarding": {},
   "getMyPayoutStatus": {},
   "cashOut": {},
@@ -1225,6 +1332,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "min": 1
     },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
     "submitterName": {
       "name": "submitterName",
       "maxLength": 60
@@ -1236,6 +1349,12 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "type": "number",
       "step": 1,
       "required": true,
+      "min": 1
+    },
+    "stationId": {
+      "name": "stationId",
+      "type": "number",
+      "step": 1,
       "min": 1
     },
     "trackId": {
