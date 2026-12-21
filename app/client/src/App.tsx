@@ -16,6 +16,7 @@ Bot,
 Camera,
 Check,
 ChevronDown,
+Coins,
 Crown,
 Disc3,
 DoorOpen,
@@ -273,7 +274,8 @@ const EMBERS = Array.from({ length: 22 }, (_, i) => ({
 }));
 
 const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"];
-const TIP_PRESETS = [100, 300, 500, 1000, 2000];
+// Majik Token tip amounts, in tokens (tipping is tokens-only).
+const TOKEN_TIP_PRESETS = [5, 10, 25, 50];
 
 // Battle category picker (White, 2026-12-15: "I cant see even a list of
 // nothing") — the category IS the battle category, so all 22 show as a
@@ -591,7 +593,9 @@ function LoginModal({ onClose, onGoSignup, onForgotPassword, notice, onLoggedIn 
       const res = await fetch("/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
+        // The browser's guest id rides along so a guest Majik
+        // Tokens wallet merges into this account in the same pass.
+        body: JSON.stringify({ email: email.trim(), password, voterKey: readVoterKey() }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown; user?: { artistId?: number | null } };
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
@@ -831,7 +835,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
       const res = await fetch("/auth/signup", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password, displayName: displayName.trim() }),
+        body: JSON.stringify({ email: email.trim(), password, displayName: displayName.trim(), voterKey: readVoterKey() }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown; user?: { artistId?: number | null } };
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
@@ -1038,6 +1042,8 @@ function stripeReturnMessage(): string {
         return tr("Payment received — your reel is in line for the front page. Watch your profile for its turn.");
       case "tip":
         return tr("Payment received — thank you for the tip!");
+      case "tokens":
+        return tr("Payment received — your Majik Tokens are in your balance.");
       case "boost":
         return tr("Payment received — your boost is on!");
       case "shop":
@@ -1045,6 +1051,18 @@ function stripeReturnMessage(): string {
     }
   }
   return "";
+}
+
+// The per-browser guest id (the same one battle voting uses), read
+// straight from localStorage: login and signup send it so a guest
+// Majik Tokens wallet held under it merges into the account in the
+// same pass.
+function readVoterKey(): string {
+  try {
+    return localStorage.getItem("mp-voter-id") ?? "";
+  } catch {
+    return "";
+  }
 }
 
 export function App() {
@@ -2235,8 +2253,8 @@ export function App() {
 
       {tipTarget && (
         <TipPanel
-          paymentsEnabled={data?.paymentsEnabled ?? false}
-          tipSplit={data?.tipSplit ?? { artistPercent: 90, platformPercent: 10 }}
+          tokenPlan={data?.tokenPlan ?? { name: "Majik Tokens", buyCentsPerToken: 5, redeemCentsPerToken: 4, packs: [{ tokens: 100, priceCents: 500 }, { tokens: 200, priceCents: 1000 }, { tokens: 400, priceCents: 2000 }], minRedeemTokens: 200, holdDays: 3 }}
+          myTokens={data?.myTokens ?? null}
           signedIn={viewer != null}
           onGoSignup={() => { setTipTarget(null); goToSignup(); }}
           onNeedLogin={() => { setTipTarget(null); openLogin("stay", tr("Sign up free first to keep your tips and badges with you — or log in if you already have an account.")); }}
@@ -2625,9 +2643,14 @@ function PlatformRules() {
       body: tr("Shelf members can rent the front page for 24 hours for $7 — your reel up top for a full day. Rentals run in a line: when one day ends, the next reel in line goes up on its own."),
     },
     {
+      icon: <Coins size={20} />,
+      title: tr("Tipping runs on Majik Tokens"),
+      body: tr("Majik Tokens are their own thing — separate from hosting and separate from the Reel Shelf. Tokens are 5¢ each: grab a pack (100 for $5, 200 for $10, 400 for $20) and tip any artist or host in one tap, during a live show or on their profile — no card at tip time. Artists cash tokens out at 4¢ each, and tokens never expire."),
+    },
+    {
       icon: <BadgeDollarSign size={20} />,
       title: tr("Artists keep 90%"),
-      body: tr("Tips, boosts and shop sales split the same way every time: the artist or host keeps 90%, the platform takes 10%."),
+      body: tr("Boosts and shop sales split the same way every time: the artist or host keeps 90%, the platform takes 10%."),
     },
     {
       icon: <Users size={20} />,
@@ -4889,7 +4912,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "shelf" | "tokens" | "host" | "shows" | "studio" | "review";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -5232,6 +5255,7 @@ function ProfileView({
       { id: "tips", label: tr("Tips"), icon: <BadgeDollarSign size={16} />, owner: true },
       { id: "stats", label: tr("Stats"), icon: <BarChart3 size={16} />, owner: true },
       { id: "shelf", label: tr("Reel Shelf"), icon: <Video size={16} />, owner: true },
+      { id: "tokens", label: tr("Tokens"), icon: <Coins size={16} />, owner: true },
       { id: "host", label: tr("Host"), icon: <RadioTower size={16} />, owner: true },
     );
     if (artist.isHost || artist.isFounder) {
@@ -5666,6 +5690,13 @@ function ProfileView({
         <>
           <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewer?.email} />
           <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("The Reel Shelf is {a}/month for {b} reel slots on your profile. Reels are video clips up to 10 seconds each. Delete and swap reels anytime at no extra charge.", { a: money(data.reelShelfPlan.priceCents), b: data.reelShelfPlan.slots })}</p>
+        </>
+      )}
+
+      {activeTab === "tokens" && isOwnProfile && (
+        <>
+          <TokensSection tokenPlan={data.tokenPlan} myTokens={data.myTokens} paymentsEnabled={data.paymentsEnabled} voterKey={voterKey} />
+          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("Majik Tokens are {a}¢ each and never expire. Artists cash tokens out at {b}¢ each — the 80/20 token split, stated in the open. Tokens are their own thing: separate from hosting, separate from the Reel Shelf.", { a: data.tokenPlan.buyCentsPerToken, b: data.tokenPlan.redeemCentsPerToken })}</p>
         </>
       )}
 
@@ -6465,6 +6496,49 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
 // uses on the Photos tab, so they see how their reels will sit before
 // they pay. Placeholders only — this renders solely inside the
 // no-active-shelf branch of ReelShelfForm, nowhere else.
+// Majik Tokens on the owner's own profile: their spendable balance
+// and the packs. Tokens stand alone here — their own tab, separate
+// from the Host section and the Reel Shelf tab, the same way the
+// shelf stands alone. Tokens received as tips are NOT counted here;
+// they live in Stats → Your Money next to the redeem control.
+function TokensSection({ tokenPlan, myTokens, paymentsEnabled, voterKey }: { tokenPlan: Platform["tokenPlan"]; myTokens: Platform["myTokens"]; paymentsEnabled: boolean; voterKey: string }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const buy = useMutation({
+    mutationFn: (tokens: number) => api.buyTokenPack({ tokens, voterKey }),
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That pack didn't open — try again.")),
+  });
+  return (
+    <div className="mt-8 p-4">
+      <h3 className="font-display text-base">{tr("MAJIK TOKENS")}</h3>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        <span className="font-display text-3xl text-[var(--accent)]">{myTokens?.balance ?? 0}</span>
+        <span className="text-sm font-semibold">{tr("tokens in your balance")}</span>
+      </p>
+      <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Tokens are how tipping works here — tip any artist or host in one tap, during a live show or on their profile. Tokens you get tipped live under Stats → Your Money, where you redeem them.")}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {tokenPlan.packs.map((pack) => (
+          <button
+            key={pack.tokens}
+            type="button"
+            disabled={buy.isPending}
+            onClick={() => buy.mutate(pack.tokens)}
+            className="inline-flex min-h-11 items-center gap-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+          >
+            <Coins size={15} /> {pack.tokens} {tr("tokens —")} {money(pack.priceCents)}
+          </button>
+        ))}
+      </div>
+      {!paymentsEnabled && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Token packs open when Stripe is connected.")}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+    </div>
+  );
+}
+
 function ReelShelfPreview({ slots }: { slots: number }) {
   return (
     <div className="mt-4">
@@ -6805,6 +6879,64 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
 // shows the artist's current state in plain words and offers the one
 // next tap. The founder never connects — his share lands in the
 // platform Stripe account, and he gets that one line instead.
+// Majik Tokens inside Your Money: the artist's OWN token block —
+// pending/available counts and the redeem control, labeled as
+// tokens and nothing else. Tokens stay their own balance until
+// Redeem converts them into the earnings balance above (4¢ each,
+// the 80/20 token split), where they leave through the same Cash
+// out door as everything else.
+function TokenMoneyBlock({ artist, founder }: { artist: Artist; founder: boolean }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const [redeemedCents, setRedeemedCents] = useState<number | null>(null);
+  const tokens = useQuery({
+    queryKey: ["myTokens", artist.id],
+    queryFn: () => api.getMyTokens({}),
+  });
+  const redeem = useMutation({
+    mutationFn: (amount: number) => api.redeemTokens({ amount }),
+    onSuccess: (result) => {
+      setError("");
+      setRedeemedCents(result.amountCents);
+      void queryClient.invalidateQueries({ queryKey: ["myTokens", artist.id] });
+      void queryClient.invalidateQueries({ queryKey: ["myPayoutStatus", artist.id] });
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That redemption didn't go through — try again.")),
+  });
+  const d = tokens.data;
+  if (!d || d.earnedTotal <= 0) return null;
+  return (
+    <div className="mt-5">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("MAJIK TOKENS")}</p>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="font-display text-3xl text-[var(--accent)]">{d.earnedAvailable}</span>
+        <span className="text-sm font-semibold">{tr("tokens ready — worth {a} at 4¢ each", { a: money(d.earnedAvailable * 4) })}</span>
+      </p>
+      {d.earnedPending > 0 && (
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("{a} more tokens still clearing — tokens turn ready 3 days after each tip.", { a: d.earnedPending })}</p>
+      )}
+      {redeemedCents != null && (
+        <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Redeemed — {a} joined your cash-out balance.", { a: money(redeemedCents) })}</p>
+      )}
+      {!founder && d.earnedAvailable >= 200 && (
+        <button
+          type="button"
+          onClick={() => redeem.mutate(d.earnedAvailable)}
+          disabled={redeem.isPending}
+          className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+        >
+          {redeem.isPending ? tr("Redeeming…") : tr("Redeem {a} tokens — {b}", { a: d.earnedAvailable, b: money(d.earnedAvailable * 4) })}
+        </button>
+      )}
+      {!founder && d.earnedAvailable > 0 && d.earnedAvailable < 200 && (
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Redeeming starts at 200 tokens ($8.00) — the rest stays here waiting for you.")}</p>
+      )}
+      {error && <p className="mt-2 text-sm font-semibold text-[#ff8f9d]">{error}</p>}
+    </div>
+  );
+}
+
 function GetPaidSection({ artist }: { artist: Artist }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
@@ -6897,13 +7029,14 @@ function GetPaidSection({ artist }: { artist: Artist }) {
           ) : (
             <p className="mt-1 text-sm text-[var(--dim)]">
               {data.owedCents <= 0
-                ? tr("Nothing to cash out yet — paid tips, boosts and shop sales land here.")
+                ? tr("Nothing to cash out yet — boosts, shop sales and redeemed tokens land here.")
                 : tr("Cash out starts at $1.00 — the rest stays here waiting for you.")}
             </p>
           )}
           <p className="mt-2 text-sm text-[var(--dim)]">{tr("Paid out so far: {a}", { a: money(data.paidOutCents) })}</p>
         </>
       )}
+      <TokenMoneyBlock artist={artist} founder={data?.founder ?? false} />
       {error && <p className="mt-2 text-sm font-semibold text-[#ff8f9d]">{error}</p>}
     </div>
   );
@@ -6916,14 +7049,14 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
   return (
     <div className="mt-8">
       <h3 className="font-display text-lg">{tr("TIPS YOU'VE RECEIVED")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("You keep")} {tipSplit.artistPercent}{tr("% of every tip — the platform takes")} {tipSplit.platformPercent}{tr("%. Only you see this.")}</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Tips land as Majik Tokens now — your token counts and redeeming live under Stats → Your Money. The money tips below are the ones already on record, split as they were recorded. Only you see this.")}</p>
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 text-sm">
         <span><span className="font-display text-lg">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("Tipped total")}</span></span>
         <span><span className="font-display text-lg text-[var(--accent)]">{money(kept)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("You keep (")}{tipSplit.artistPercent}%)</span></span>
         <span><span className="font-display text-lg">{mine.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{pluralNoun(mine.length, "Tip", "Tips")}</span></span>
       </div>
       {mine.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No tips yet. When a listener tips you or one of your tracks, it shows up here with its split.")}</p>
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No money tips on record. Tips arrive as Majik Tokens now — see Stats → Your Money.")}</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {mine.map((tip) => (
@@ -10453,54 +10586,62 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   );
 }
 
-function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled, tipSplit, signedIn, onGoSignup, onNeedLogin }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean; tipSplit: Platform["tipSplit"]; signedIn?: boolean; onGoSignup?: () => void; onNeedLogin?: () => void }) {
+function TipPanel({ artist, track, voterKey, defaultName, onClose, tokenPlan, myTokens, signedIn, onGoSignup, onNeedLogin }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; tokenPlan: Platform["tokenPlan"]; myTokens: Platform["myTokens"]; signedIn?: boolean; onGoSignup?: () => void; onNeedLogin?: () => void }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState(defaultName);
-  const [amount, setAmount] = useState<number>(500);
   const [custom, setCustom] = useState("");
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sentAmount, setSentAmount] = useState<number | null>(null);
+  const [balanceAfter, setBalanceAfter] = useState<number | null>(null);
 
-  const customCents = custom.trim() ? Math.round(Number(custom) * 100) : NaN;
-  const finalCents = custom.trim() ? customCents : amount;
-  const platformFeeCents = Number.isFinite(finalCents) && finalCents > 0 ? Math.round(finalCents * (tipSplit.platformPercent / 100)) : 0;
-  const artistShareCents = Number.isFinite(finalCents) && finalCents > 0 ? finalCents - platformFeeCents : 0;
+  const balance = balanceAfter ?? myTokens?.balance ?? 0;
+  const customAmount = custom.trim() ? Math.trunc(Number(custom)) : NaN;
 
-  const send = useMutation({
-    mutationFn: () =>
-      api.sendTip({
+  const tip = useMutation({
+    mutationFn: (amount: number) =>
+      api.sendTokenTip({
         artistId: artist.id,
-        trackId: track?.id ?? null,
-        tipperName: name.trim(),
-        amountCents: finalCents,
-        message: message.trim(),
+        amount,
+        tipperName: signedIn ? undefined : name.trim(),
         voterKey,
       }),
     onSuccess: (result) => {
-      if (goToCheckout(result.checkoutUrl)) return;
-      setSent(true);
+      setBalanceAfter(result.balance);
+      setSentAmount(result.amount);
+      setError("");
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That tip didn't go through.")),
   });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!name.trim()) {
+  const buy = useMutation({
+    mutationFn: (tokens: number) => api.buyTokenPack({ tokens, voterKey }),
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That pack didn't open — try again.")),
+  });
+
+  const nameReady = signedIn || name.trim().length > 0;
+  const tapPreset = (amount: number) => {
+    if (!nameReady) {
       setError(tr("Put your name on it so the artist knows who showed love."));
       return;
     }
-    if (!Number.isFinite(finalCents) || finalCents < 50) {
-      setError(tr("Tips start at $0.50."));
+    setError("");
+    tip.mutate(amount);
+  };
+  const sendCustom = () => {
+    if (!nameReady) {
+      setError(tr("Put your name on it so the artist knows who showed love."));
       return;
     }
-    if (finalCents > 100_000) {
-      setError(tr("Tips top out at $1,000 here."));
+    if (!Number.isFinite(customAmount) || customAmount < 1) {
+      setError(tr("Tips start at 1 token."));
       return;
     }
     setError("");
-    send.mutate();
+    tip.mutate(customAmount);
   };
 
   return (
@@ -10515,73 +10656,76 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <X size={20} /> {tr("Close")}
           </button>
         </div>
-        {sent ? (
+        {sentAmount != null ? (
           <div className="py-6 text-center">
-            <BadgeDollarSign size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{tr("Tip recorded —")} {money(finalCents)} {tr("for")} {artist.name}.</p>
-            <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("keeps ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{money(artistShareCents)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{money(platformFeeCents)}</span></p>
-              <p className="mt-2 border-t pt-2 flex justify-between"><span>{tr("Total tip")}</span><span className="font-bold">{money(finalCents)}</span></p>
+            <Coins size={36} className="mx-auto text-[var(--accent)]" />
+            <p className="mt-3 font-semibold">{tr("You tipped {a} Majik Tokens to {b}.", { a: sentAmount, b: artist.name })}</p>
+            <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your balance: {a} tokens", { a: balance })}</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button type="button" onClick={() => setSentAmount(null)} className="px-4 py-2 text-sm font-semibold">
+                {tr("Tip more")}</button>
+              <button type="button" onClick={onClose} className="px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                {tr("Done")}</button>
             </div>
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's in the platform ledger now with the split locked in. Payouts go live when Stripe is connected.")}</p>
-            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-              {tr("Done")}</button>
           </div>
         ) : (
-          <form onSubmit={submit} className="mt-4">
-            {!signedIn && onGoSignup ? (
-              <div className="mb-3">
-                <p className="text-sm font-bold">{tr("Sign up free first to keep your tips and badges with you.")}</p>
-                <p className="mt-1 flex flex-wrap gap-2">
-                  <button type="button" onClick={onGoSignup} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Create my free profile")}</button>
-                  {onNeedLogin && <button type="button" onClick={onNeedLogin} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">{tr("Log in")}</button>}
-                  <span className="inline-flex min-h-11 items-center px-1 py-2 text-sm text-[var(--dim)]">{tr("or tip as guest below")}</span>
-                </p>
+          <div className="mt-4">
+            <p className="text-sm text-[var(--dim)]">{tr("Tipping runs on Majik Tokens — one tap, no card. Tokens are {a}¢ each, and {b} cashes them out at {c}¢ each.", { a: tokenPlan.buyCentsPerToken, b: artist.name, c: tokenPlan.redeemCentsPerToken })}</p>
+            <p className="mt-2 text-sm font-semibold">{tr("Your balance: {a} tokens", { a: balance })}</p>
+            {!signedIn && (
+              <div className="mt-3">
+                <label htmlFor="tip-name" className="text-sm font-medium">{tr("Your name")}</label>
+                <input id="tip-name" {...FIELDS.sendTokenTip.tipperName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
               </div>
-            ) : (
-              <p className="mb-3 text-sm text-[var(--dim)]">{tr("No account needed to tip. Sign up free anytime to keep your name and badges.")}</p>
             )}
-            <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Tip amount")}>
-              {TIP_PRESETS.map((cents) => (
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={tr("Tip amount in tokens")}>
+              {TOKEN_TIP_PRESETS.map((tokens) => (
                 <button
-                  key={cents}
+                  key={tokens}
                   type="button"
-                  aria-pressed={!custom.trim() && amount === cents}
-                  onClick={() => {
-                    setAmount(cents);
-                    setCustom("");
-                  }}
-                  className={` px-4 py-2 text-sm font-bold ${!custom.trim() && amount === cents ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--text)]"}`}
+                  disabled={tip.isPending}
+                  onClick={() => tapPreset(tokens)}
+                  className="inline-flex min-h-11 items-center gap-1 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
                 >
-                  {money(cents)}
+                  <Coins size={15} /> {tokens}
                 </button>
               ))}
             </div>
-            <div className="mt-3">
-              <label htmlFor="tip-custom" className="text-sm font-medium">{tr("Or your own amount ($)")}</label>
-              <input id="tip-custom" type="text" inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} onBlur={() => setCustom((v) => normalizePriceInput(v))} placeholder="e.g. 7" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            <div className="mt-3 flex gap-2">
+              <input id="tip-custom-tokens" type="text" inputMode="numeric" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={tr("Or your own amount (tokens)")} aria-label={tr("Or your own amount (tokens)")} className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              <button type="button" disabled={tip.isPending} onClick={sendCustom} className="shrink-0 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+                {tip.isPending ? tr("Sending…") : tr("Send")}</button>
             </div>
-            <div className="mt-3">
-              <label htmlFor="tip-name" className="text-sm font-medium">{tr("Your name")}</label>
-              <input id="tip-name" {...FIELDS.sendTip.tipperName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
-            </div>
-            <div className="mt-3">
-              <label htmlFor="tip-message" className="text-sm font-medium">{tr("Message (optional)")}</label>
-              <input id="tip-message" {...FIELDS.sendTip.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Keep pushing…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </div>
-            <div aria-label={tr("Tip split")} className="mt-3 px-3 py-2.5 text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("gets ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(platformFeeCents) : "—"}</span></p>
-            </div>
+            {balance < 50 && (
+              <div className="mt-4">
+                <p className="text-sm font-medium">{tr("Get tokens")}</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {tokenPlan.packs.map((pack) => (
+                    <button
+                      key={pack.tokens}
+                      type="button"
+                      disabled={buy.isPending}
+                      onClick={() => buy.mutate(pack.tokens)}
+                      className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold disabled:opacity-50"
+                    >
+                      {pack.tokens} {tr("tokens —")} {money(pack.priceCents)}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-[var(--dim)]">{tr("Secure checkout by Stripe — tokens land when the payment confirms.")}</p>
+              </div>
+            )}
+            {!signedIn && (
+              <p className="mt-4 text-sm text-[var(--dim)]">{tr("Tokens live in this browser until you join — joining moves them to your account.")}</p>
+            )}
+            {!signedIn && onGoSignup && (
+              <p className="mt-1 flex flex-wrap gap-2">
+                <button type="button" onClick={onGoSignup} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Create my free profile")}</button>
+                {onNeedLogin && <button type="button" onClick={onNeedLogin} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">{tr("Log in")}</button>}
+              </p>
+            )}
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
-            <div className="sticky bottom-0 -mx-5 mt-4 bg-[#1d1029] px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2">
-              <button type="submit" disabled={send.isPending} className="w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
-              </button>
-            </div>
-          </form>
+          </div>
         )}
       </div>
     </div>

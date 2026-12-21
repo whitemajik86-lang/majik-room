@@ -47,7 +47,7 @@ import { z } from "zod";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema";
-import { Actions, advanceDueAutoDjSessions, ensureWeeklyWinners, handleStripeEvent } from "./actions";
+import { Actions, advanceDueAutoDjSessions, claimGuestTokens, ensureWeeklyWinners, handleStripeEvent } from "./actions";
 import { paymentsEnabled, verifyStripeWebhook } from "./stripe";
 import { BlobStore } from "./blobs";
 import { runMigrations } from "./migrate";
@@ -230,10 +230,15 @@ async function main(): Promise<void> {
     email: z.string().min(3).max(120),
     password: z.string().min(8).max(200),
     displayName: z.string().trim().min(1).max(80),
+    // The browser's guest identity (same id as guest voting): a
+    // guest Majik Tokens wallet under it merges into the new
+    // account in this same pass.
+    voterKey: z.string().trim().max(80).optional(),
   });
   const logInBody = z.object({
     email: z.string().min(3).max(120),
     password: z.string().min(1).max(200),
+    voterKey: z.string().trim().max(80).optional(),
   });
   const setSessionCookie = (res: Response, token: string, req: Request) => {
     const secure = req.secure ? "; Secure" : "";
@@ -255,6 +260,9 @@ async function main(): Promise<void> {
     try {
       const user = await signUpUser(db, parsed.data);
       const session = await createSession(db, user.id);
+      // Guest token wallet merge, in the same pass: tokens this
+      // browser held as a guest are the account's now.
+      await claimGuestTokens(db as unknown as Parameters<typeof claimGuestTokens>[0], user.id, parsed.data.voterKey);
       setSessionCookie(res, session.token, req);
       // A new account means a new artist profile — drop cached payloads
       // so the next front-page load shows them.
@@ -274,6 +282,8 @@ async function main(): Promise<void> {
     try {
       const user = await logInUser(db, parsed.data);
       const session = await createSession(db, user.id);
+      // Same guest token wallet merge as signup.
+      await claimGuestTokens(db as unknown as Parameters<typeof claimGuestTokens>[0], user.id, parsed.data.voterKey);
       setSessionCookie(res, session.token, req);
       res.json({ user });
     } catch (err) {

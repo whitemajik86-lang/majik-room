@@ -498,7 +498,19 @@ export const FIELDS: ActionFields<typeof Actions> = {
   "clearSpotlight": {},
   "getStorageUsage": {},
   "cleanupOrphanBlobs": {},
-  "sendTip": {
+  "buyTokenPack": {
+    "tokens": {
+      "name": "tokens",
+      "type": "number",
+      "step": 1,
+      "required": true
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
+    }
+  },
+  "sendTokenTip": {
     "artistId": {
       "name": "artistId",
       "type": "number",
@@ -506,33 +518,31 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "min": 1
     },
-    "trackId": {
-      "name": "trackId",
+    "amount": {
+      "name": "amount",
       "type": "number",
       "step": 1,
-      "min": 1
+      "required": true,
+      "min": 1,
+      "max": 100000
     },
     "tipperName": {
       "name": "tipperName",
-      "minLength": 1,
-      "required": true,
       "maxLength": 60
-    },
-    "amountCents": {
-      "name": "amountCents",
-      "type": "number",
-      "step": 1,
-      "required": true,
-      "min": 50,
-      "max": 100000
-    },
-    "message": {
-      "name": "message",
-      "maxLength": 300
     },
     "voterKey": {
       "name": "voterKey",
       "maxLength": 80
+    }
+  },
+  "getMyTokens": {},
+  "redeemTokens": {
+    "amount": {
+      "name": "amount",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
     }
   },
   "sendBoost": {

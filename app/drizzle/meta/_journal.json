@@ -330,6 +330,13 @@
       "when": 1797993600000,
       "tag": "0047_battle_crowns",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1798084800000,
+      "tag": "0048_majik_tokens",
+      "breakpoints": true
     }
   ]
 }
