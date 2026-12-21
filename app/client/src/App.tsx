@@ -2061,31 +2061,6 @@ export function App() {
           />
         )}
 
-        {!authView && tab === "listen" && data?.latestCrown && (
-          <LatestCrownLine
-            crown={data.latestCrown}
-            track={tracks.find((t) => t.id === data.latestCrown!.trackId) ?? null}
-            isCurrent={currentId === data.latestCrown.trackId}
-            playing={playing}
-            onPlay={playTrack}
-            onSeeArtist={(artistId) => openProfile(artistId)}
-          />
-        )}
-
-        {!authView && tab === "listen" && data?.featuredBattle && (
-          <FeaturedBattleSection
-            battle={data.featuredBattle}
-            voteGoal={data.battleVoteGoal}
-            tracks={tracks}
-            voterKey={voterKey}
-            viewerArtistId={viewer?.artistId ?? null}
-            signedIn={viewer != null}
-            currentId={currentId}
-            playing={playing}
-            onPlay={playTrack}
-          />
-        )}
-
         {!authView && tab === "listen" && <AiMusicSign />}
 
         {!authView && tab === "listen" && <PlatformRules />}
@@ -2146,6 +2121,8 @@ export function App() {
             signedIn={viewer != null}
             viewerArtistId={viewer?.artistId ?? null}
             battles={data.battles}
+            battleOfTheDay={data.battleOfTheDay}
+            latestCrown={data.latestCrown}
             weeklyCharts={data.weeklyCharts}
             artists={data.artists}
             listenerName={listenerName}
@@ -2702,7 +2679,7 @@ function PlatformRules() {
     {
       icon: <Swords size={20} />,
       title: tr("Battle of the Songs"),
-      body: tr("First song to 10 votes wins and stays champion — and the next battle starts right away, so a battle is always running. The winner takes the Crown Board, a day of front-page glory and Auto DJ priority, and the fans who called it get named. Win 5 battles in a row and you get a free host month, granted by the founder."),
+      body: tr("First song to 10 votes wins and stays champion — and the next battle starts right away, so a battle is always running. The day's most-voted fight runs as Battle of the Day in the Battles tab. The winner takes the Crown Board, a day in the Latest Crown line and Auto DJ priority, and the fans who called it get named. Win 5 battles in a row and you get a free host month, granted by the founder."),
     },
     {
       icon: <User size={20} />,
@@ -2856,9 +2833,9 @@ function PremiumSpotSection({
 }
 
 // Latest crown: for 24 hours after a battle crowns a winner, the
-// front page names the winning song and artist here (the server only
-// sends it inside that window). One line — the full record lives on
-// the Crown Board in the Battles tab.
+// Battles tab names the winning song and artist here, right by the
+// Crown Board (the server only sends it inside that window). One
+// line — the full record lives on the Crown Board below it.
 function LatestCrownLine({
   crown,
   track,
@@ -2893,12 +2870,14 @@ function LatestCrownLine({
   );
 }
 
-// Featured Battle: ONE crown fight, front and center on the front
-// page — the active battle with the most votes on the platform right
-// now (the server picks it). Voting here is the same vote as in the
-// Battles tab, same rules. Only renders while a battle is active;
-// with songs opted in across the platform that is effectively always.
-function FeaturedBattleSection({
+// Battle of the Day: ONE crown fight showcased at the top of the
+// Battles tab — the active battle with the most votes cast today
+// (the server picks it, one pick per calendar day). Battles used to
+// sit on the front page; White moved them home to the Battles tab
+// (2026-12-21). Voting here is the same vote as any matchup below,
+// same rules. Only renders while a battle is active; with songs
+// opted in across the platform that is effectively always.
+function BattleOfTheDaySection({
   battle,
   voteGoal,
   tracks,
@@ -2920,11 +2899,11 @@ function FeaturedBattleSection({
   onPlay: (t: Track) => void;
 }) {
   return (
-    <section aria-label={tr("Featured battle")} className="pt-8">
+    <section aria-label={tr("Battle of the day")} className="pt-8">
       <h2 className="font-display flex items-center gap-2 text-xl sm:text-2xl">
-        <Swords size={20} className="shrink-0 text-[var(--accent)]" /> {tr("FEATURED BATTLE")}
+        <Swords size={20} className="shrink-0 text-[var(--accent)]" /> {tr("BATTLE OF THE DAY")}
       </h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("One crown fight, front and center — every vote moves it.")}</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("The day's most-voted crown fight — one showcase, right here in Battles.")}</p>
       <BattleMatchup
         viewerArtistId={viewerArtistId}
         guest={!signedIn}
@@ -6749,6 +6728,75 @@ function PimpAssetRow({
   );
 }
 
+// The built-in color palette for the Pimp My Room color rows. A
+// color VALUE is a setting, not furniture — the member taps one and
+// the preview repaints on the spot, or dials in their own hex below.
+// The row always says what the color PAINTS, in plain words, so
+// nobody has to guess what a picker is for.
+const PIMP_COLOR_SWATCHES: string[] = [
+  "#ff5a1f", // Majik orange
+  "#ff3b30", // red
+  "#ffcc00", // gold
+  "#34c759", // green
+  "#22d3ee", // cyan
+  "#3b82f6", // blue
+  "#a855f7", // purple
+  "#ec4899", // pink
+  "#ffffff", // white
+  "#c9c9d1", // silver
+];
+
+function PimpColorRow({
+  id,
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const current = value.trim().toLowerCase();
+  return (
+    <div className="py-2">
+      <p className="text-sm font-semibold"><label htmlFor={id}>{label}</label></p>
+      {hint && <p className="mt-0.5 text-xs text-[var(--dim)]">{hint}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={label}>
+        {PIMP_COLOR_SWATCHES.map((c) => {
+          const picked = current === c;
+          return (
+            <button
+              key={c}
+              type="button"
+              aria-label={tr("Paint it {a}", { a: c })}
+              aria-pressed={picked}
+              onClick={() => onChange(c)}
+              className="h-10 w-10 shrink-0 rounded-full border border-black/50"
+              style={{ backgroundColor: c, boxShadow: picked ? `0 0 0 2px var(--bg), 0 0 0 4.5px ${c}` : undefined }}
+            />
+          );
+        })}
+        <button
+          type="button"
+          aria-pressed={current === ""}
+          onClick={() => onChange("")}
+          className={`inline-flex min-h-10 items-center px-2 text-sm font-semibold ${current === "" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : ""}`}
+        >
+          {tr("No color")}
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-[var(--dim)]">{tr("Or your own color:")}</span>
+        <input id={id} type="color" value={/^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : "#ff5a1f"} onChange={(e) => onChange(e.target.value)} className="h-10 w-12 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
+        <input aria-label={tr("{a} hex", { a: label })} value={value} onChange={(e) => onChange(e.target.value)} placeholder="#ff5a1f" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+      </div>
+    </div>
+  );
+}
+
 const PIMP_SECTION_LABELS: { id: string; label: string }[] = [
   { id: "songs", label: "Songs" },
   { id: "shop", label: "Shop" },
@@ -6799,7 +6847,7 @@ function PimpMyRoomForm({
   const checkout = useEmbeddedCheckout();
 
   const room = myPimpRoom ?? {
-    profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [] as string[], profileSongTrackId: null, confirmed: false, dirty: false, liveHasContent: false },
+    profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [] as string[], profileSongTrackId: null, tipPhotoUrl: null, confirmed: false, dirty: false, liveHasContent: false },
     station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
   };
 
@@ -6848,7 +6896,7 @@ function PimpMyRoomForm({
   });
 
   const uploadAsset = useMutation({
-    mutationFn: async ({ slot, file }: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio"; file: File }) => {
+    mutationFn: async ({ slot, file }: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "tipPhoto" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio"; file: File }) => {
       const encoded = await fileToBase64(file);
       return api.uploadPimpAsset({ artistId: artist.id, slot, file: encoded });
     },
@@ -6857,7 +6905,7 @@ function PimpMyRoomForm({
   });
 
   const deleteAsset = useMutation({
-    mutationFn: (args: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio"; decalIndex?: number }) =>
+    mutationFn: (args: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "tipPhoto" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio"; decalIndex?: number }) =>
       api.deletePimpAsset({ artistId: artist.id, slot: args.slot, decalIndex: args.decalIndex }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't remove that.")),
@@ -7057,6 +7105,7 @@ function PimpMyRoomForm({
             <div className="flex items-center gap-2">
               <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
               <span className="font-display min-w-0 break-words text-base" style={accentColor.trim() ? { color: accentColor.trim() } : undefined}>{artist.name}</span>
+              <span className="ml-auto inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-bold" style={accentColor.trim() ? { color: accentColor.trim(), borderColor: accentColor.trim() } : undefined}>{tr("TIP")}</span>
             </div>
             {room.profile.decalUrls.length > 0 && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -7071,7 +7120,13 @@ function PimpMyRoomForm({
                 {tr("Featured song:")} <span className="font-semibold">{featuredSongTitle}</span>
               </p>
             )}
-            {!room.profile.backgroundUrl && !room.profile.bannerUrl && room.profile.decalUrls.length === 0 && !featuredSongTitle && (
+            {room.profile.tipPhotoUrl && (
+              <p className="mt-2 flex items-center gap-2">
+                <img src={room.profile.tipPhotoUrl} alt="" className="max-h-10 w-auto rounded object-contain" />
+                <span className="text-xs text-[var(--dim)]">{tr("Your tip photo — it shows when someone opens tips on your profile.")}</span>
+              </p>
+            )}
+            {!room.profile.backgroundUrl && !room.profile.bannerUrl && room.profile.decalUrls.length === 0 && !featuredSongTitle && !room.profile.tipPhotoUrl && (
               <p className="mt-2 text-sm text-[var(--dim)]">{tr("The plain standard look — no pieces set yet.")}</p>
             )}
           </div>
@@ -7080,6 +7135,7 @@ function PimpMyRoomForm({
         <div className="mt-2 divide-y divide-[var(--border)]/60">
           <PimpAssetRow label={tr("Banner art")} url={room.profile.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBanner" })} />
           <PimpAssetRow label={tr("Background picture")} url={room.profile.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBackground" })} />
+          <PimpAssetRow label={tr("Tip photo — shows when someone opens tips on your profile")} url={room.profile.tipPhotoUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "tipPhoto", file: f })} onRemove={() => deleteAsset.mutate({ slot: "tipPhoto" })} />
           <PimpAssetRow label={tr("Add a decal / graphic")} url={null} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileDecal", file: f })} />
         </div>
         {room.profile.decalUrls.length > 0 && (
@@ -7106,13 +7162,13 @@ function PimpMyRoomForm({
             </div>
             <p className="mt-1 text-xs text-[var(--dim)]">{tr("Your featured song sits at the top of your Songs with its own play button — visitors tap play; nothing ever starts on its own.")}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 py-2">
-            <span className="min-w-32 flex-1 text-sm font-semibold"><label htmlFor="pimp-accent">{tr("Accent color (your name)")}</label></span>
-            <span className="flex min-w-44 flex-1 items-center gap-2">
-              <input id="pimp-accent" type="color" value={/^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : "#ff5a1f"} onChange={(e) => setAccentColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-              <input aria-label={tr("Accent color hex")} value={accentColor} onChange={(e) => setAccentColor(e.target.value)} placeholder="#ff5a1f" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </span>
-          </div>
+          <PimpColorRow
+            id="pimp-accent"
+            label={tr("Accent color — paints your name and your buttons")}
+            hint={tr("Tap a color and watch your name and the TIP button in the preview above repaint. Nothing goes public until you Confirm.")}
+            value={accentColor}
+            onChange={setAccentColor}
+          />
           <div className="py-2">
             <p className="text-sm font-semibold">{tr("Section order on your profile")}</p>
             <ul className="mt-1 space-y-1">
@@ -7166,22 +7222,21 @@ function PimpMyRoomForm({
             <input id="pimp-welcome" {...FIELDS.savePimpSettings.welcomeLine} value={welcomeLine} onChange={(e) => setWelcomeLine(e.target.value)} placeholder={tr("Welcome to my station…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
           <div className="py-2">
-            <p className="text-sm font-semibold">{tr("Chat colors")}</p>
+            <p className="text-sm font-semibold">{tr("Chat colors — paint your name and your messages in your live room")}</p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Tap a color and watch the preview line above repaint — your name in the first color, your words in the second. Nothing goes public until you Confirm.")}</p>
             <div className="mt-1 grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="pimp-chat-name-color" className="text-sm font-medium">{tr("Your chat name color")}</label>
-                <span className="mt-1 flex items-center gap-2">
-                  <input id="pimp-chat-name-color" type="color" value={/^#[0-9a-fA-F]{6}$/.test(chatNameColor) ? chatNameColor : "#ffffff"} onChange={(e) => setChatNameColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-                  <input aria-label={tr("Chat name color hex")} value={chatNameColor} onChange={(e) => setChatNameColor(e.target.value)} placeholder="#ffffff" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-                </span>
-              </div>
-              <div>
-                <label htmlFor="pimp-chat-text-color" className="text-sm font-medium">{tr("Your chat text color")}</label>
-                <span className="mt-1 flex items-center gap-2">
-                  <input id="pimp-chat-text-color" type="color" value={/^#[0-9a-fA-F]{6}$/.test(chatTextColor) ? chatTextColor : "#d8d8dc"} onChange={(e) => setChatTextColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-                  <input aria-label={tr("Chat text color hex")} value={chatTextColor} onChange={(e) => setChatTextColor(e.target.value)} placeholder="#d8d8dc" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-                </span>
-              </div>
+              <PimpColorRow
+                id="pimp-chat-name-color"
+                label={tr("Your name")}
+                value={chatNameColor}
+                onChange={setChatNameColor}
+              />
+              <PimpColorRow
+                id="pimp-chat-text-color"
+                label={tr("Your messages")}
+                value={chatTextColor}
+                onChange={setChatTextColor}
+              />
             </div>
           </div>
         </div>
@@ -7729,6 +7784,9 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
     <div className="mt-8">
       <h3 className="font-display text-lg">{tr("TIPS YOU'VE RECEIVED")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("You keep")} {tipSplit.artistPercent}{tr("% of every tip — the platform takes")} {tipSplit.platformPercent}{tr("%. Only you see this.")}</p>
+      {artist.pimpProfile?.tipPhotoUrl && (
+        <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="mt-3 max-h-56 w-full rounded-[var(--radius)] object-cover" />
+      )}
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 text-sm">
         <span><span className="font-display text-lg">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("Tipped total")}</span></span>
         <span><span className="font-display text-lg text-[var(--accent)]">{money(kept)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("You keep (")}{tipSplit.artistPercent}%)</span></span>
@@ -11406,6 +11464,9 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <X size={20} /> {tr("Close")}
           </button>
         </div>
+        {artist.pimpProfile?.tipPhotoUrl && (
+          <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="mt-4 max-h-48 w-full rounded-[var(--radius)] object-cover" />
+        )}
         {sent ? (
           <div className="py-6 text-center">
             <BadgeDollarSign size={36} className="mx-auto text-[var(--accent)]" />
@@ -12557,6 +12618,8 @@ function BattlesTab({
   signedIn,
   viewerArtistId,
   battles,
+  battleOfTheDay,
+  latestCrown,
   weeklyCharts,
   artists,
   listenerName,
@@ -12579,6 +12642,8 @@ function BattlesTab({
   signedIn: boolean;
   viewerArtistId: number | null;
   battles: Battle[];
+  battleOfTheDay: Battle | null;
+  latestCrown: LatestCrown | null;
   weeklyCharts: WeeklyCharts;
   artists: Artist[];
   listenerName: string;
@@ -12625,10 +12690,24 @@ function BattlesTab({
         <MousePointerClick size={18} className="shrink-0" /> {tr("TAP TO VOTE under the song you ride for.")}</p>
       <HowItWorks lead={tr("Want your song in a battle? Profile → your song → Change category → battles on.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it in the same moment, so a battle is always running. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")} {tr("Winning puts the song on the Crown Board below, gives it front-page glory and Auto DJ priority for 24 hours — and if you voted for the winner, your name goes up with it: you called it.")}</p>
+        {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it in the same moment, so a battle is always running. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")} {tr("Winning puts the song on the Crown Board below and in the Latest Crown line, and gives it Auto DJ priority for 24 hours — and if you voted for the winner, your name goes up with it: you called it.")}</p>
       </HowItWorks>
 
       <p className="mt-3 text-sm text-[var(--dim)]">{countLabel(stats.activeBattleCount, "{a} battle live", "{a} battles live")} · {countLabel(stats.battleVoteCount, "{a} vote cast", "{a} votes cast", { a: stats.battleVoteCount.toLocaleString(currentLocale()) })} · {tr("{a} decided", { a: stats.battlesDecidedCount })}</p>
+
+      {battleOfTheDay && (
+        <BattleOfTheDaySection
+          battle={battleOfTheDay}
+          voteGoal={voteGoal}
+          tracks={tracks}
+          voterKey={voterKey}
+          viewerArtistId={viewerArtistId}
+          signedIn={signedIn}
+          currentId={currentId}
+          playing={playing}
+          onPlay={onPlay}
+        />
+      )}
 
       <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE OR COLD — THIS WEEK")}</h3>
       <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate FIRE or COLD while a song plays — in a live queue or anywhere you listen, no account needed. Monday to Sunday, Central time.")}</p>
@@ -12754,6 +12833,17 @@ function BattlesTab({
         })}
       </ul>
       </ThinSection>
+
+      {latestCrown && (
+        <LatestCrownLine
+          crown={latestCrown}
+          track={tracks.find((t) => t.id === latestCrown.trackId) ?? null}
+          isCurrent={currentId === latestCrown.trackId}
+          playing={playing}
+          onPlay={onPlay}
+          onSeeArtist={onOpenArtist}
+        />
+      )}
 
       <ThinSection title={tr("CROWN BOARD")} icon={<Crown size={18} className="text-[var(--accent)]" />}>
       {crowns.length === 0 ? (

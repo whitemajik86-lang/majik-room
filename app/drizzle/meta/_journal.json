@@ -344,6 +344,13 @@
       "when": 1798176000000,
       "tag": "0049_premium_pimp_my_room",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798262400000,
+      "tag": "0050_pimp_tip_photo",
+      "breakpoints": true
     }
   ]
 }

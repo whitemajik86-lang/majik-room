@@ -365,6 +365,11 @@ export const pimpRooms = sqliteTable(
     profileAccentColor: text("profile_accent_color").notNull().default(""),
     profileSectionOrder: text("profile_section_order").notNull().default("[]"),
     profileSongTrackId: integer("profile_song_track_id"),
+    // The tip photo (2026-12-21): one member-uploaded photo that
+    // shows where tips happen — the artist's Tips tab and the
+    // visitor tip dialog. Draft column; the live snapshot rides
+    // profile_live_json like every other profile piece.
+    profileTipPhotoKey: text("profile_tip_photo_key"),
     // Station surface draft (Host Premium).
     stationBgKey: text("station_bg_key"),
     stationBannerKey: text("station_banner_key"),

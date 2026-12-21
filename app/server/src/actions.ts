@@ -522,6 +522,9 @@ const pimpProfileOut = z.object({
   accentColor: z.string(),
   sectionOrder: z.array(z.string()),
   profileSongTrackId: z.number().nullable(),
+  // The tip photo: shows at the top of the artist's Tips tab and in
+  // the visitor tip dialog — the two places tips happen.
+  tipPhotoUrl: z.string().nullable(),
 });
 
 // The confirmed, live Pimp My Room station setup — public like the
@@ -736,6 +739,7 @@ const myPimpRoomOut = z.object({
     accentColor: z.string(),
     sectionOrder: z.array(z.string()),
     profileSongTrackId: z.number().nullable(),
+    tipPhotoUrl: z.string().nullable(),
     confirmed: z.boolean(),
     dirty: z.boolean(),
     liveHasContent: z.boolean(),
@@ -1402,12 +1406,13 @@ const platformResponse = z.object({
   battles: z.array(battleOut),
   battleResults: z.array(battleResultOut),
   // Battle upgrade (White, 2026-12-20): the Crown Board (latest
-  // crowns, most recent first), the ONE featured battle for the front
-  // page (the active battle with the most votes — null only when no
-  // category has two opted-in songs to run), and the latest crown
-  // while its 24-hour spoils window is open (null outside it).
+  // crowns, most recent first), the latest crown while its 24-hour
+  // spoils window is open (null outside it), and — since 2026-12-21,
+  // when battles came OFF the front page — the BATTLE OF THE DAY for
+  // the Battles tab: the active battle with the most votes cast
+  // today (America/Chicago), null only when no battle is active.
   battleCrowns: z.array(battleCrownOut),
-  featuredBattle: battleOut.nullable(),
+  battleOfTheDay: battleOut.nullable(),
   latestCrown: z
     .object({
       trackId: z.number(),
@@ -1917,6 +1922,7 @@ interface PimpProfileSetup {
   accentColor: string;
   sectionOrder: string[];
   songTrackId: number | null;
+  tipPhotoKey: string | null;
 }
 interface PimpStationSetup {
   bgKey: string | null;
@@ -1947,6 +1953,7 @@ function profileDraftSetup(row: PimpRoomRow): PimpProfileSetup {
     accentColor: row.profileAccentColor,
     sectionOrder: parseStringArray(row.profileSectionOrder),
     songTrackId: row.profileSongTrackId,
+    tipPhotoKey: row.profileTipPhotoKey,
   };
 }
 function stationDraftSetup(row: PimpRoomRow): PimpStationSetup {
@@ -1971,6 +1978,7 @@ function parseProfileLive(raw: string | null): PimpProfileSetup | null {
       accentColor: typeof p.accentColor === "string" ? p.accentColor : "",
       sectionOrder: Array.isArray(p.sectionOrder) ? p.sectionOrder.filter((x): x is string => typeof x === "string") : [],
       songTrackId: typeof p.songTrackId === "number" ? p.songTrackId : null,
+      tipPhotoKey: typeof p.tipPhotoKey === "string" ? p.tipPhotoKey : null,
     };
   } catch {
     return null;
@@ -1995,7 +2003,7 @@ function parseStationLive(raw: string | null): PimpStationSetup | null {
 }
 
 function hasProfileDraftContent(s: PimpProfileSetup): boolean {
-  return s.bgKey != null || s.bannerKey != null || s.decalKeys.length > 0 || s.accentColor !== "" || s.sectionOrder.length > 0 || s.songTrackId != null;
+  return s.bgKey != null || s.bannerKey != null || s.decalKeys.length > 0 || s.accentColor !== "" || s.sectionOrder.length > 0 || s.songTrackId != null || s.tipPhotoKey != null;
 }
 function hasStationDraftContent(s: PimpStationSetup): boolean {
   return s.bgKey != null || s.bannerKey != null || s.alertGraphicKey != null || s.stingKey != null || s.chatNameColor !== "" || s.chatTextColor !== "" || s.welcomeLine !== "";
@@ -2962,6 +2970,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       accentColor: live.accentColor,
       sectionOrder: live.sectionOrder,
       profileSongTrackId: live.songTrackId,
+      tipPhotoUrl: live.tipPhotoKey ? await ctx.blobs.getUrl(live.tipPhotoKey) : null,
     };
   };
   const pimpStationFor = async (artistId: number): Promise<z.infer<typeof pimpStationOut> | null> => {
@@ -3385,39 +3394,51 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     crownedAt: c.crownedAt.toISOString(),
   }));
 
-  // The ONE featured battle for the front page: the active battle
-  // with the most total votes; ties break on the most recent vote in
-  // the current round, then on category order (the GENRES list), then
-  // battle id — fully deterministic. Null only when no battle is
-  // active anywhere, which can only mean no category has two
-  // opted-in songs to run a fight with.
-  const lastVoteAtByBattle = new Map<number, number>();
-  for (const v of allBattleVotes) {
-    const b = battleRows.find((x) => x.id === v.battleId);
-    if (!b || v.round !== b.round) continue;
-    const at = v.createdAt.getTime();
-    if (at > (lastVoteAtByBattle.get(v.battleId) ?? 0)) lastVoteAtByBattle.set(v.battleId, at);
-  }
+  // BATTLE OF THE DAY (White, 2026-12-21): battles came OFF the
+  // front page — the Battles tab showcases ONE fight for the day.
+  // The pick is the old featured-battle pick re-homed and
+  // day-scoped: among active battles, the one with the most votes
+  // cast TODAY (America/Chicago calendar day, current round); ties
+  // break on the most recent of today's votes, then on category
+  // order (the GENRES list), then battle id — fully deterministic,
+  // so every load within a day names the same fight. Null only when
+  // no battle is active anywhere, which can only mean no category
+  // has two opted-in songs to run a fight with.
   const genreOrder = (genre: string) => {
     const i = (GENRES as readonly string[]).indexOf(genre);
     return i === -1 ? GENRES.length : i;
   };
-  const featuredBattleRow = battleRows
+  const chicagoTodayParts = chicagoDateParts(new Date());
+  const dayStartUtcMs = chicagoMidnightUtc(
+    weekKeyFromParts(chicagoTodayParts.year, chicagoTodayParts.month, chicagoTodayParts.day),
+  ).getTime();
+  const votesTodayByBattle = new Map<number, number>();
+  const lastVoteTodayByBattle = new Map<number, number>();
+  for (const v of allBattleVotes) {
+    const b = battleRows.find((x) => x.id === v.battleId);
+    if (!b || v.round !== b.round) continue;
+    const at = v.createdAt.getTime();
+    if (at < dayStartUtcMs) continue;
+    votesTodayByBattle.set(v.battleId, (votesTodayByBattle.get(v.battleId) ?? 0) + 1);
+    if (at > (lastVoteTodayByBattle.get(v.battleId) ?? 0)) lastVoteTodayByBattle.set(v.battleId, at);
+  }
+  const battleOfTheDayRow = battleRows
     .filter((b) => b.status === "active" && b.championTrackId != null && b.challengerTrackId != null)
     .sort(
       (a, b) =>
-        b.championVotes + b.challengerVotes - (a.championVotes + a.challengerVotes) ||
-        (lastVoteAtByBattle.get(b.id) ?? b.createdAt.getTime()) - (lastVoteAtByBattle.get(a.id) ?? a.createdAt.getTime()) ||
+        (votesTodayByBattle.get(b.id) ?? 0) - (votesTodayByBattle.get(a.id) ?? 0) ||
+        (lastVoteTodayByBattle.get(b.id) ?? b.createdAt.getTime()) - (lastVoteTodayByBattle.get(a.id) ?? a.createdAt.getTime()) ||
         genreOrder(a.genre) - genreOrder(b.genre) ||
         a.id - b.id,
     )[0];
-  const featuredBattle: z.infer<typeof battleOut> | null = featuredBattleRow
-    ? (battles.find((b) => b.id === featuredBattleRow.id) ?? null)
+  const battleOfTheDay: z.infer<typeof battleOut> | null = battleOfTheDayRow
+    ? (battles.find((b) => b.id === battleOfTheDayRow.id) ?? null)
     : null;
 
   // The latest crown, while its 24-hour spoils window is open: the
-  // front page shows the winning song and artist, and Auto DJ gives
-  // the song priority (runAutoDjAdvance reads the same window).
+  // Battles tab shows the winning song and artist next to the Crown
+  // Board, and Auto DJ gives the song priority (runAutoDjAdvance
+  // reads the same window).
   const latestCrownRow = crownRows[0] ?? null;
   const latestCrown: z.infer<typeof platformResponse>["latestCrown"] = (() => {
     if (!latestCrownRow || latestCrownRow.winnerTrackId == null || latestCrownRow.winnerArtistId == null) return null;
@@ -4610,7 +4631,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     battles,
     battleResults,
     battleCrowns,
-    featuredBattle,
+    battleOfTheDay,
     latestCrown,
     weeklyCharts,
     battleVoteGoal: BATTLE_VOTE_GOAL,
@@ -4763,7 +4784,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       const room = pimpRoomByArtist.get(viewerArtistId);
       if (!room) {
         return {
-          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, confirmed: false, dirty: false, liveHasContent: false },
+          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, tipPhotoUrl: null, confirmed: false, dirty: false, liveHasContent: false },
           station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
         };
       }
@@ -4784,6 +4805,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           accentColor: pDraft.accentColor,
           sectionOrder: pDraft.sectionOrder,
           profileSongTrackId: pDraft.songTrackId,
+          tipPhotoUrl: pDraft.tipPhotoKey ? await ctx.blobs.getUrl(pDraft.tipPhotoKey) : null,
           confirmed: pLive != null,
           dirty: pLive == null ? hasProfileDraftContent(pDraft) : JSON.stringify(pDraft) !== JSON.stringify(pLive),
           liveHasContent: pLive != null && hasProfileDraftContent(pLive),
@@ -6604,10 +6626,10 @@ export const Actions = {
   }),
 
   uploadPimpAsset: defineAction({
-    description: "Uploads one member-supplied Pimp My Room asset into the DRAFT setup: a background, banner or decal image, the live-room tip/boost alert graphic, or the intro sting audio. Every asset is the member's own file — the platform provides no furniture. The draft renders publicly only after Confirm, and only while the matching premium is active.",
+    description: "Uploads one member-supplied Pimp My Room asset into the DRAFT setup: a background, banner or decal image, the tip photo (profile surface — shows on the artist's Tips tab and in the visitor tip dialog), the live-room tip/boost alert graphic, or the intro sting audio. Every asset is the member's own file — the platform provides no furniture. The draft renders publicly only after Confirm, and only while the matching premium is active.",
     request: z.object({
       artistId: z.number().int().positive(),
-      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
+      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "tipPhoto", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
       file: fileInput,
     }),
     response: z.object({ ok: z.boolean() }),
@@ -6627,6 +6649,7 @@ export const Actions = {
       switch (args.slot) {
         case "profileBackground": replacedKey = room.profileBgKey; patch.profileBgKey = key; break;
         case "profileBanner": replacedKey = room.profileBannerKey; patch.profileBannerKey = key; break;
+        case "tipPhoto": replacedKey = room.profileTipPhotoKey; patch.profileTipPhotoKey = key; break;
         case "stationBackground": replacedKey = room.stationBgKey; patch.stationBgKey = key; break;
         case "stationBanner": replacedKey = room.stationBannerKey; patch.stationBannerKey = key; break;
         case "alertGraphic": replacedKey = room.alertGraphicKey; patch.alertGraphicKey = key; break;
@@ -6652,7 +6675,7 @@ export const Actions = {
     description: "Removes one member-supplied Pimp My Room asset from the DRAFT setup (a decal is picked by its index). The confirmed live setup keeps rendering until the member re-confirms.",
     request: z.object({
       artistId: z.number().int().positive(),
-      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
+      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "tipPhoto", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
       decalIndex: z.number().int().min(0).optional(),
     }),
     response: z.object({ ok: z.boolean() }),
@@ -6665,6 +6688,7 @@ export const Actions = {
       switch (args.slot) {
         case "profileBackground": removedKey = room.profileBgKey; patch.profileBgKey = null; break;
         case "profileBanner": removedKey = room.profileBannerKey; patch.profileBannerKey = null; break;
+        case "tipPhoto": removedKey = room.profileTipPhotoKey; patch.profileTipPhotoKey = null; break;
         case "stationBackground": removedKey = room.stationBgKey; patch.stationBgKey = null; break;
         case "stationBanner": removedKey = room.stationBannerKey; patch.stationBannerKey = null; break;
         case "alertGraphic": removedKey = room.alertGraphicKey; patch.alertGraphicKey = null; break;
@@ -10441,7 +10465,7 @@ export const Actions = {
         for (const room of pimpRows) {
           const draft = profileDraftSetup(room);
           const sDraft = stationDraftSetup(room);
-          for (const k of [draft.bgKey, draft.bannerKey, ...draft.decalKeys, sDraft.bgKey, sDraft.bannerKey, sDraft.alertGraphicKey, sDraft.stingKey]) {
+          for (const k of [draft.bgKey, draft.bannerKey, ...draft.decalKeys, draft.tipPhotoKey, sDraft.bgKey, sDraft.bannerKey, sDraft.alertGraphicKey, sDraft.stingKey]) {
             if (k) blobKeys.add(k);
           }
         }
