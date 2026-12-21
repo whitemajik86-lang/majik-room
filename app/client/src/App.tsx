@@ -7312,8 +7312,7 @@ function PimpMyRoomForm({
               <span style={chatTextColor.trim() ? { color: chatTextColor.trim() } : undefined}>{welcomeLine.trim() || tr("Your welcome line pins at the top of your live chat — write it below.")}</span>
             </p>
             {room.station.alertGraphicUrl && <img src={room.station.alertGraphicUrl} alt="" className="mt-2 max-h-12 w-auto object-contain" />}
-            {room.station.stingUrl && <p className="mt-1 text-xs text-[var(--dim)]">{tr("Intro sting: set — it plays when you go live.")}</p>}
-            {!room.station.backgroundUrl && !room.station.bannerUrl && !room.station.alertGraphicUrl && !room.station.stingUrl && !welcomeLine.trim() && (
+            {!room.station.backgroundUrl && !room.station.bannerUrl && !room.station.alertGraphicUrl && !welcomeLine.trim() && (
               <p className="mt-2 text-sm text-[var(--dim)]">{tr("The plain standard look — no pieces set yet.")}</p>
             )}
           </div>
@@ -7323,7 +7322,7 @@ function PimpMyRoomForm({
           <PimpAssetRow label={tr("Live-room backdrop")} url={room.station.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBackground" })} />
           <PimpAssetRow label={tr("Station banner art")} url={room.station.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBanner" })} />
           <PimpAssetRow label={tr("Tip / boost alert graphic")} url={room.station.alertGraphicUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "alertGraphic", file: f })} onRemove={() => deleteAsset.mutate({ slot: "alertGraphic" })} />
-          <PimpAssetRow label={tr("Intro sting (audio, plays when you go live)")} url={room.station.stingUrl} isAudio accept="audio/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stingAudio", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stingAudio" })} />
+
         </div>
         <div className="divide-y divide-[var(--border)]/60">
           <div className="py-2">
@@ -10560,22 +10559,11 @@ function LiveRoom({
 
   // Pimp My Room station setup (the host's confirmed draft, served
   // only while their Host Premium is active): backdrop and banner
-  // dress the room below; the sting and the alert graphic run here.
+  // dress the room below; the alert graphic runs here. NO other audio
+  // ever plays in a live room — the broadcast is the only music
+  // (White's order, 2026-12-21: the old intro-sting playback layered
+  // a second song over the broadcast and is removed outright).
   const pimp = session.pimp;
-  // Intro sting: the host's own uploaded drop — attempted once when
-  // the room opens; a browser that blocks it keeps it silent.
-  const stingRef = useRef<HTMLAudioElement | null>(null);
-  const stingTriedRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!pimp?.stingUrl) return;
-    if (stingTriedRef.current === session.id) return;
-    stingTriedRef.current = session.id;
-    const sting = stingRef.current;
-    if (sting) {
-      sting.src = pimp.stingUrl;
-      void sting.play().catch(() => {});
-    }
-  }, [session.id, pimp?.stingUrl]);
   // Tip/boost alert graphic: pops for a few seconds when money moves
   // for this room's host — boost money in the queue (its total grows
   // past everything seen since tune-in) or a recorded TIP to the host
@@ -10639,7 +10627,6 @@ function LiveRoom({
       style={pimp?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(pimp.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
     >
       <audio ref={audioRef} preload="auto" className="hidden" />
-      <audio ref={stingRef} preload="auto" className="hidden" />
       {alertVisible && pimp?.alertGraphicUrl && (
         <div className="pointer-events-none fixed inset-x-0 top-24 z-40 flex justify-center" role="status" aria-label={tr("A tip or boost just landed in this room")}>
           <img src={pimp.alertGraphicUrl} alt="" className="max-h-40 w-auto max-w-[80vw] object-contain" />
