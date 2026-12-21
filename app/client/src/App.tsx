@@ -2587,6 +2587,16 @@ function PlatformRules() {
       body: tr("Become a host and run your own station for $2.99/month. Plus 5 free boosts when you sign up as a host. Cancel anytime — you keep your free artist account and all your tracks.") + " " + tr("Access to go live is granted upon successful payment of the host subscription."),
     },
     {
+      icon: <Video size={20} />,
+      title: tr("Reel Shelf is $10/month"),
+      body: tr("Artists can rent a Reel Shelf from their own profile: $10/month for 5 reel slots. Reels are 10-second videos that live on your profile, and you can share them into the Community Room. The shelf is its own benefit — separate from hosting."),
+    },
+    {
+      icon: <Crown size={20} />,
+      title: tr("Front-Page Highlight is $7 a day"),
+      body: tr("Shelf members can rent the front page for 24 hours for $7 — your reel up top for a full day. Rentals run in a line: when one day ends, the next reel in line goes up on its own."),
+    },
+    {
       icon: <BadgeDollarSign size={20} />,
       title: tr("Artists keep 90%"),
       body: tr("Tips, boosts and shop sales split the same way every time: the artist or host keeps 90%, the platform takes 10%."),
@@ -4766,7 +4776,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "host" | "shows" | "studio" | "review";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -5108,6 +5118,7 @@ function ProfileView({
       { id: "studio", label: tr("Studio"), icon: <Upload size={16} />, owner: true },
       { id: "tips", label: tr("Tips"), icon: <BadgeDollarSign size={16} />, owner: true },
       { id: "stats", label: tr("Stats"), icon: <BarChart3 size={16} />, owner: true },
+      { id: "shelf", label: tr("Reel Shelf"), icon: <Video size={16} />, owner: true },
       { id: "host", label: tr("Host"), icon: <RadioTower size={16} />, owner: true },
     );
     if (artist.isHost || artist.isFounder) {
@@ -5536,6 +5547,13 @@ function ProfileView({
             })()}
           </p>
         </div>
+      )}
+
+      {activeTab === "shelf" && isOwnProfile && (
+        <>
+          <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewer?.email} />
+          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("The Reel Shelf is {a}/month for {b} reel slots on your profile. Reels are video clips up to 10 seconds each.", { a: money(data.reelShelfPlan.priceCents), b: data.reelShelfPlan.slots })}</p>
+        </>
       )}
 
       {activeTab === "host" && isOwnProfile && (
@@ -6406,7 +6424,6 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
   return (
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("REEL SHELF —")} {price}/MO</h3>
-      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("A separate benefit from hosting:")} {shelfPlan.slots} {tr("reel slots on your profile — video clips up to 10 seconds each, and you can share them into the Community Room. Delete a reel and the slot frees up; swap in a new one anytime. The shelf stands on its own — it starts and stops without touching your host plan, your songs or your profile.")}</p>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <div>
           <label htmlFor="shelf-name" className="text-sm font-medium">{tr("Your name")}</label>
@@ -6988,14 +7005,10 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
 function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; artist: Artist; onGoLive: () => void; viewerEmail?: string }) {
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
   const freeGrant = data.freeHostMonths.find((g) => g.artistId === artist.id && g.status === "active") ?? null;
-  // The Reel Shelf is its own block under the host plan — a separate
-  // benefit, shown the same whether or not the artist hosts.
-  const shelfForm = <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewerEmail} />;
   if (!artist.isHost) {
     return (
       <>
         <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
-        {shelfForm}
       </>
     );
   }
@@ -7010,7 +7023,6 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: data.viewer?.freeBoostsBalance ?? 0 })}</p>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
-      {shelfForm}
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
@@ -7291,8 +7303,8 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
       {isOwner && !shelfLive && (
         <p className="mt-1 text-xs text-[var(--dim)]">
           {myReelCount > 0
-            ? tr("Your Reel Shelf is off — your {a} reels are down right now and come back when you renew the shelf in the Host tab.", { a: myReelCount })
-            : tr("Reels live on the Reel Shelf — {a}/month in the Host tab. {b} slots, clips up to 10 seconds.", { a: money(data.reelShelfPlan.priceCents), b: slots })}
+            ? tr("Your Reel Shelf is off — your {a} reels are down right now and come back when you renew the shelf in the Reel Shelf tab.", { a: myReelCount })
+            : tr("Reels live on the Reel Shelf — {a}/month in the Reel Shelf tab. {b} slots, clips up to 10 seconds.", { a: money(data.reelShelfPlan.priceCents), b: slots })}
         </p>
       )}
       {isOwner && shelfLive && myReelCount >= slots && (
