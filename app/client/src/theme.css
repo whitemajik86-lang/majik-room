@@ -50,6 +50,12 @@
 
 html {
   background: var(--bg);
+  /* First content must clear the sticky header and last content the
+     fixed bottom player, on every scroll-into-view, focus jump and
+     anchor landing — not just on elements someone remembered to give
+     a scroll-margin (White, 2026-12-21). --app-header-h is measured
+     and published by the app; the fallback matches its default. */
+  scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
   scroll-padding-bottom: calc(var(--player-h, 10rem) + 2rem + env(safe-area-inset-bottom, 0px));
 }
 
@@ -58,6 +64,7 @@ html {
    track, profile banner) must land below the sticky three-row
    header, and focused/bottom content must clear the fixed player. */
 [data-generated-space-root] {
+  scroll-padding-top: calc(var(--app-header-h, 8.625rem) + 0.75rem);
   scroll-padding-bottom: calc(var(--player-h, 10rem) + 2rem + env(safe-area-inset-bottom, 0px));
 }
 

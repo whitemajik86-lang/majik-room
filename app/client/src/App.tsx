@@ -82,6 +82,7 @@ import { useEmbeddedCheckout, setStripePublishableKey } from "./embeddedCheckout
 import { t as tr, LANGUAGES, getLang, setLang, initLang, subscribeLang, langVersion, currentLocale, type Lang } from "./i18n";
 import { getAutoTranslate, setAutoTranslate, subscribeAutoTranslate, autoTranslateVersion, useMessageTranslation, type MessageKind } from "./translate";
 import { artistPath, foldText, forgotPasswordPath, parseRoute, resolveArtistRef, tabPath, trackPath, type AppTab, type Route } from "./routing";
+import { defaultStationHost } from "./stationDefault";
 import burningSkyline from "./assets/burning-skyline.webp";
 import aiSignSkyline from "./assets/ai-sign-skyline.webp";
 import wmLogoMini from "./assets/wm-logo-mini.jpg";
@@ -2627,29 +2628,12 @@ function PlatformRules() {
       body: tr("Artists upload their music for free. Always. Build your page and put your songs up."),
     },
     {
-      icon: <RadioTower size={20} />,
-      title: tr("Hosting is $2.99/month"),
-      body: tr("Become a host and run your own station for $2.99/month. Plus 5 free boosts when you sign up as a host. Cancel anytime — you keep your free artist account and all your tracks.") + " " + tr("Access to go live is granted upon successful payment of the host subscription."),
-    },
-    {
-      icon: <BadgeCheck size={20} />,
-      title: tr("Premium — Artist $2.99 · Host $6.99"),
-      body: tr("Basic hosting ($2.99/month) is a basic room — no extras. Artist Premium ($2.99/month) and Host Premium ($6.99/month) carry the extras: a verified badge by your name, 5 free boosts every month, a front-page reel spot for 24 hours every month, and Pimp My Room — your own uploaded look for your profile (Artist Premium) or your station and live room (Host Premium), with top billing in Host Stations for premium hosts. Host Premium includes the room itself, so current hosts get their $2.99 credited toward it: pay $4.00 to upgrade, then $6.99/month, and your Basic plan is replaced — never doubled. Premium lives on your profile, in the Pimp My Room tab."),
-    },
-    {
-      icon: <Video size={20} />,
-      title: tr("Reel Shelf is $10/month"),
-      body: tr("Artists can rent a Reel Shelf from their own profile: $10/month for 5 reel slots. Reels are 10-second videos that live on your profile, and you can share them into the Community Room. Delete a reel and swap in a different one whenever you like — changing reels never costs extra. The shelf is its own benefit — separate from hosting."),
-    },
-    {
-      icon: <Crown size={20} />,
-      title: tr("Front-Page Highlight is $7 a day"),
-      body: tr("Shelf members can rent the front page for 24 hours for $7 — your reel up top for a full day. Rentals run in a line: when one day ends, the next reel in line goes up on its own."),
-    },
-    {
+      // Every money door in ONE entry, each named once with its
+      // price and one line of what it gets (White, 2026-12-21 — the
+      // grid used to stack five overlapping money rules).
       icon: <BadgeDollarSign size={20} />,
-      title: tr("Artists keep 90%"),
-      body: tr("Tips, boosts and shop sales split the same way every time: the artist or host keeps 90%, the platform takes 10%."),
+      title: tr("What things cost — every door, once"),
+      body: tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks. Access to go live is granted upon successful payment of the host subscription. Artist Premium — $2.99/month. Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations). Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled. Premium lives on your profile, in the Pimp My Room tab. Reel Shelf — $10/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge. Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line. Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
     },
     {
       icon: <Users size={20} />,
@@ -2674,7 +2658,7 @@ function PlatformRules() {
     {
       icon: <Flame size={20} />,
       title: tr("Boosts are guaranteed play"),
-      body: tr("Boost a track on a host's station and it's featured up top with guaranteed play. Not a maybe — a guarantee. Hosts get 5 free boosts at signup, spent first."),
+      body: tr("Boost a track on a host's station and it's featured up top with guaranteed play. Not a maybe — a guarantee."),
     },
     {
       icon: <Swords size={20} />,
@@ -5161,6 +5145,11 @@ function ProfileView({
   // Songs open by default — the music shows the moment a profile does.
   // A caller can still ask for another section up front (menu shortcuts).
   const [activeTab, setActiveTab] = useState<ProfileTab | null>(initialTab ?? "songs");
+  // Banner collapse (White, 2026-12-21): a banner URL whose image
+  // cannot load must not leave a big empty banner block on the
+  // profile — the header falls back to its natural height. Keyed by
+  // URL, so a replacement banner gets its own chance to load.
+  const [deadBannerUrl, setDeadBannerUrl] = useState<string | null>(null);
   const openProfileTab = (t: ProfileTab) => { setEditingId(null); setActiveTab(t); };
   const [studioEditTrackId, setStudioEditTrackId] = useState<number | null>(null);
   const [claimError, setClaimError] = useState("");
@@ -5395,21 +5384,24 @@ function ProfileView({
           // their decals under the header.
           const pimpP = artist.pimpProfile;
           const headerBannerUrl = pimpP?.bannerUrl ?? artist.bannerUrl;
+          // No banner art (or a banner image that fails to load) =
+          // no banner block at all; the header sits at natural height.
+          const showBanner = headerBannerUrl != null && deadBannerUrl !== headerBannerUrl;
           return (
             <article
               key={artist.id}
               className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] overflow-hidden pt-2"
               style={pimpP?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.84), rgba(10,6,18,0.94)), url(${JSON.stringify(pimpP.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
             >
-              {headerBannerUrl && (
+              {showBanner && (
                 <div className="relative h-20 w-full overflow-hidden sm:h-24">
-                  <img src={headerBannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" />
-                  <img src={headerBannerUrl} alt="" className="relative h-full w-full object-cover object-[50%_35%]" />
+                  <img src={headerBannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" onError={() => setDeadBannerUrl(headerBannerUrl)} />
+                  <img src={headerBannerUrl} alt="" className="relative h-full w-full object-cover object-[50%_35%]" onError={() => setDeadBannerUrl(headerBannerUrl)} />
                 </div>
               )}
               <div className="p-4">
               <div className="flex items-start gap-3">
-                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${headerBannerUrl ? "-mt-12 h-20 w-20" : ""}`} />
+                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${showBanner ? "-mt-12 h-20 w-20" : ""}`} />
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight" style={pimpP?.accentColor ? { color: pimpP.accentColor } : undefined}>{artist.name}<VerifiedMark artist={artist} size={18} /></h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost || artist.hottestOfWeek) && (
@@ -7477,12 +7469,26 @@ function SubmitToHostPanel({
   // Only your own public songs can be submitted — profile-only songs
   // stay on your profile.
   const publicOwnTracks = ownTracks.filter((t) => !t.profileOnly);
-  // Default to another host's station when one is taking submissions —
-  // landing on your own station first read as "submit to yourself only"
-  // even with other stations open (2026-12-16 detailed check). Your own
+  // Default station (White, 2026-12-21): the station THIS page
+  // implies — the profile artist's own station when they host (on
+  // your own profile, yours), otherwise the founder's station. The
+  // old fallback ("first host who isn't you") landed everyone on
+  // CRYPYO QUEEN no matter whose profile they were on. Your own
   // station stays in the list, labeled as yours.
-  const preferredHost = submittableHosts.find((h) => h.id === initialHostId) ?? submittableHosts.find((h) => h.id !== viewer?.artistId) ?? submittableHosts[0] ?? null;
+  const contextArtistId = initialHostId ?? viewer?.artistId ?? null;
+  const preferredHost = defaultStationHost(submittableHosts, contextArtistId);
   const [hostId, setHostId] = useState<number>(preferredHost?.id ?? 0);
+  // The panel stays mounted while the viewer walks from profile to
+  // profile — when the page context changes, the default follows it
+  // (a station the viewer picked by hand on THIS page is left alone).
+  const lastContextRef = useRef(contextArtistId);
+  useEffect(() => {
+    if (lastContextRef.current !== contextArtistId) {
+      lastContextRef.current = contextArtistId;
+      setHostId(preferredHost?.id ?? 0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contextArtistId, preferredHost?.id]);
   const [trackId, setTrackId] = useState<number>(publicOwnTracks[0]?.id ?? 0);
   const submittableIds = submittableHosts.map((h) => h.id).join(",");
   const publicTrackIds = publicOwnTracks.map((t) => t.id).join(",");
@@ -10444,25 +10450,44 @@ function LiveRoom({
       void sting.play().catch(() => {});
     }
   }, [session.id, pimp?.stingUrl]);
-  // Tip/boost alert graphic: pops for a few seconds when boost money
-  // moves in the room (the queue's boost total grows past everything
-  // seen since tune-in; the first read is only a baseline).
+  // Tip/boost alert graphic: pops for a few seconds when money moves
+  // for this room's host — boost money in the queue (its total grows
+  // past everything seen since tune-in) or a recorded TIP to the host
+  // (White, 2026-12-21: tips finish in the tip dialog, outside the
+  // room, so the payload's recentTips for THIS host is the signal;
+  // keyed by tip id, so a tip pops exactly once and never for another
+  // artist's room). First reads are only baselines.
   const [alertVisible, setAlertVisible] = useState(false);
   const boostSeenRef = useRef(-1);
+  const tipSeenRef = useRef<Set<number> | null>(null);
   const alertTimerRef = useRef<number | null>(null);
+  const popAlert = () => {
+    if (!pimp?.alertGraphicUrl) return;
+    setAlertVisible(true);
+    if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+    alertTimerRef.current = window.setTimeout(() => setAlertVisible(false), 4000);
+  };
   useEffect(() => {
     const total = session.queue.reduce((sum, q) => sum + q.boostTotalCents, 0);
     if (boostSeenRef.current < 0) {
       boostSeenRef.current = total;
       return;
     }
-    if (total > boostSeenRef.current && pimp?.alertGraphicUrl) {
-      setAlertVisible(true);
-      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
-      alertTimerRef.current = window.setTimeout(() => setAlertVisible(false), 4000);
-    }
+    if (total > boostSeenRef.current) popAlert();
     boostSeenRef.current = Math.max(boostSeenRef.current, total);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.queue, pimp?.alertGraphicUrl]);
+  useEffect(() => {
+    const tips = session.recentTips ?? [];
+    if (tipSeenRef.current == null) {
+      tipSeenRef.current = new Set(tips.map((t) => t.id));
+      return;
+    }
+    const fresh = tips.filter((t) => !tipSeenRef.current!.has(t.id));
+    for (const t of tips) tipSeenRef.current.add(t.id);
+    if (fresh.length > 0) popAlert();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.recentTips, pimp?.alertGraphicUrl]);
   useEffect(() => () => { if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current); }, []);
 
   const toggleLocal = () => {
@@ -11401,7 +11426,21 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   );
 }
 
+// Standard dialog dismissal (White, 2026-12-21): Escape closes the
+// dialog. Closing is always a cancel — nothing charges, nothing is
+// sent. Backdrop taps are wired on each dialog's root element.
+function useDialogDismiss(onClose: () => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+}
+
 function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled, tipSplit, signedIn, onGoSignup, onNeedLogin }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean; tipSplit: Platform["tipSplit"]; signedIn?: boolean; onGoSignup?: () => void; onNeedLogin?: () => void }) {
+  useDialogDismiss(onClose);
   const queryClient = useQueryClient();
   const [name, setName] = useState(defaultName);
   const [amount, setAmount] = useState<number>(500);
@@ -11453,7 +11492,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Tip {a}", { a: artist.name })}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Tip {a}", { a: artist.name })} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="max-h-[100dvh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
@@ -11574,7 +11613,13 @@ function BoostPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const initialHost = hosts.find((h) => h.id === initialHostId) ?? hosts.find((h) => h.id !== ownArtistId) ?? hosts[0];
+  useDialogDismiss(onClose);
+  // Default station (White, 2026-12-21): an explicit station wins;
+  // otherwise the station this track's page implies — the track
+  // artist's own station when they host, else the founder's. The old
+  // "first host who isn't you" fallback defaulted everyone to
+  // CRYPYO QUEEN regardless of the profile they were on.
+  const initialHost = hosts.find((h) => h.id === initialHostId) ?? defaultStationHost(hosts, track.artistId);
   const useFreeBoost = freeBoostsBalance > 0;
   const [hostId, setHostId] = useState<number>(initialHost?.id ?? 0);
   const [amount, setAmount] = useState<number>(initialHost?.boostTiers[0]?.amountCents ?? boostTiers[0]?.amountCents ?? 500);
@@ -11640,7 +11685,7 @@ function BoostPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Boost {a} onto a host station", { a: track.title })}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">

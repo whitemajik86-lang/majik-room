@@ -1010,6 +1010,12 @@ const liveSessionOut = z.object({
   // their Host Premium is active — the room renders its backdrop,
   // banner, welcome line, chat colors, alert graphic and sting.
   pimp: pimpStationOut.nullable(),
+  // Tip alert signal (White, 2026-12-21): the latest recorded tips TO
+  // THIS HOST (webhook-recorded rows only ever exist once paid), so
+  // room clients riding the normal payload refresh can pop the host's
+  // alert graphic when a tip lands — keyed by tip id, so the same tip
+  // never pops twice, and tips to anyone else never appear here.
+  recentTips: z.array(z.object({ id: z.number(), amountCents: z.number(), tipperName: z.string() })),
   createdAt: z.string(),
 });
 
@@ -3158,7 +3164,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       genre: a.genre ?? "",
       website: a.website ?? "",
       avatarUrl: a.avatarBlobKey ? await ctx.blobs.getUrl(a.avatarBlobKey) : null,
-      bannerUrl: a.bannerBlobKey ? await ctx.blobs.getUrl(a.bannerBlobKey) : null,
+      // A banner URL is only served when the blob actually exists —
+      // a key whose file is gone used to hand the profile a URL that
+      // rendered as a big empty banner block (White, 2026-12-21).
+      bannerUrl: a.bannerBlobKey && (await ctx.blobs.head(a.bannerBlobKey)) ? await ctx.blobs.getUrl(a.bannerBlobKey) : null,
       photos: photosByArtist.get(a.id) ?? [],
       isFounder: a.isFounder === 1,
       isHost: a.isHost === 1 || a.isFounder === 1,
@@ -3630,6 +3639,11 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       queue,
       chat,
       pimp: await pimpStationFor(s.hostArtistId),
+      recentTips: allTips
+        .filter((t) => t.artistId === s.hostArtistId)
+        .sort((a, b) => b.id - a.id)
+        .slice(0, 10)
+        .map((t) => ({ id: t.id, amountCents: t.amountCents, tipperName: t.tipperName })),
       createdAt: s.createdAt.toISOString(),
     });
   }
