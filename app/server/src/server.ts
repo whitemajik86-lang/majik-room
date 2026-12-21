@@ -177,7 +177,9 @@ async function main(): Promise<void> {
     }
   });
 
-  app.use(express.json({ limit: "100mb" }));
+  // 150mb: a reel upload carries a phone video (100 MB cap) as
+  // base64 (~134 MB on the wire) inside the JSON action call.
+  app.use(express.json({ limit: "150mb" }));
 
   app.get("/health", (_req: Request, res: Response) => {
     res.json({ ok: true, time: new Date().toISOString() });

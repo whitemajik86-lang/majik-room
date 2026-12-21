@@ -4,7 +4,8 @@
 //   STRIPE_WEBHOOK_SECRET  — whsec_… for the /stripe/webhook endpoint
 // Optional: STRIPE_PUBLISHABLE_KEY (not needed for hosted Checkout),
 // STRIPE_HOST_PRICE_ID (a recurring Price for the $2.99/mo Host plan;
-// without it the price is built inline), APP_BASE_URL (return URLs).
+// without it the price is built inline), STRIPE_SHELF_PRICE_ID (same
+// for the $10/mo Reel Shelf), APP_BASE_URL (return URLs).
 //
 // Until both keys exist, paymentsEnabled() is false and every money
 // action keeps today's ledger behavior exactly: recorded, never
@@ -77,8 +78,8 @@ async function stripeRequest(
 }
 
 export interface CheckoutArgs {
-  kind: "tip" | "boost" | "shop" | "host";
-  /** One-time amount, or the monthly host price. */
+  kind: "tip" | "boost" | "shop" | "host" | "shelf";
+  /** One-time amount, or the monthly subscription price. */
   amountCents: number;
   productName: string;
   customerEmail?: string;
@@ -90,8 +91,14 @@ export interface CheckoutArgs {
 /** Creates a hosted Checkout session and returns its URL. */
 export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: string; url: string }> {
   const origin = appOrigin();
-  const recurring = args.kind === "host";
-  const hostPriceId = (process.env.STRIPE_HOST_PRICE_ID ?? "").trim();
+  const recurring = args.kind === "host" || args.kind === "shelf";
+  const configuredPriceId = (
+    args.kind === "host"
+      ? (process.env.STRIPE_HOST_PRICE_ID ?? "")
+      : args.kind === "shelf"
+        ? (process.env.STRIPE_SHELF_PRICE_ID ?? "")
+        : ""
+  ).trim();
   const params: Record<string, FormValue> = {
     mode: recurring ? "subscription" : "payment",
     success_url: `${origin}/?payment=success&kind=${args.kind}`,
@@ -99,8 +106,8 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: s
     customer_email: args.customerEmail,
     "line_items[0][quantity]": 1,
   };
-  if (recurring && hostPriceId) {
-    params["line_items[0][price]"] = hostPriceId;
+  if (recurring && configuredPriceId) {
+    params["line_items[0][price]"] = configuredPriceId;
   } else {
     params["line_items[0][price_data][currency]"] = "usd";
     params["line_items[0][price_data][unit_amount]"] = args.amountCents;
@@ -118,7 +125,7 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<{ id: s
   return { id, url };
 }
 
-/** Cancels a Stripe subscription immediately (host plan cancel). */
+/** Cancels a Stripe subscription immediately (host plan / Reel Shelf cancel). */
 export async function cancelStripeSubscription(subscriptionId: string): Promise<void> {
   await stripeRequest("DELETE", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {});
 }

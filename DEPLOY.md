@@ -191,6 +191,7 @@ resize with a restart.
 | `STRIPE_WEBHOOK_SECRET` | With secret key | Signing secret for `POST /stripe/webhook`. |
 | `STRIPE_PUBLISHABLE_KEY` | No | Not needed for hosted Checkout; reserved. |
 | `STRIPE_HOST_PRICE_ID` | No | Recurring $2.99/mo Price for the Host plan; inline price used when unset. |
+| `STRIPE_SHELF_PRICE_ID` | No | Recurring $10/mo Price for the Reel Shelf; inline price used when unset. |
 | `SMTP_HOST` | No — needed for emailed password resets | Mail server hostname from the email provider (e.g. `smtp.gmail.com`, `smtp.resend.com`, `email-smtp.us-east-1.amazonaws.com`). **Until this (and `SMTP_FROM` or `SMTP_USER`) is set, no email is sent:** a password-reset link is written to the Railway deploy log instead, for the founder to pass to the artist by hand. |
 | `SMTP_PORT` | No | Mail server port. Default `587` (STARTTLS). Use `465` for implicit TLS. |
 | `SMTP_USER` | With `SMTP_HOST` | SMTP username from the provider (often the full email address; for Gmail, the Gmail address). |

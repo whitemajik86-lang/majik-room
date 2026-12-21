@@ -167,6 +167,48 @@ export const hostInvites = sqliteTable("host_invites", {
     .$defaultFn(() => new Date()),
 });
 
+// Reel Shelf subscriptions (White, 2026-12-20): a SEPARATE $10/month
+// Stripe subscription, independent of the $2.99 Host plan — an artist
+// can hold either, both, or neither, and one lapsing never touches
+// the other. Same row shape and lifecycle as host_subscriptions
+// (pending_stripe until the webhook confirms, active, cancelled).
+export const reelSubscriptions = sqliteTable("reel_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  subscriberName: text("subscriber_name").notNull().default(""),
+  email: text("email").notNull().default(""),
+  planName: text("plan_name").notNull().default("Reel Shelf"),
+  priceCents: integer("price_cents").notNull().default(1000),
+  status: text("status", { enum: ["pending_stripe", "active", "cancelled"] })
+    .notNull()
+    .default("pending_stripe"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  stripeSessionId: text("stripe_session_id"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Reels: 10-second-max video clips an artist posts on their own
+// profile (and into the Community Room) while their Reel Shelf is
+// active — 5 slots per artist, zero free. The video bytes live in
+// blobs under `reels/<uuid>/video` (transcoded MP4); this row is the
+// record. Rows are NOT deleted when the shelf lapses — the payload
+// simply stops serving them, so re-subscribing brings them back.
+// Deleting a reel deletes the row, the blob, and any Community Room
+// post that references it.
+export const reels = sqliteTable("reels", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  videoBlobKey: text("video_blob_key").notNull(),
+  durationSec: integer("duration_sec").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const tips = sqliteTable("tips", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),
@@ -651,6 +693,12 @@ export const communityMessages = sqliteTable("community_messages", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),
   body: text("body").notNull(),
+  // Set when the post shares one of the artist's reels: the video is
+  // the reel's own blob (never a second copy). Null on plain text
+  // posts. When the reel is deleted the post is soft-deleted with it;
+  // while the owner's Reel Shelf is lapsed the post reads as removed
+  // and comes back with the shelf.
+  reelId: integer("reel_id"),
   deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()

@@ -94,6 +94,8 @@ type Tip = Platform["tips"][number];
 type Report = Platform["reports"][number];
 type CommunityReport = Platform["communityReports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
+type ReelSub = Platform["reelSubscriptions"][number];
+type Reel = Platform["reels"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
 type HostInvite = Platform["hostInvites"][number];
 type HostWatchdogItem = Platform["hostWatchdog"][number];
@@ -1026,6 +1028,8 @@ function stripeReturnMessage(): string {
     switch (params.get("kind")) {
       case "host":
         return tr("Payment received — your Host plan is active. Your station is ready.");
+      case "shelf":
+        return tr("Payment received — your Reel Shelf is on. Your reel slots are open.");
       case "tip":
         return tr("Payment received — thank you for the tip!");
       case "boost":
@@ -1549,6 +1553,7 @@ export function App() {
             communityUnreadCount: 0,
             shopOrders: [],
             hostSubscriptions: [],
+            reelSubscriptions: [],
             freeHostMonths: [],
             hostInvites: [],
             hostWatchdog: [],
@@ -2091,6 +2096,7 @@ export function App() {
             viewerArtistId={viewer?.artistId ?? null}
             artists={data.artists}
             tracks={tracks}
+            reels={data.reels}
             comments={data.comments}
             follows={data.follows}
             stats={data.stats}
@@ -3922,6 +3928,7 @@ function CommunityRoom({
   viewer,
   viewerIsFounder,
   voterKey,
+  myReels,
   onSeeArtist,
   onGoSignup,
   onNeedProfile,
@@ -3929,6 +3936,7 @@ function CommunityRoom({
   viewer: Viewer | null;
   viewerIsFounder: boolean;
   voterKey: string;
+  myReels: Reel[];
   onSeeArtist: (artistId: number) => void;
   onGoSignup: () => void;
   onNeedProfile: () => void;
@@ -4023,6 +4031,19 @@ function CommunityRoom({
       invalidateRoom();
     },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That message didn't post.")),
+  });
+
+  const [reelPick, setReelPick] = useState(0);
+  const pickedReelId = myReels.some((r) => r.id === reelPick) ? reelPick : (myReels[0]?.id ?? 0);
+  const shareReel = useMutation({
+    mutationFn: (reelId: number) => api.postReelToCommunity({ reelId, body: "" }),
+    onSuccess: () => {
+      setError("");
+      setNotice(tr("Reel shared to the room."));
+      atBottomRef.current = true;
+      invalidateRoom();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't share that reel.")),
   });
 
   const remove = useMutation({
@@ -4241,7 +4262,19 @@ function CommunityRoom({
                   {m.deleted ? (
                     <p className="text-sm italic text-[var(--dim)]">{tr("Message removed")}</p>
                   ) : (
-                    <TranslatedBody kind="community" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug text-[#e6e6e9]" />
+                    <>
+                      {m.body && <TranslatedBody kind="community" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug text-[#e6e6e9]" />}
+                      {m.reel && (
+                        <video
+                          src={m.reel.videoUrl}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          aria-label={tr("Reel by {a}", { a: m.artistName })}
+                          className="mt-1.5 max-h-80 w-full max-w-sm rounded bg-black"
+                        />
+                      )}
+                    </>
                   )}
                   {reportForId === m.id && (
                     <form
@@ -4316,6 +4349,33 @@ function CommunityRoom({
           {tr("Join free to talk in the room")}
         </button>
       )}
+
+      {/* Share one of your own reels into the room (Reel Shelf artists) */}
+      {myArtistId != null && myReels.length > 0 && (
+        <div className="mt-2 flex items-center gap-2 pb-1">
+          <label htmlFor="community-reel-pick" className="shrink-0 text-sm font-semibold">{tr("Your reels")}</label>
+          <select
+            id="community-reel-pick"
+            value={pickedReelId}
+            onChange={(e) => setReelPick(Number(e.target.value))}
+            className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm outline-none focus:border-[var(--accent)]"
+          >
+            {myReels.map((r) => (
+              <option key={r.id} value={r.id}>
+                {tr("Reel · {a}", { a: fmtTime(r.durationSec) })} · {new Date(r.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={shareReel.isPending || pickedReelId === 0}
+            onClick={() => shareReel.mutate(pickedReelId)}
+            className="inline-flex shrink-0 items-center gap-1 px-3 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+          >
+            <Video size={15} /> {shareReel.isPending ? tr("Sharing…") : tr("Share reel")}
+          </button>
+        </div>
+      )}
     </LiveSection>
   );
 }
@@ -4329,6 +4389,7 @@ function CommunityTab({
   viewerArtistId,
   artists,
   tracks,
+  reels,
   comments,
   follows,
   stats,
@@ -4347,6 +4408,7 @@ function CommunityTab({
   viewerArtistId: number | null;
   artists: Artist[];
   tracks: Track[];
+  reels: Reel[];
   comments: TrackComment[];
   follows: Follow[];
   stats: Platform["stats"];
@@ -4375,6 +4437,7 @@ function CommunityTab({
         viewer={viewer}
         viewerIsFounder={viewerArtistId != null && artists.some((a) => a.id === viewerArtistId && a.isFounder)}
         voterKey={voterKey}
+        myReels={reels.filter((r) => r.artistId === viewerArtistId)}
         onSeeArtist={onSeeArtist}
         onGoSignup={onGoSignup}
         onNeedProfile={onNeedProfile}
@@ -5237,6 +5300,8 @@ function ProfileView({
         <div className="mt-4">
           <h3 className="font-display text-lg">{tr("PHOTOS")}</h3>
           <ArtistGallery artist={artist} isOwner={isOwnProfile} />
+          <h3 className="font-display mt-8 text-lg">{tr("REELS")}</h3>
+          <ArtistReels artist={artist} data={data} isOwner={isOwnProfile} />
         </div>
       )}
 
@@ -6187,6 +6252,103 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
   );
 }
 
+function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { artist: Artist; shelfPlan: Platform["reelShelfPlan"]; subscriptions: ReelSub[]; viewerEmail?: string }) {
+  const queryClient = useQueryClient();
+  const [subscriberName, setSubscriberName] = useState(artist.name);
+  const [email, setEmail] = useState(viewerEmail ?? "");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+
+  const price = money(shelfPlan.priceCents); // $10.00
+  const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
+
+  const subscribe = useMutation({
+    mutationFn: async () =>
+      api.subscribeReelShelf({
+        artistId: artist.id,
+        subscriberName: subscriberName.trim(),
+        email: email.trim(),
+      }),
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
+      setDone(true);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That signup didn't go through.")),
+  });
+
+  const cancel = useMutation({
+    mutationFn: (id: number) => api.cancelReelShelf({ subscriptionId: id }),
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't cancel the Reel Shelf.")),
+    onSettled: () => {
+      setConfirmCancelId(null);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!subscriberName.trim()) { setError(tr("Put the name that goes on the shelf account.")); return; }
+    if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email — that's where billing goes once Stripe is live.")); return; }
+    setError("");
+    setDone(false);
+    subscribe.mutate();
+  };
+
+  if (done) {
+    return (
+      <div className="mt-8 p-4 text-center" role="status">
+        <Video size={32} className="mx-auto text-[var(--accent)]" />
+        <p className="mt-2 font-semibold">{tr("You're in — your Reel Shelf is on.")}</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your {a} reel slots are recorded at", { a: shelfPlan.slots })} {price}/month, status pending. {tr("No card was charged — billing starts when Stripe is connected, using the email you gave. Post reels from the Photos tab on your profile.")}</p>
+        <button type="button" onClick={() => setDone(false)} className="mt-3 inline-flex min-h-11 items-center px-4 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("See my Reel Shelf")}</button>
+      </div>
+    );
+  }
+
+  if (liveSub) {
+    return (
+      <div className="mt-4 p-4">
+        <h3 className="font-display text-base">{tr("YOUR REEL SHELF —")} {price}/MO</h3>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on the")} {price}/month plan — {liveSub.status === "pending_stripe" ? tr("pending, starts charging when Stripe connects") : liveSub.status}{tr(".")} {liveSub.reelCount > 0 ? tr("{a} of {b} reel slots filled.", { a: liveSub.reelCount, b: shelfPlan.slots }) : tr("No reels up yet — post them from the Photos tab on your profile.")}</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Cancel anytime — your reels come down while the shelf is off and come back when you renew. Your songs, your profile and any host plan are never touched.")}</p>
+        {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+        {confirmCancelId === liveSub.id ? (
+          <span className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate(liveSub.id)} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">{cancel.isPending ? tr("Cancelling…") : tr("Tap again to cancel the Reel Shelf")}</button>
+            <button type="button" disabled={cancel.isPending} onClick={() => setConfirmCancelId(null)} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold disabled:opacity-50">{tr("Keep my shelf")}</button>
+          </span>
+        ) : (
+          <button type="button" disabled={cancel.isPending} onClick={() => setConfirmCancelId(liveSub.id)} className="mt-3 inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold disabled:opacity-50">{tr("Cancel Reel Shelf")}</button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-8 p-4">
+      <h3 className="font-display text-base">{tr("REEL SHELF —")} {price}/MO</h3>
+      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("A separate benefit from hosting:")} {shelfPlan.slots} {tr("reel slots on your profile — video clips up to 10 seconds each, and you can share them into the Community Room. Delete a reel and the slot frees up; swap in a new one anytime. The shelf stands on its own — it starts and stops without touching your host plan, your songs or your profile.")}</p>
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <div>
+          <label htmlFor="shelf-name" className="text-sm font-medium">{tr("Your name")}</label>
+          <input id="shelf-name" {...FIELDS.subscribeReelShelf.subscriberName} value={subscriberName} onChange={(e) => setSubscriberName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        </div>
+        <div>
+          <label htmlFor="shelf-email" className="text-sm font-medium">{tr("Billing email")}</label>
+          <input id="shelf-email" {...FIELDS.subscribeReelShelf.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@example.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        </div>
+        {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+        <button type="submit" disabled={subscribe.isPending} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+          <Video size={17} /> {subscribe.isPending ? tr("Signing up…") : tr("Turn on the Reel Shelf — {a}/month", { a: price })}
+        </button>
+        <p className="text-xs text-[var(--dim)]">{tr("No charge today. This records your")} {price}/month shelf; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
+      </form>
+    </div>
+  );
+}
+
 function SubmitToHostPanel({
   hosts,
   initialHostId,
@@ -6749,8 +6911,16 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
 function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; artist: Artist; onGoLive: () => void; viewerEmail?: string }) {
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
   const freeGrant = data.freeHostMonths.find((g) => g.artistId === artist.id && g.status === "active") ?? null;
+  // The Reel Shelf is its own block under the host plan — a separate
+  // benefit, shown the same whether or not the artist hosts.
+  const shelfForm = <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewerEmail} />;
   if (!artist.isHost) {
-    return <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />;
+    return (
+      <>
+        <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
+        {shelfForm}
+      </>
+    );
   }
   return (
     <div className="mt-8">
@@ -6763,6 +6933,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: data.viewer?.freeBoostsBalance ?? 0 })}</p>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
+      {shelfForm}
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={[artist]} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
@@ -6922,6 +7093,205 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
                 setShowAdd(false);
                 setPhotoFile(null);
                 setCaption("");
+                setError("");
+              }}
+              className="px-4 py-2 font-semibold"
+            >
+              {tr("Cancel")}</button>
+          </div>
+        </form>
+      )}
+      {!showAdd && error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+    </div>
+  );
+}
+
+function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform; isOwner?: boolean }) {
+  const queryClient = useQueryClient();
+  const [showAdd, setShowAdd] = useState(false);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
+  const [sharedIds, setSharedIds] = useState<Set<number>>(new Set());
+
+  const slots = data.reelShelfPlan.slots;
+  // The payload only carries this artist's reels while their shelf is
+  // live; the owner's own subscription row (also owner-only in the
+  // payload) carries the true count either way.
+  const artistReels = data.reels.filter((r) => r.artistId === artist.id);
+  const mySub = isOwner ? (data.reelSubscriptions.find((s) => s.artistId === artist.id) ?? null) : null;
+  const myReelCount = mySub?.reelCount ?? artistReels.length;
+  const shelfLive = mySub != null && mySub.status !== "cancelled" && (!data.paymentsEnabled || mySub.status === "active");
+
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    void queryClient.invalidateQueries({ queryKey: ["communityRoom"] });
+  };
+
+  const add = useMutation({
+    mutationFn: async () => {
+      if (!videoFile) throw new Error(tr("Pick a video first."));
+      const video = await fileToBase64(videoFile);
+      return api.uploadReel({ artistId: artist.id, video });
+    },
+    onSuccess: () => {
+      invalidate();
+      setVideoFile(null);
+      setShowAdd(false);
+      setError("");
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't add that reel.")),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteReel({ id }),
+    onSuccess: () => {
+      invalidate();
+      setConfirmRemoveId(null);
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't remove that reel.")),
+  });
+
+  const share = useMutation({
+    mutationFn: (id: number) => api.postReelToCommunity({ reelId: id, body: "" }),
+    onSuccess: (_result, id) => {
+      invalidate();
+      setSharedIds((prev) => new Set(prev).add(id));
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't share that reel to the room.")),
+  });
+
+  return (
+    <div className="mt-3">
+      <div className="flex items-center justify-between">
+        <h4 className="text-xs font-bold tracking-wide text-[var(--dim)]">
+          {tr("REELS")} · {tr("{a} of {b} slots", { a: myReelCount, b: slots })}
+        </h4>
+        {isOwner && shelfLive && (
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            disabled={myReelCount >= slots}
+            className="inline-flex min-h-11 items-center gap-1 px-2.5 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
+          >
+            <Video size={14} />  {tr("Add reel")}</button>
+        )}
+      </div>
+
+      {isOwner && !shelfLive && (
+        <p className="mt-1 text-xs text-[var(--dim)]">
+          {myReelCount > 0
+            ? tr("Your Reel Shelf is off — your {a} reels are down right now and come back when you renew the shelf in the Host tab.", { a: myReelCount })
+            : tr("Reels live on the Reel Shelf — {a}/month in the Host tab. {b} slots, clips up to 10 seconds.", { a: money(data.reelShelfPlan.priceCents), b: slots })}
+        </p>
+      )}
+      {isOwner && shelfLive && myReelCount >= slots && (
+        <p className="mt-1 text-xs text-[var(--dim)]">{tr("Shelf full — {a} of {b} reels. Remove one to add another.", { a: myReelCount, b: slots })}</p>
+      )}
+
+      {artistReels.length > 0 ? (
+        <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {artistReels.map((reel) => (
+            <li key={reel.id} className="relative">
+              <video
+                src={reel.videoUrl}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={tr("Reel by {a}, {b}", { a: artist.name, b: fmtTime(reel.durationSec) })}
+                className="aspect-[3/4] w-full rounded bg-black object-contain"
+              />
+              <p className="mt-1 text-xs text-[var(--dim)]">{fmtTime(reel.durationSec)}</p>
+              {isOwner && (
+                <span className="mt-1 flex flex-wrap items-center gap-x-2">
+                  {sharedIds.has(reel.id) ? (
+                    <span className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
+                      <Check size={14} /> {tr("In the Community Room")}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => share.mutate(reel.id)}
+                      disabled={share.isPending}
+                      className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
+                    >
+                      <Send size={14} /> {tr("Share to Community Room")}
+                    </button>
+                  )}
+                </span>
+              )}
+              {isOwner && (confirmRemoveId === reel.id ? (
+                <span className="mt-1 flex flex-wrap items-center gap-x-2">
+                  <span className="text-xs font-bold text-[#ff5a6e]">{tr("Remove this reel? Its Community Room posts go too.")}</span>
+                  <button
+                    type="button"
+                    aria-label={tr("Confirm remove this reel")}
+                    onClick={() => remove.mutate(reel.id)}
+                    disabled={remove.isPending}
+                    className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[#ff5a6e] underline underline-offset-4 disabled:opacity-50"
+                  >
+                    <Check size={14} /> {tr("Yes, remove")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRemoveId(null)}
+                    className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold"
+                  >
+                    <X size={14} /> {tr("Keep")}
+                  </button>
+                </span>
+              ) : isOwner ? (
+                <button
+                  type="button"
+                  aria-label={tr("Remove this reel from {a}'s profile", { a: artist.name })}
+                  onClick={() => setConfirmRemoveId(reel.id)}
+                  className="mt-1 inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[#ff5a6e]"
+                >
+                  <Trash2 size={14} /> {tr("Remove")}
+                </button>
+              ) : null)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        !showAdd && <p className="mt-1 text-xs text-[var(--dim)]">{isOwner && shelfLive ? tr("No reels yet — add your first clip, up to 10 seconds.") : tr("No reels yet.")}</p>
+      )}
+
+      {showAdd && isOwner && shelfLive && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!videoFile) {
+              setError(tr("Pick a video first."));
+              return;
+            }
+            setError("");
+            add.mutate();
+          }}
+          className="mt-2 p-3"
+        >
+          <div>
+            <label htmlFor={`reel-file-${artist.id}`} className="text-sm font-medium">{tr("Video clip — 10 seconds max")}</label>
+            <input
+              id={`reel-file-${artist.id}`}
+              type="file"
+              accept="video/*"
+              onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
+              className="mt-1 w-full text-sm"
+            />
+            {videoFile && <p className="mt-1 text-xs text-[var(--dim)]">{videoFile.name}</p>}
+            <p className="mt-1 text-xs text-[var(--dim)]">{tr("Anything longer than 10 seconds is turned away — trim it first. The clip is shrunk to web size on the way in.")}</p>
+          </div>
+          {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+          <div className="mt-3 flex gap-2">
+            <button type="submit" disabled={add.isPending} className="flex-1 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+              {add.isPending ? tr("Adding…") : tr("Add reel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAdd(false);
+                setVideoFile(null);
                 setError("");
               }}
               className="px-4 py-2 font-semibold"

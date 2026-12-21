@@ -347,6 +347,81 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "subscribeReelShelf": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "subscriberName": {
+      "name": "subscriberName",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "email": {
+      "name": "email",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 120
+    }
+  },
+  "cancelReelShelf": {
+    "subscriptionId": {
+      "name": "subscriptionId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "uploadReel": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "video": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 140000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 100
+      }
+    }
+  },
+  "deleteReel": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "postReelToCommunity": {
+    "reelId": {
+      "name": "reelId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "body": {
+      "name": "body",
+      "maxLength": 500
+    }
+  },
   "grantFreeHostMonth": {
     "artistId": {
       "name": "artistId",

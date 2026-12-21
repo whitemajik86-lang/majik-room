@@ -30,6 +30,14 @@ FROM node:22-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app/app
 
+# ffmpeg + ffprobe: reel uploads are probed and transcoded to web
+# MP4 on the server (Reel Shelf). Without this the upload action
+# refuses video with a plain message instead of saving phone-sized
+# originals.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
+
 # Production dependencies only (tsx is a runtime dependency: it runs the
 # TypeScript server). Needs package-lock.json — generated from package.json
 # with `npm install --package-lock-only` and committed in app/.

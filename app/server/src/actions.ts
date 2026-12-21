@@ -1,4 +1,9 @@
 import { defineAction, z, type ActionsModule, type AuthUser, type Ctx } from "./sdk";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import * as schema from "./schema";
 import { claimArtistProfile } from "./auth";
@@ -18,7 +23,27 @@ const fileInput = z.object({
   mimeType: z.string().min(1).max(100),
 });
 
+// Reel uploads carry a whole phone video: 100 MB of bytes is
+// ~134 MB of base64, so the video input gets its own, bigger cap.
+const videoFileInput = z.object({
+  dataBase64: z.string().min(1).max(140_000_000),
+  mimeType: z.string().min(1).max(100),
+});
+
 const HOST_PRICE_CENTS = 299;
+// Reel Shelf (White, 2026-12-20): a separate $10/month benefit,
+// independent of the Host plan. Zero free reels — an active shelf
+// opens REEL_SLOTS slots of REEL_MAX_DURATION_SEC-second clips.
+const SHELF_PRICE_CENTS = 1000;
+const REEL_SLOTS = 5;
+const REEL_MAX_DURATION_SEC = 10;
+// Phone containers routinely timestamp a "10 second" recording a
+// hair over the nominal length (10.0–10.3s), so the reject line sits
+// half a second past the cap instead of failing honest 10s clips.
+const REEL_DURATION_REJECT_SEC = 10.5;
+// Pre-transcode upload cap for a phone video, plain decimal MB like
+// the audio cap below. The transcoded web copy lands far smaller.
+const MAX_VIDEO_BYTES = 100_000_000;
 // Host blessing (White, 2026-12-16): 5 free boosts on host signup.
 const HOST_FREE_BOOSTS = 5;
 const FREE_MONTH_DAYS = 30;
@@ -130,6 +155,79 @@ function requireUploadFile(file: { dataBase64: string; mimeType: string }, kind:
         : `This picture is ${mb} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.`,
     );
   }
+}
+
+// Reel video: the declared type can't be trusted either — check the
+// container signature (MP4/MOV family or WebM/Matroska).
+function hasVideoSignature(dataBase64: string): boolean {
+  const head = Buffer.from(dataBase64.replace(/\s/g, "").slice(0, 48), "base64");
+  const ascii = (from: number, to: number) => head.subarray(from, to).toString("latin1");
+  if (ascii(4, 8) === "ftyp") return true; // MP4 / MOV / HEVC
+  if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return true; // WebM / Matroska
+  return false;
+}
+
+function requireVideoFile(file: { dataBase64: string; mimeType: string }): void {
+  const mime = file.mimeType.trim().toLowerCase();
+  if (!mime.startsWith("video/") || !hasVideoSignature(file.dataBase64)) {
+    throw new Error("That file isn't a video — upload a short clip (MP4 or MOV).");
+  }
+  const size = decodedSizeBytes(file.dataBase64);
+  if (size > MAX_VIDEO_BYTES) {
+    const mb = (size / 1_000_000).toFixed(1);
+    throw new Error(`This video is ${mb} MB — the limit is 100 MB. Trim it or export a smaller copy and upload that.`);
+  }
+}
+
+// Reel transcoding shells out to ffmpeg/ffprobe (installed in the
+// server image — see the Dockerfile). Availability is probed once;
+// without the tools, uploads refuse plainly instead of storing
+// phone-sized originals on the volume.
+const execFileAsync = promisify(execFile);
+let ffmpegReady: Promise<boolean> | null = null;
+function checkFfmpeg(): Promise<boolean> {
+  ffmpegReady ??= (async () => {
+    try {
+      await execFileAsync("ffmpeg", ["-version"], { timeout: 10_000 });
+      await execFileAsync("ffprobe", ["-version"], { timeout: 10_000 });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return ffmpegReady;
+}
+
+async function probeVideoDurationSec(filePath: string): Promise<number> {
+  const { stdout } = await execFileAsync(
+    "ffprobe",
+    ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", filePath],
+    { timeout: 30_000 },
+  );
+  const sec = Number(String(stdout).trim());
+  if (!Number.isFinite(sec) || sec <= 0) {
+    throw new Error("That video couldn't be read — try a different clip.");
+  }
+  return sec;
+}
+
+// Shrinks a phone original to a web MP4: H.264, longest side capped
+// at 1280 (720p portrait / 720p landscape), yuv420p + faststart so
+// browsers stream it inline. Aspect is preserved, never upscaled.
+async function transcodeReelMp4(inPath: string, outPath: string): Promise<void> {
+  await execFileAsync(
+    "ffmpeg",
+    [
+      "-y",
+      "-i", inPath,
+      "-vf", "scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+      "-c:a", "aac", "-b:a", "96k",
+      "-movflags", "+faststart",
+      outPath,
+    ],
+    { timeout: 180_000, maxBuffer: 16 * 1024 * 1024 },
+  );
 }
 
 // If anything after a blob write fails, the written files must not stay
@@ -443,6 +541,33 @@ const hostSubscriptionOut = z.object({
   planName: z.string(),
   priceCents: z.number(),
   status: z.string(),
+  createdAt: z.string(),
+});
+
+// One Reel Shelf subscription — same privacy as host subscriptions:
+// an artist sees only their own row. reelCount counts ALL of the
+// artist's reels (visible or shelf-lapsed), so the owner can see
+// what comes back when they renew.
+const reelSubscriptionOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  subscriberName: z.string(),
+  email: z.string(),
+  planName: z.string(),
+  priceCents: z.number(),
+  status: z.string(),
+  reelCount: z.number(),
+  createdAt: z.string(),
+});
+
+// One reel. Only reels whose owner's shelf is active are ever sent —
+// a lapsed shelf's reels don't reach any client at all.
+const reelOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  videoUrl: z.string(),
+  durationSec: z.number(),
   createdAt: z.string(),
 });
 
@@ -980,6 +1105,16 @@ const communityMessageOut = z.object({
   isFounder: z.boolean(),
   isHost: z.boolean(),
   body: z.string(),
+  // A reel shared with the post — the reel's own video, served only
+  // while its owner's shelf is active. Null on plain text posts, and
+  // on reel posts whose shelf has lapsed (those read as removed).
+  reel: z
+    .object({
+      id: z.number(),
+      videoUrl: z.string(),
+      durationSec: z.number(),
+    })
+    .nullable(),
   deleted: z.boolean(),
   createdAt: z.string(),
 });
@@ -1028,6 +1163,11 @@ const platformResponse = z.object({
   shopProducts: z.array(shopProductOut),
   shopOrders: z.array(shopOrderOut),
   hostSubscriptions: z.array(hostSubscriptionOut),
+  // Reel Shelf: subscriptions are private like host subscriptions
+  // (own rows only); reels are public but only ever carry artists
+  // whose shelf is active right now.
+  reelSubscriptions: z.array(reelSubscriptionOut),
+  reels: z.array(reelOut),
   freeHostMonths: z.array(freeHostMonthOut),
   hostInvites: z.array(hostInviteOut),
   // Founder-only watchdog: submissions/boosts a host still hasn't
@@ -1078,6 +1218,12 @@ const platformResponse = z.object({
     name: z.string(),
     priceCents: z.number(),
     interval: z.string(),
+  }),
+  reelShelfPlan: z.object({
+    name: z.string(),
+    priceCents: z.number(),
+    interval: z.string(),
+    slots: z.number(),
   }),
   // True only when Stripe keys are set server-side: money buttons then
   // go through Stripe Checkout and copy says so. False = ledger-only,
@@ -1197,6 +1343,7 @@ async function referencedBlobKeys(ctx: Ctx): Promise<Set<string>> {
   for (const t of await db.select().from(schema.tracks)) { add(t.audioBlobKey); add(t.coverBlobKey); }
   for (const p of await db.select().from(schema.artistPhotos)) add(p.blobKey);
   for (const p of await db.select().from(schema.shopProducts)) add(p.imageBlobKey);
+  for (const r of await db.select().from(schema.reels)) add(r.videoBlobKey);
   return keys;
 }
 
@@ -1291,6 +1438,41 @@ async function grantHostFreeBoosts(db: Db, artistId: number): Promise<void> {
     .set({ freeBoostsGranted: 1, freeBoostsBalance: sql`${schema.artists.freeBoostsBalance} + ${HOST_FREE_BOOSTS}` })
     .where(and(eq(schema.artists.id, artistId), eq(schema.artists.freeBoostsGranted, 0)));
 }
+
+// Reel Shelf state, mirroring how the Host plan reads its rows: a
+// subscription counts as live when it isn't cancelled — except that
+// once Stripe is on, a 'pending_stripe' row is just a checkout the
+// artist walked away from (the webhook writes 'active' on payment),
+// so only 'active' counts then. Ledger mode (no Stripe keys) grants
+// on signup exactly like the Host plan does.
+function shelfRowIsLive(row: typeof schema.reelSubscriptions.$inferSelect): boolean {
+  if (row.status === "cancelled") return false;
+  if (paymentsEnabled()) return row.status === "active";
+  return true;
+}
+
+async function artistHasActiveShelf(
+  db: Db,
+  artistId: number,
+  rows?: (typeof schema.reelSubscriptions.$inferSelect)[],
+): Promise<boolean> {
+  const mine = rows ?? (await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, artistId)));
+  return mine.some((r) => r.artistId === artistId && shelfRowIsLive(r));
+}
+
+/** Every artist whose Reel Shelf is live right now — the payload
+ *  serves reels only for these artists, so a lapse hides the reels
+ *  everywhere at once and a renewal brings them all back. */
+async function activeShelfArtistIds(
+  db: Db,
+  rows?: (typeof schema.reelSubscriptions.$inferSelect)[],
+): Promise<Set<number>> {
+  const all = rows ?? (await db.select().from(schema.reelSubscriptions));
+  const ids = new Set<number>();
+  for (const r of all) if (shelfRowIsLive(r)) ids.add(r.artistId);
+  return ids;
+}
+
 type TrackRow = typeof schema.tracks.$inferSelect;
 type BattleRow = typeof schema.battles.$inferSelect;
 type BattleResultRow = typeof schema.battleResults.$inferSelect;
@@ -1857,6 +2039,23 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // founder's pending reports out of their own payload.
   const allTips = (await db.select().from(schema.tips)).filter((t) => t.paymentStatus !== "refunded");
   const hostRows = await db.select().from(schema.hostSubscriptions).orderBy(desc(schema.hostSubscriptions.id));
+  // Reel Shelf: reels are served ONLY for artists whose shelf is
+  // live right now — a lapse takes every reel down at once without
+  // deleting a row, and a renewal brings them all back.
+  const reelSubRows = await db.select().from(schema.reelSubscriptions).orderBy(desc(schema.reelSubscriptions.id));
+  const reelRows = await db.select().from(schema.reels).orderBy(desc(schema.reels.id));
+  const shelfLiveArtistIds = await activeShelfArtistIds(db, reelSubRows);
+  const reels: z.infer<typeof reelOut>[] = [];
+  for (const r of reelRows) {
+    if (!shelfLiveArtistIds.has(r.artistId)) continue;
+    reels.push({
+      id: r.id,
+      artistId: r.artistId,
+      videoUrl: (await ctx.blobs.getUrl(r.videoBlobKey)) ?? "",
+      durationSec: r.durationSec,
+      createdAt: r.createdAt.toISOString(),
+    });
+  }
   const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id));
   const communityReportRows = await db.select().from(schema.communityReports).orderBy(desc(schema.communityReports.id));
   const allBoosts = (await db.select().from(schema.boosts)).filter((b) => b.paymentStatus !== "refunded");
@@ -3337,6 +3536,21 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       status: h.status,
       createdAt: h.createdAt.toISOString(),
     })),
+    // Reel Shelf subscriptions carry billing names and emails — an
+    // artist sees only their own, exactly like host subscriptions.
+    reelSubscriptions: reelSubRows.filter((s) => s.artistId === viewerArtistId).slice(0, 50).map((s) => ({
+      id: s.id,
+      artistId: s.artistId,
+      artistName: artistName.get(s.artistId) ?? "Unknown artist",
+      subscriberName: s.subscriberName,
+      email: s.email,
+      planName: s.planName,
+      priceCents: s.priceCents,
+      status: s.status,
+      reelCount: reelRows.filter((r) => r.artistId === s.artistId).length,
+      createdAt: s.createdAt.toISOString(),
+    })),
+    reels,
     // Free host months are founder-only to see in full: the founder gets
     // every grant, an artist gets only their own, and nobody else gets any.
     freeHostMonths: (() => {
@@ -3393,6 +3607,12 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       name: "Host",
       priceCents: HOST_PRICE_CENTS,
       interval: "month",
+    },
+    reelShelfPlan: {
+      name: "Reel Shelf",
+      priceCents: SHELF_PRICE_CENTS,
+      interval: "month",
+      slots: REEL_SLOTS,
     },
     paymentsEnabled: paymentsEnabled(),
     tipSplit: {
@@ -4186,7 +4406,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
   };
 
   if (type === "checkout.session.completed") {
-    if (str(obj.payment_status) && str(obj.payment_status) !== "paid" && meta.kind !== "host") return;
+    if (str(obj.payment_status) && str(obj.payment_status) !== "paid" && meta.kind !== "host" && meta.kind !== "shelf") return;
     const sessionId = str(obj.id);
     const paymentIntentId = str(obj.payment_intent) || null;
     const kind = meta.kind ?? "";
@@ -4272,6 +4492,33 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       }
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: meta.stationName ?? "" }).where(eq(schema.artists.id, artistId));
       await grantHostFreeBoosts(db, artistId);
+    } else if (kind === "shelf") {
+      // Reel Shelf: a subscription of its own — activating it never
+      // touches host status, and its lapse never touches anything but
+      // reel visibility (derived from this row's status at read time).
+      const artistId = num(meta.artistId);
+      const customerId = str(obj.customer) || null;
+      const subscriptionId = str(obj.subscription) || null;
+      const existing = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, artistId));
+      const live = existing.find((s) => s.status !== "cancelled");
+      if (live) {
+        await db
+          .update(schema.reelSubscriptions)
+          .set({ status: "active", stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, stripeSessionId: sessionId })
+          .where(eq(schema.reelSubscriptions.id, live.id));
+      } else {
+        await db.insert(schema.reelSubscriptions).values({
+          artistId,
+          subscriberName: meta.subscriberName ?? "",
+          email: meta.email ?? "",
+          planName: "Reel Shelf",
+          priceCents: SHELF_PRICE_CENTS,
+          status: "active",
+          stripeCustomerId: customerId,
+          stripeSubscriptionId: subscriptionId,
+          stripeSessionId: sessionId,
+        });
+      }
     }
     return;
   }
@@ -4285,6 +4532,14 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       await db.update(schema.hostSubscriptions).set({ status: "active" }).where(eq(schema.hostSubscriptions.id, sub.id));
       await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, sub.artistId));
       await grantHostFreeBoosts(db, sub.artistId);
+      return;
+    }
+    // Not a host subscription — it may be a Reel Shelf one. A
+    // subscription id belongs to exactly one of the two tables.
+    const shelfRows = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1);
+    const shelf = shelfRows[0];
+    if (shelf && shelf.status !== "cancelled") {
+      await db.update(schema.reelSubscriptions).set({ status: "active" }).where(eq(schema.reelSubscriptions.id, shelf.id));
     }
     return;
   }
@@ -4294,7 +4549,17 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     if (!subscriptionId) return;
     const rows = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1);
     const sub = rows[0];
-    if (!sub) return;
+    if (!sub) {
+      // Not a host subscription — a deleted Reel Shelf subscription
+      // cancels the shelf row only. The artist's reels hide at read
+      // time; songs, profile and host status are never touched.
+      const shelfRows = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1);
+      const shelf = shelfRows[0];
+      if (shelf) {
+        await db.update(schema.reelSubscriptions).set({ status: "cancelled" }).where(eq(schema.reelSubscriptions.id, shelf.id));
+      }
+      return;
+    }
     await db.update(schema.hostSubscriptions).set({ status: "cancelled" }).where(eq(schema.hostSubscriptions.id, sub.id));
     const others = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, sub.artistId));
     const stillLive = others.some((h) => h.id !== sub.id && h.status !== "cancelled");
@@ -4821,6 +5086,229 @@ export const Actions = {
       }
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  subscribeReelShelf: defineAction({
+    description: "Signs an artist up for the Reel Shelf at $10/month — a separate subscription from the Host plan (either, both, or neither). Records the shelf as pending until Stripe billing is connected; with Stripe on, the shelf turns on only when the webhook confirms the subscription.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      subscriberName: z.string().trim().min(1).max(80),
+      email: z.string().trim().min(3).max(120),
+    }),
+    response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (!artistRows[0]) throw new Error("That artist profile doesn't exist anymore.");
+      if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
+      // If there's already a live shelf for this artist, return it instead of duplicating.
+      const existing = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, args.artistId));
+      const live = existing.find((s) => s.status !== "cancelled");
+      if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
+        // Real billing: the shelf turns on only when the webhook
+        // confirms the subscription — never on an unpaid checkout.
+        const checkout = await createCheckoutSession({
+          kind: "shelf",
+          amountCents: SHELF_PRICE_CENTS,
+          productName: "The Majik Room — Reel Shelf",
+          customerEmail: args.email,
+          metadata: {
+            kind: "shelf",
+            artistId: String(args.artistId),
+            subscriberName: args.subscriberName,
+            email: args.email,
+          },
+        });
+        return { id: live?.id ?? 0, status: "checkout", priceCents: SHELF_PRICE_CENTS, checkoutUrl: checkout.url };
+      }
+      if (live) {
+        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null };
+      }
+      const [row] = await db
+        .insert(schema.reelSubscriptions)
+        .values({
+          artistId: args.artistId,
+          subscriberName: args.subscriberName,
+          email: args.email,
+          planName: "Reel Shelf",
+          priceCents: SHELF_PRICE_CENTS,
+          status: "pending_stripe",
+        })
+        .returning();
+      if (!row) throw new Error("subscribeReelShelf: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null };
+    },
+  }),
+
+  cancelReelShelf: defineAction({
+    description: "Cancels an artist's Reel Shelf subscription. Their reels come down — hidden, never deleted — and come back if they re-subscribe. Songs, profile and host status are never touched.",
+    request: z.object({
+      subscriptionId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.id, args.subscriptionId)).limit(1);
+      const sub = rows[0];
+      if (sub) requireOwnArtist(ctx, sub.artistId);
+      if (sub) {
+        if (paymentsEnabled() && sub.stripeSubscriptionId) {
+          await cancelStripeSubscription(sub.stripeSubscriptionId);
+        }
+        await db.update(schema.reelSubscriptions).set({ status: "cancelled" }).where(eq(schema.reelSubscriptions.id, args.subscriptionId));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  uploadReel: defineAction({
+    description: "Uploads one reel — a video clip of 10 seconds or less — to the artist's Reel Shelf: 5 slots, and the shelf must be active. The phone original is measured and transcoded to a web MP4 on the server; only the web copy is kept.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      video: videoFileInput,
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.artistId);
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      if (!(await artistHasActiveShelf(db, args.artistId))) {
+        throw new Error("Reels live on the Reel Shelf — turn on the $10/month shelf from your profile first, then post your reel.");
+      }
+      const mine = await db.select().from(schema.reels).where(eq(schema.reels.artistId, args.artistId));
+      if (mine.length >= REEL_SLOTS) {
+        throw new Error(`Your shelf is full — ${REEL_SLOTS} of ${REEL_SLOTS} reels. Remove one to post another.`);
+      }
+      requireVideoFile(args.video);
+      if (!(await checkFfmpeg())) {
+        throw new Error("Video uploads aren't available on this server yet — try again later.");
+      }
+      const dir = await mkdtemp(path.join(tmpdir(), "majik-reel-"));
+      const inPath = path.join(dir, "original");
+      const outPath = path.join(dir, "reel.mp4");
+      let blobKey: string | null = null;
+      try {
+        await writeFile(inPath, decodeBase64(args.video.dataBase64));
+        const duration = await probeVideoDurationSec(inPath);
+        if (duration > REEL_DURATION_REJECT_SEC) {
+          throw new Error(`That clip runs ${Math.round(duration)} seconds — reels are ${REEL_MAX_DURATION_SEC} seconds max. Trim it and upload again.`);
+        }
+        await transcodeReelMp4(inPath, outPath);
+        const bytes = await readFile(outPath);
+        blobKey = `reels/${crypto.randomUUID()}/video`;
+        await ctx.blobs.put(blobKey, bytes, { contentType: "video/mp4" });
+        let row;
+        try {
+          [row] = await db
+            .insert(schema.reels)
+            .values({
+              artistId: args.artistId,
+              videoBlobKey: blobKey,
+              durationSec: Math.max(1, Math.round(duration)),
+              sizeBytes: bytes.byteLength,
+            })
+            .returning();
+        } catch (err) {
+          await deleteBlobsQuietly(ctx, [blobKey]);
+          throw err;
+        }
+        if (!row) {
+          await deleteBlobsQuietly(ctx, [blobKey]);
+          throw new Error("uploadReel: insert returned no rows");
+        }
+        ctx.invalidateQueries();
+        return { id: row.id };
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+    },
+  }),
+
+  deleteReel: defineAction({
+    description: "Removes one reel for good — the video file goes, the slot frees up, and any Community Room post sharing the reel is removed with it. Only the reel's owner can delete it.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.reels).where(eq(schema.reels.id, args.id)).limit(1);
+      const reel = rows[0];
+      if (reel) requireOwnArtist(ctx, reel.artistId);
+      if (reel) {
+        // Community posts sharing this reel are removed with it —
+        // the room's usual soft-delete tombstone — and their cached
+        // translations go too.
+        const posts = await db.select().from(schema.communityMessages).where(eq(schema.communityMessages.reelId, reel.id));
+        if (posts.length > 0) {
+          await db
+            .delete(schema.messageTranslations)
+            .where(
+              and(
+                eq(schema.messageTranslations.kind, "community"),
+                inArray(schema.messageTranslations.messageId, posts.map((p) => p.id)),
+              ),
+            );
+          await db
+            .update(schema.communityMessages)
+            .set({ deletedAt: new Date() })
+            .where(eq(schema.communityMessages.reelId, reel.id));
+        }
+        await db.delete(schema.reels).where(eq(schema.reels.id, reel.id));
+        await deleteBlobsQuietly(ctx, [reel.videoBlobKey]);
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  postReelToCommunity: defineAction({
+    description: "Shares one of the artist's own reels into the Community Room. The post points at the reel itself — no second copy of the video is stored. The Reel Shelf must be active, same as uploading.",
+    request: z.object({
+      reelId: z.number().int().positive(),
+      body: z.string().trim().max(COMMUNITY_MAX_BODY_CHARS).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const rows = await db.select().from(schema.reels).where(eq(schema.reels.id, args.reelId)).limit(1);
+      const reel = rows[0];
+      if (!reel || reel.artistId !== myArtistId) {
+        throw new Error("That's not your reel — you can only share your own reels to the room.");
+      }
+      if (!(await artistHasActiveShelf(db, myArtistId))) {
+        throw new Error("Your Reel Shelf is off — renew it and your reels can go back up in the room.");
+      }
+      // Same pacing as text posts, so reels can't flood the room either.
+      const now = Date.now();
+      const recent = await db
+        .select()
+        .from(schema.communityMessages)
+        .where(
+          and(
+            eq(schema.communityMessages.artistId, myArtistId),
+            gte(schema.communityMessages.createdAt, new Date(now - COMMUNITY_RATE_WINDOW_MS)),
+          ),
+        )
+        .orderBy(desc(schema.communityMessages.id));
+      const last = recent[0];
+      if (last && now - last.createdAt.getTime() < COMMUNITY_MIN_GAP_MS) {
+        throw new Error("Easy — give the room a breath between messages.");
+      }
+      if (recent.length >= COMMUNITY_RATE_LIMIT) {
+        throw new Error("That's a lot of messages in a minute — give the room a breath.");
+      }
+      const [row] = await db
+        .insert(schema.communityMessages)
+        .values({ artistId: myArtistId, body: args.body, reelId: reel.id })
+        .returning();
+      if (!row) throw new Error("postReelToCommunity: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
     },
   }),
 
@@ -7753,9 +8241,23 @@ export const Actions = {
         ? await db.select().from(schema.artists).where(inArray(schema.artists.id, artistIds))
         : [];
       const artistById = new Map(artistRows.map((a) => [a.id, a]));
+      // Reel posts: the video is the reel's own blob, served only
+      // while the owner's shelf is active. A lapsed shelf (or a reel
+      // that no longer exists) reads as a removed post — and comes
+      // back on its own when the shelf renews, since nothing here is
+      // written to the message row.
+      const pageReelIds = [...new Set(page.map((m) => m.reelId).filter((id): id is number => id != null))];
+      const pageReels = pageReelIds.length
+        ? await db.select().from(schema.reels).where(inArray(schema.reels.id, pageReelIds))
+        : [];
+      const reelById = new Map(pageReels.map((r) => [r.id, r]));
+      const shelfLiveIds = pageReels.length ? await activeShelfArtistIds(db) : new Set<number>();
       const messages = [];
       for (const m of page) {
         const artist = artistById.get(m.artistId);
+        const reelRow = m.reelId != null ? reelById.get(m.reelId) : undefined;
+        const reelVisible = reelRow != null && shelfLiveIds.has(reelRow.artistId);
+        const deleted = m.deletedAt != null || (m.reelId != null && !reelVisible);
         messages.push({
           id: m.id,
           artistId: m.artistId,
@@ -7763,8 +8265,15 @@ export const Actions = {
           avatarUrl: artist?.avatarBlobKey ? await ctx.blobs.getUrl(artist.avatarBlobKey) : null,
           isFounder: artist?.isFounder === 1,
           isHost: artist?.isHost === 1 || artist?.isFounder === 1,
-          body: m.deletedAt ? "" : m.body,
-          deleted: m.deletedAt != null,
+          body: deleted ? "" : m.body,
+          reel: reelVisible && reelRow
+            ? {
+                id: reelRow.id,
+                videoUrl: (await ctx.blobs.getUrl(reelRow.videoBlobKey)) ?? "",
+                durationSec: reelRow.durationSec,
+              }
+            : null,
+          deleted,
           createdAt: m.createdAt.toISOString(),
         });
       }
@@ -8184,6 +8693,8 @@ export const Actions = {
         await db.delete(schema.shopProducts).where(eq(schema.shopProducts.artistId, artistId));
         await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, artistId));
         await db.delete(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, artistId));
+        await db.delete(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, artistId));
+        await db.delete(schema.reels).where(eq(schema.reels.artistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
         await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));
