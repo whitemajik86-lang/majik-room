@@ -6347,6 +6347,29 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
   );
 }
 
+// Pre-purchase preview for the Reel Shelf tab: the artist's empty
+// slots in the exact grid and frame styling the real REELS section
+// uses on the Photos tab, so they see how their reels will sit before
+// they pay. Placeholders only — this renders solely inside the
+// no-active-shelf branch of ReelShelfForm, nowhere else.
+function ReelShelfPreview({ slots }: { slots: number }) {
+  return (
+    <div className="mt-4">
+      <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-hidden="true">
+        {Array.from({ length: slots }, (_, i) => (
+          <li key={i} className="relative">
+            <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-1.5 rounded bg-black text-[var(--dim)]">
+              <Play size={22} />
+              <span className="px-1 text-center text-[11px] font-semibold leading-tight">{tr("Your reel here")}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("This is how your reels sit on your profile. Shelf members can also crown one on the front page with a Front-Page Highlight.")}</p>
+    </div>
+  );
+}
+
 function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { artist: Artist; shelfPlan: Platform["reelShelfPlan"]; subscriptions: ReelSub[]; viewerEmail?: string }) {
   const queryClient = useQueryClient();
   const [subscriberName, setSubscriberName] = useState(artist.name);
@@ -6424,6 +6447,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
   return (
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("REEL SHELF —")} {price}/MO</h3>
+      <ReelShelfPreview slots={shelfPlan.slots} />
       <form onSubmit={submit} className="mt-4 space-y-3">
         <div>
           <label htmlFor="shelf-name" className="text-sm font-medium">{tr("Your name")}</label>
