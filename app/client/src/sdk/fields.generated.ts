@@ -983,8 +983,6 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "buyerName": {
       "name": "buyerName",
-      "minLength": 1,
-      "required": true,
       "maxLength": 60
     },
     "quantity": {

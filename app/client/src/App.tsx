@@ -11410,7 +11410,8 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) { setError(tr("Put your name on it so the artist knows who bought it.")); return; }
+    // The buyer's name is optional — a blank name records the sale
+    // under "a listener" (White, 2026-12-21), same as guest tips.
     setError("");
     buy.mutate();
   };
@@ -11435,9 +11436,12 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total")}</span><span className="font-bold">{money(total)}</span></p>
             </div>
             {product.kind === "track" && product.audioUrl ? (
-              <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("Your download:")} <a href={product.audioUrl} download className="font-bold text-[var(--accent)]">{tr("download “")}{product.trackTitle ?? product.title}”</a>{tr(". It's also in the sale ledger now — payouts go live when Stripe is connected.")}</p>
+              <>
+                <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("Your download:")} <a href={product.audioUrl} download className="font-bold text-[var(--accent)]">{tr("download “")}{product.trackTitle ?? product.title}”</a>.</p>
+                <p className="mx-auto mt-2 max-w-xs text-sm text-[var(--dim)]">{tr("It's recorded in {a}'s sales — {a} keeps {b}% of every sale.", { a: product.artistName, b: artistPercent })}</p>
+              </>
             ) : (
-              <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("The sale is in the ledger now with the split locked in — ledger-only until Stripe is connected, so nothing ships yet.")} {product.artistName} {tr("will sort delivery with you directly once payments go live.")}</p>
+              <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's recorded in {a}'s sales — {a} keeps {b}% of every sale.", { a: product.artistName, b: artistPercent })} {product.artistName} {tr("will sort delivery with you directly.")}</p>
             )}
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Done")}</button>
           </div>
@@ -11457,7 +11461,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
               </div>
             )}
             <div className="mt-3">
-              <label htmlFor="buy-name" className="text-sm font-medium">{tr("Your name")}</label>
+              <label htmlFor="buy-name" className="text-sm font-medium">{tr("Your name (optional)")}</label>
               <input id="buy-name" {...FIELDS.buyShopProduct.buyerName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
             </div>
             <div aria-label={tr("Sale split")} className="mt-3 px-3 py-2.5 text-sm">
@@ -11467,7 +11471,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <button type="submit" disabled={buy.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"><ShoppingBag size={17} /> {buy.isPending ? tr("Buying…") : tr("Buy — {a}", { a: money(total) })}</button>
             {product.kind === "merch" && (
-              <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("Merch is ledger-only for now: no card is charged and nothing ships yet. Put a name {a} can reach you by — when payments go live, the artist sorts delivery with you directly.", { a: product.artistName })}</p>
+              <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("Merch delivery is sorted by {a} directly with you after the sale.", { a: product.artistName })}</p>
             )}
             <p className="mt-2 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
           </form>

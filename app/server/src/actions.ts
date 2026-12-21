@@ -8127,10 +8127,10 @@ export const Actions = {
   }),
 
   buyShopProduct: defineAction({
-    description: "Buys a shop product — a track download or merch. Records the sale with the shop split: platform takes 10% of any sold music or merchandise, artist keeps 90%. Sales are logged until Stripe payouts are connected.",
+    description: "Buys a shop product — a track download or merch. When payments are enabled the buyer pays by card through Stripe checkout, and the sale is recorded with the shop split (platform takes 10% of any sold music or merchandise, artist keeps 90%) when Stripe's signed webhook confirms the payment. The buyer name is optional — a blank name is recorded as \"a listener\".",
     request: z.object({
       productId: z.number().int().positive(),
-      buyerName: z.string().trim().min(1).max(60),
+      buyerName: z.string().trim().max(60).default(""),
       quantity: z.number().int().min(1).max(20).default(1),
       // Per-browser id (logged-out buyers only) — same owner key as tips.
       voterKey: z.string().trim().max(80).optional(),
@@ -8157,11 +8157,16 @@ export const Actions = {
       }
       const amountCents = product.priceCents * args.quantity;
       const { platformFeeCents, artistShareCents } = splitShop(amountCents);
-      const buyerName = await resolveListenerName(ctx, args.buyerName);
+      const resolvedBuyerName = await resolveListenerName(ctx, args.buyerName);
       const sellerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, product.artistId)).limit(1);
-      if (sellerRows[0] && buyerName.trim().toLowerCase() === sellerRows[0].name.trim().toLowerCase()) {
+      if (sellerRows[0] && resolvedBuyerName.trim().toLowerCase() === sellerRows[0].name.trim().toLowerCase()) {
         throw new Error("That's your own listing — you can't buy your own product.");
       }
+      // Blank stays possible only for guests: the recorded sale (and
+      // the seller's sales list) shows them as "a listener", never
+      // blank. The own-listing name guard above runs on the resolved
+      // name, before this fallback, so it can never misfire on it.
+      const buyerName = resolvedBuyerName.trim() === "" ? "a listener" : resolvedBuyerName;
       if (paymentsEnabled()) {
         const checkout = await createCheckoutSession({
           kind: "shop",
