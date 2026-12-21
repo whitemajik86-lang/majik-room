@@ -4168,7 +4168,7 @@ function ArtistsTab({
       {shopProducts.filter((p) => p.active).length === 0 ? (
         <p className="mt-3 text-sm text-[var(--dim)]">{tr("Nothing in the shop yet.")}</p>
       ) : (
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
           {shopProducts.filter((p) => p.active).map((p) => (
             <ShopProductCard
               key={p.id}
@@ -7912,7 +7912,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
       {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
       {visibleProducts.length === 0 && !showSell && <p className="mt-3 text-sm text-[var(--dim)]">{isOwner ? tr("Nothing listed yet — tap Price a song, pick your song, set your price.") : tr("Nothing in the shop yet.")}</p>}
       {visibleProducts.length > 0 && (
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
           {visibleProducts.map((p) => (
             <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} showManage={isOwner} isOwner={isOwner} onToggleActive={() => toggleActive.mutate({ id: p.id, active: !p.active })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
           ))}
@@ -11208,35 +11208,36 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onT
   busy?: boolean;
 }) {
   const img = product.imageUrl ?? product.coverUrl ?? (product.kind === "track" ? defaultCover : null);
-  const artistKeeps = product.priceCents - Math.round(product.priceCents * 0.1);
+  // Shelf tile (White, 2026-12-21): cover, name, price, Buy — nothing
+  // more. The description and the 90/10 split lines the old card
+  // carried live in the Buy dialog now (it already shows both), so
+  // nothing buyer-facing is lost, it just isn't shouted on the shelf.
   return (
     <li className="flex flex-col overflow-hidden">
       {img ? <img src={img} alt="" className="aspect-[4/3] w-full object-cover" /> : (
-        <span className="flex aspect-[4/3] w-full items-center justify-center text-[var(--dim)]"><Package size={36} /></span>
+        <span className="flex aspect-[4/3] w-full items-center justify-center text-[var(--dim)]"><Package size={28} /></span>
       )}
-      <div className="flex flex-1 flex-col p-3">
+      <div className="flex flex-1 flex-col p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {product.kind === "track" ? (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={11} /> {tr("MUSIC DOWNLOAD")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={10} /> {tr("MUSIC DOWNLOAD")}</span>
           ) : (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[11px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Package size={11} /> {tr("MERCH")}</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Package size={10} /> {tr("MERCH")}</span>
           )}
-          {!product.active && <span className=" text-[11px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
-          {product.salesCount > 0 && <span className=" text-[11px] font-bold text-[var(--dim)]">{product.salesCount} {tr("SOLD")}</span>}
+          {!product.active && <span className=" text-[10px] font-bold text-[var(--dim)]">{tr("PAUSED")}</span>}
+          {product.salesCount > 0 && <span className=" text-[10px] font-bold text-[var(--dim)]">{product.salesCount} {tr("SOLD")}</span>}
         </div>
-        <p className="mt-2 font-semibold leading-tight">{product.title}</p>
-        <p className="text-xs text-[var(--dim)]">{tr("by")} {product.artistName}{product.kind === "track" && product.trackTitle && product.trackTitle !== product.title ? tr(" · track: {a}", { a: product.trackTitle }) : ""}</p>
-        {product.description && <p className="mt-1 line-clamp-3 text-sm text-[#cfcfd4]">{product.description}</p>}
-        <div className="mt-auto pt-3">
-          <p className="flex items-baseline justify-between"><span className="font-display text-2xl text-white">{money(product.priceCents)}</span><span className="text-[11px] text-[var(--dim)]">{tr("artist's own price")}</span></p>
-          <p className="mt-0.5 text-[11px] text-[var(--dim)]">{tr("Artist keeps")} {money(artistKeeps)} {tr("· Platform")} {money(product.priceCents - artistKeeps)} (10%)</p>
-          <div className="mt-2 flex flex-wrap gap-2">
+        <p className="mt-1.5 line-clamp-2 text-sm font-semibold leading-tight">{product.title}</p>
+        <p className="truncate text-[11px] text-[var(--dim)]">{tr("by")} {product.artistName}</p>
+        <div className="mt-auto pt-2">
+          <p className="font-display text-lg leading-none text-white">{money(product.priceCents)}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {isOwner ? (
-              <span className="inline-flex flex-1 items-center px-3 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Your listing")}</span>
+              <span className="inline-flex flex-1 items-center px-2 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Your listing")}</span>
             ) : product.active ? (
-              <button type="button" aria-label={tr("Buy {a}", { a: product.title })} onClick={onBuy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><ShoppingBag size={15} /> {tr("Buy —")} {money(product.priceCents)}</button>
+              <button type="button" aria-label={tr("Buy {a}", { a: product.title })} onClick={onBuy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><ShoppingBag size={15} /> {tr("Buy")}</button>
             ) : (
-              <button type="button" disabled className="flex-1 px-3 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Paused")}</button>
+              <button type="button" disabled className="flex-1 px-2 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Paused")}</button>
             )}
             {product.kind === "track" && product.trackId != null && (
               <button type="button" aria-label={tr("Play {a}", { a: product.trackTitle ?? product.title })} onClick={() => onPlayTrack(product.trackId!)} className="inline-flex min-h-11 items-center gap-1 px-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Play size={16} className="ml-0.5" /> {tr("Play")}</button>
@@ -12706,6 +12707,120 @@ function BattleMatchup({
   );
 }
 
+// Battles list (White, 2026-12-21): every matchup in the tab's list is
+// ONE slim row — genre, champion vs challenger on one line, the score
+// as a thin bar — instead of a full in-your-face block apiece. Tapping
+// the row opens the full BattleMatchup in place (same cover art, play
+// and vote controls, same rules); tapping again closes it, and the tab
+// keeps only one row open at a time. Battle of the Day above the list
+// keeps its big showcase block — this row is only for the list.
+function BattleListRow({
+  battle,
+  voteGoal,
+  tracks,
+  expanded,
+  onToggle,
+  viewerArtistId,
+  guest,
+  voterKey,
+  currentId,
+  playing,
+  onPlay,
+}: {
+  battle: Battle;
+  voteGoal: number;
+  tracks: Track[];
+  expanded: boolean;
+  onToggle: () => void;
+  viewerArtistId: number | null;
+  guest?: boolean;
+  voterKey: string;
+  currentId: number | null;
+  playing: boolean;
+  onPlay: (t: Track) => void;
+}) {
+  const champ = battle.champion;
+  const chall = battle.challenger;
+  const totalVotes = (champ?.votes ?? 0) + (chall?.votes ?? 0);
+  const champShare = totalVotes > 0 ? Math.round(((champ?.votes ?? 0) / totalVotes) * 100) : 50;
+  const champGoalPct = Math.min(100, Math.round(((champ?.votes ?? 0) / Math.max(1, voteGoal)) * 100));
+  return (
+    <div className="border-t">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-label={expanded ? tr("Close the {a} battle", { a: tr(battle.genre) }) : tr("Open the {a} battle", { a: tr(battle.genre) })}
+        className="block w-full py-2.5 text-left"
+      >
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--dim)]">{tr(battle.genre)}</span>
+          <span className="text-[11px] font-bold text-[var(--dim)]">{tr("ROUND {a}", { a: battle.round })}</span>
+          {champ && chall ? (
+            <span className="word-gaps text-[11px] font-bold text-[var(--accent)]">{countLabel(battle.totalVotes, "LIVE — {a} VOTE IN", "LIVE — {a} VOTES IN", { a: battle.totalVotes.toLocaleString(currentLocale()) })}</span>
+          ) : (
+            <span className="text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
+          )}
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--accent)]">
+            {expanded ? tr("Close") : tr("Open")}
+            <ChevronDown size={14} className={`shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
+          </span>
+        </span>
+        {champ && chall ? (
+          <>
+            <span className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">
+              <Crown size={13} className="shrink-0 self-center text-[var(--accent)]" />
+              <span className="min-w-0 break-words font-bold">{champ.trackTitle}</span>
+              <span className="text-xs text-[var(--dim)]">{champ.trackArtistName}</span>
+              <span className="font-display text-xs text-[var(--accent)]">{tr("VS")}</span>
+              <span className="min-w-0 break-words font-semibold">{chall.trackTitle}</span>
+              <span className="text-xs text-[var(--dim)]">{chall.trackArtistName}</span>
+              <span className="font-display ml-auto shrink-0 text-sm">{champ.votes.toLocaleString(currentLocale())} – {chall.votes.toLocaleString(currentLocale())}</span>
+            </span>
+            <span className="mt-1.5 flex items-center gap-2">
+              <span className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface2)]" role="img" aria-label={tr("{a} has {b} votes, {c} has {d}", { a: champ.trackTitle, b: champ.votes.toLocaleString(currentLocale()), c: chall.trackTitle, d: chall.votes.toLocaleString(currentLocale()) })}>
+                <span className="h-full bg-[var(--accent)]" style={{ width: `${champShare}%` }} />
+                <span className="h-full bg-[#6f6486]" style={{ width: `${100 - champShare}%` }} />
+              </span>
+              <span className="shrink-0 text-[11px] text-[var(--dim)]">{tr("first to {a}", { a: voteGoal.toLocaleString(currentLocale()) })}</span>
+            </span>
+          </>
+        ) : champ ? (
+          <>
+            <span className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">
+              <Crown size={13} className="shrink-0 self-center text-[var(--accent)]" />
+              <span className="min-w-0 break-words font-bold">{champ.trackTitle}</span>
+              <span className="text-xs text-[var(--dim)]">{champ.trackArtistName}</span>
+              <span className="text-xs text-[var(--dim)]">{tr("Waiting for a challenger")}</span>
+            </span>
+            <span className="mt-1.5 flex items-center gap-2">
+              <span className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface2)]" role="img" aria-label={tr("{a} has {b} of {c} votes needed to win", { a: champ.trackTitle, b: champ.votes.toLocaleString(currentLocale()), c: voteGoal.toLocaleString(currentLocale()) })}>
+                <span className="h-full bg-[var(--accent)]" style={{ width: `${champGoalPct}%` }} />
+              </span>
+              <span className="shrink-0 text-[11px] text-[var(--dim)]">{countLabel(champ.votes, "{a} vote in", "{a} votes in", { a: champ.votes.toLocaleString(currentLocale()) })} · {tr("first to {a}", { a: voteGoal.toLocaleString(currentLocale()) })}</span>
+            </span>
+          </>
+        ) : (
+          <span className="mt-1 block text-sm text-[var(--dim)]">{tr("Crown open")}</span>
+        )}
+      </button>
+      {expanded && (
+        <BattleMatchup
+          viewerArtistId={viewerArtistId}
+          guest={guest}
+          battle={battle}
+          voteGoal={voteGoal}
+          tracks={tracks}
+          voterKey={voterKey}
+          currentId={currentId}
+          playing={playing}
+          onPlay={onPlay}
+        />
+      )}
+    </div>
+  );
+}
+
 function BattlesTab({
   signedIn,
   viewerArtistId,
@@ -12771,6 +12886,10 @@ function BattlesTab({
       .sort((a, b) => b.plays - a.plays || a.id - b.id)
       .slice(0, 5),
   }));
+  // The matchup list is slim rows now (White, 2026-12-21 — the full
+  // blocks were "way too big, all in your face"); one row open at a
+  // time, opening another closes the first.
+  const [expandedBattleId, setExpandedBattleId] = useState<number | null>(null);
 
   return (
     <section aria-label={tr("Battle of the Songs")} className="pt-4">
@@ -12975,15 +13094,17 @@ function BattlesTab({
       )}
       </ThinSection>
 
-      <div className="mt-6 space-y-8">
+      <div className="mt-6">
         {ordered.map((b) => (
-          <BattleMatchup
+          <BattleListRow
             key={b.id}
-            viewerArtistId={viewerArtistId}
-            guest={!signedIn}
             battle={b}
             voteGoal={voteGoal}
             tracks={tracks}
+            expanded={expandedBattleId === b.id}
+            onToggle={() => setExpandedBattleId((cur) => (cur === b.id ? null : b.id))}
+            viewerArtistId={viewerArtistId}
+            guest={!signedIn}
             voterKey={voterKey}
             currentId={currentId}
             playing={playing}
