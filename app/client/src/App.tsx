@@ -1074,6 +1074,36 @@ function stripeReturnMessage(): string {
   return "";
 }
 
+// One sound at a time, house-wide: the sticky player and a live room's
+// broadcast are separate <audio> elements that used to play over each
+// other. Every audible song player registers here; when one starts, it
+// claims the bus and every other registered element pauses. An element
+// paused BY the bus is marked, so the room's station sync won't
+// auto-resume a broadcast the listener replaced with another song —
+// the mark clears when that element next plays (its own 'play' event
+// claims the bus), which is exactly the room's own play control path.
+const audioBus = new Set<HTMLAudioElement>();
+const busPausedEls = new WeakSet<HTMLAudioElement>();
+function registerAudio(el: HTMLAudioElement) {
+  audioBus.add(el);
+}
+function unregisterAudio(el: HTMLAudioElement) {
+  audioBus.delete(el);
+  busPausedEls.delete(el);
+}
+function claimAudio(el: HTMLAudioElement) {
+  busPausedEls.delete(el);
+  for (const other of audioBus) {
+    if (other !== el && !other.paused) {
+      busPausedEls.add(other);
+      other.pause();
+    }
+  }
+}
+function wasBusPaused(el: HTMLAudioElement) {
+  return busPausedEls.has(el);
+}
+
 export function App() {
   const queryClient = useQueryClient();
 
@@ -1816,10 +1846,18 @@ export function App() {
     }
   };
 
+  // Register the sticky player on the one-sound-at-a-time bus.
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const onPlay = () => setPlaying(true);
+    registerAudio(audio);
+    return () => unregisterAudio(audio);
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const onPlay = () => { claimAudio(audio); setPlaying(true); };
     const onPause = () => setPlaying(false);
     const onTime = () => setCurrentTime(audio.currentTime);
     const onMeta = () => { if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration); };
@@ -6726,7 +6764,17 @@ function PimpAssetRow({
       <span className="min-w-32 flex-1 text-sm font-semibold">{label}</span>
       {url ? (
         isAudio ? (
-          <audio src={url} controls className="h-9 max-w-full" />
+          <audio
+            src={url}
+            controls
+            className="h-9 max-w-full"
+            ref={(el) => {
+              if (!el) return;
+              registerAudio(el);
+              return () => unregisterAudio(el);
+            }}
+            onPlay={(e) => claimAudio(e.currentTarget)}
+          />
         ) : (
           <img src={url} alt="" className="max-h-14 w-auto max-w-[40%] object-contain" />
         )
@@ -10453,7 +10501,7 @@ function LiveRoom({
         return;
       }
       if (elapsed > 0 && Math.abs(audio.currentTime - elapsed) > 2.5) audio.currentTime = elapsed;
-      if (localPlaying) void audio.play().catch(() => {});
+      if (localPlaying && !wasBusPaused(audio)) void audio.play().catch(() => {});
     };
     if (audio.getAttribute("src") !== current.audioUrl) {
       audio.src = current.audioUrl;
@@ -10470,12 +10518,14 @@ function LiveRoom({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const onPlay = () => setAudible(true);
+    registerAudio(audio);
+    const onPlay = () => { claimAudio(audio); setAudible(true); };
     const onSilent = () => setAudible(false);
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onSilent);
     audio.addEventListener("ended", onSilent);
     return () => {
+      unregisterAudio(audio);
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onSilent);
       audio.removeEventListener("ended", onSilent);
