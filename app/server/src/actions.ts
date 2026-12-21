@@ -722,9 +722,12 @@ const premiumSpotReelOut = z.object({
 
 // The viewer's own Pimp My Room workshop state — draft asset URLs,
 // the confirmed snapshots, and whether the draft has unconfirmed
-// edits (the tab label: "Pimped Out" only while a surface is
-// confirmed AND its draft matches the live snapshot). Owner-only:
-// never sent to anyone but the profile's owner.
+// edits. liveHasContent says whether the CONFIRMED live setup holds
+// at least one set piece (an uploaded asset or a setting): the tab
+// label reads "Pimped Out" only for a confirmed, clean surface whose
+// live setup actually has something in it — a confirmed-but-empty
+// room is still "Pimp My Room". Owner-only: never sent to anyone but
+// the profile's owner.
 const myPimpRoomOut = z.object({
   profile: z.object({
     backgroundUrl: z.string().nullable(),
@@ -735,6 +738,7 @@ const myPimpRoomOut = z.object({
     profileSongTrackId: z.number().nullable(),
     confirmed: z.boolean(),
     dirty: z.boolean(),
+    liveHasContent: z.boolean(),
   }),
   station: z.object({
     backgroundUrl: z.string().nullable(),
@@ -746,6 +750,7 @@ const myPimpRoomOut = z.object({
     welcomeLine: z.string(),
     confirmed: z.boolean(),
     dirty: z.boolean(),
+    liveHasContent: z.boolean(),
   }),
 });
 
@@ -4758,8 +4763,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       const room = pimpRoomByArtist.get(viewerArtistId);
       if (!room) {
         return {
-          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, confirmed: false, dirty: false },
-          station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false },
+          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, confirmed: false, dirty: false, liveHasContent: false },
+          station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
         };
       }
       const pDraft = profileDraftSetup(room);
@@ -4781,6 +4786,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           profileSongTrackId: pDraft.songTrackId,
           confirmed: pLive != null,
           dirty: pLive == null ? hasProfileDraftContent(pDraft) : JSON.stringify(pDraft) !== JSON.stringify(pLive),
+          liveHasContent: pLive != null && hasProfileDraftContent(pLive),
         },
         station: {
           backgroundUrl: sDraft.bgKey ? await ctx.blobs.getUrl(sDraft.bgKey) : null,
@@ -4792,6 +4798,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           welcomeLine: sDraft.welcomeLine,
           confirmed: sLive != null,
           dirty: sLive == null ? hasStationDraftContent(sDraft) : JSON.stringify(sDraft) !== JSON.stringify(sLive),
+          liveHasContent: sLive != null && hasStationDraftContent(sLive),
         },
       };
     })(),
@@ -6713,7 +6720,7 @@ export const Actions = {
           if (args.profileSongTrackId != null) {
             const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.profileSongTrackId)).limit(1);
             if (!trackRows[0] || trackRows[0].artistId !== args.artistId) {
-              throw new Error("Your profile song has to be one of your own tracks.");
+              throw new Error("Your featured song has to be one of your own tracks.");
             }
           }
           patch.profileSongTrackId = args.profileSongTrackId;

@@ -1786,27 +1786,6 @@ export function App() {
     });
   };
 
-  // Pimp My Room profile song: a confirmed Artist Premium setup can
-  // name one of the artist's own tracks to start when their profile
-  // opens. This is an attempt only — a browser that blocks sound
-  // before the visitor has interacted stays silent (no error
-  // banner) and leaves the song loaded, one tap away.
-  const autoplayTrack = (track: Track) => {
-    const audio = audioRef.current;
-    if (!audio || !track.audioUrl || currentId === track.id) return;
-    setCurrentId(track.id);
-    setCurrentTime(0);
-    setDuration(track.durationSec ?? 0);
-    audio.src = track.audioUrl;
-    audio.load();
-    audio.play().then(() => {
-      if (countedRef.current !== track.id) {
-        countedRef.current = track.id;
-        recordPlay.mutate(track.id);
-      }
-    }).catch(() => setPlaying(false));
-  };
-
   const step = (dir: 1 | -1) => {
     // Up Next queue wins on Next: play the first queued track that has
     // audio and take it out of the queue. Entries ahead of it that are
@@ -2138,7 +2117,6 @@ export function App() {
             voterKey={voterKey}
             onListenerNameChange={saveListenerName}
             onPlay={playTrack}
-            onAutoplay={autoplayTrack}
             currentId={currentId}
             playing={playing}
             onTip={(artist, track) => setTipTarget({ artist, track })}
@@ -5147,7 +5125,6 @@ function ProfileView({
   voterKey,
   onListenerNameChange,
   onPlay,
-  onAutoplay,
   currentId,
   playing,
   onTip,
@@ -5177,8 +5154,6 @@ function ProfileView({
   voterKey: string;
   onListenerNameChange: (n: string) => void;
   onPlay: (track: Track) => void;
-  // Quiet autoplay attempt for a pimped profile's profile song.
-  onAutoplay?: (track: Track) => void;
   currentId: number | null;
   playing: boolean;
   onTip: (artist: Artist, track: Track | null) => void;
@@ -5242,21 +5217,6 @@ function ProfileView({
   // A different profile — or a menu shortcut asking for a section —
   // starts on Songs unless a tab was requested.
   useEffect(() => { setActiveTab(initialTab ?? "songs"); }, [effectiveId, initialTab, initialTabNonce]);
-
-  // Pimp My Room profile song: a confirmed setup (served only while
-  // Artist Premium is active) names one of the artist's own tracks —
-  // attempt to start it once per profile opened. Browsers may block
-  // the sound; the attempt stays silent either way.
-  const autoplayTriedForRef = useRef<number | null>(null);
-  const pimpSongTrackId = artist?.pimpProfile?.profileSongTrackId ?? null;
-  useEffect(() => {
-    if (pimpSongTrackId == null || effectiveId == null) return;
-    if (autoplayTriedForRef.current === effectiveId) return;
-    autoplayTriedForRef.current = effectiveId;
-    const song = tracks.find((t) => t.id === pimpSongTrackId);
-    if (song) onAutoplay?.(song);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveId, pimpSongTrackId]);
 
   // A /track/<id> link lands here with that track highlighted; bring it
   // into view once Songs is showing. Playback stays a tap away — a
@@ -5352,6 +5312,14 @@ function ProfileView({
     data.reports.filter((r) => r.status === "pending").length +
     data.communityReports.filter((r) => r.status === "pending").length;
   const ownTracks = tracks.filter((t) => t.artistId === artist.id);
+  // Pimp My Room Featured Song: a confirmed setup (served only while
+  // Artist Premium is active) can pin one of the artist's own tracks
+  // at the top of Songs. It never starts on its own — it plays only
+  // when a visitor taps play, through the standard player.
+  const featuredTrack =
+    artist.pimpProfile?.profileSongTrackId != null
+      ? ownTracks.find((t) => t.id === artist.pimpProfile!.profileSongTrackId) ?? null
+      : null;
   const viewerTracks = tracks.filter((t) => t.artistId === viewer?.artistId);
   // Every host is listed in Submit, including hosts who are offline and
   // not taking submissions. Only accepting stations can be picked; the
@@ -5382,16 +5350,18 @@ function ProfileView({
   // submissions the tab says so plainly instead of disappearing.
   profileTabs.push({ id: "submit", label: tr("Submit"), icon: <ListPlus size={16} /> });
   // The Pimp My Room tab label is the confirm flip (White's touch):
-  // "Pimped Out" while a confirmed setup stands with no unconfirmed
-  // edits waiting; any edit brings "Pimp My Room" back until the
-  // member confirms again. Server-computed from the draft vs the
-  // live snapshots in myPimpRoom.
+  // "Pimped Out" only while a confirmed live setup stands, holds at
+  // least one set piece, and has no unconfirmed edits waiting. An
+  // empty room — nothing confirmed, or a confirmed-but-empty setup —
+  // is still "Pimp My Room", and any edit brings "Pimp My Room" back
+  // until the member confirms again. Server-computed from the draft
+  // vs the live snapshots in myPimpRoom.
   const pimpRoomState = data.myPimpRoom;
   const pimpAnyDirty = !!pimpRoomState && (pimpRoomState.profile.dirty || pimpRoomState.station.dirty);
   const pimpAnyConfirmedClean =
     !!pimpRoomState &&
-    ((pimpRoomState.profile.confirmed && !pimpRoomState.profile.dirty) ||
-      (pimpRoomState.station.confirmed && !pimpRoomState.station.dirty));
+    ((pimpRoomState.profile.confirmed && !pimpRoomState.profile.dirty && pimpRoomState.profile.liveHasContent) ||
+      (pimpRoomState.station.confirmed && !pimpRoomState.station.dirty && pimpRoomState.station.liveHasContent));
   const pimpTabLabel = pimpAnyConfirmedClean && !pimpAnyDirty ? tr("Pimped Out") : tr("Pimp My Room");
   if (isOwnProfile) {
     profileTabs.push(
@@ -5714,6 +5684,42 @@ function ProfileView({
                 ? tr("Artist Spotlight Fridays: You're eligible — picked Fridays")
                 : tr("Artist Spotlight Fridays: Upload a song to qualify")}
             </p>
+          )}
+          {featuredTrack && (
+            <div className="mt-4">
+              <p className="font-display text-sm text-[var(--accent)]">
+                <Star size={14} className="mr-1 inline align-[-2px]" />
+                {tr("FEATURED SONG")}
+              </p>
+              <ul className="mt-1 divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                <TrackRow
+                  track={featuredTrack}
+                  comments={data.comments.filter((c) => c.trackId === featuredTrack.id)}
+                  listenerName={listenerName}
+                  voterKey={voterKey}
+                  onListenerNameChange={onListenerNameChange}
+                  expanded={expandedTrackId === featuredTrack.id}
+                  onToggleComments={() => setExpandedTrackId(expandedTrackId === featuredTrack.id ? null : featuredTrack.id)}
+                  isCurrent={featuredTrack.id === currentId}
+                  playing={playing && featuredTrack.id === currentId}
+                  isSaved={savedTrackIds.has(featuredTrack.id)}
+                  isQueued={queuedTrackIds.has(featuredTrack.id)}
+                  onPlay={() => onPlay(featuredTrack)}
+                  onTip={() => onTip(artist, featuredTrack)}
+                  onBoost={() => onBoost(featuredTrack)}
+                  onReport={() => onReport(featuredTrack)}
+                  onOpenPlaylists={() => onOpenPlaylists(featuredTrack)}
+                  onArtist={() => onOpenArtist(featuredTrack.artistId)}
+                  highlighted={featuredTrack.id === highlightTrackId}
+                  championGenre={data.battles.find((b) => b.champion?.trackId === featuredTrack.id)?.genre}
+                  isOwnTrack={isOwnProfile}
+                  onChangeCategory={isOwnProfile ? () => { setStudioEditTrackId(featuredTrack.id); openProfileTab("studio"); } : undefined}
+                  canModerate={viewer?.artistId === artist.id || (viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
+                  signedIn={viewer != null}
+                  onGoSignup={onGoSignup}
+                />
+              </ul>
+            </div>
           )}
           {ownTracks.length === 0 ? (
             <>
@@ -6793,8 +6799,8 @@ function PimpMyRoomForm({
   const checkout = useEmbeddedCheckout();
 
   const room = myPimpRoom ?? {
-    profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [] as string[], profileSongTrackId: null, confirmed: false, dirty: false },
-    station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false },
+    profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [] as string[], profileSongTrackId: null, confirmed: false, dirty: false, liveHasContent: false },
+    station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
   };
 
   // Workshop settings start from the saved draft; saving writes the
@@ -6859,7 +6865,7 @@ function PimpMyRoomForm({
 
   const saveSettings = useMutation({
     mutationFn: (args: Parameters<typeof api.savePimpSettings>[0]) => api.savePimpSettings(args),
-    onSuccess: () => { setError(""); setNotice(tr("Saved to your draft — Confirm when the room is to your liking.")); invalidate(); },
+    onSuccess: () => { setError(""); invalidate(); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't save those settings.")),
   });
 
@@ -6977,35 +6983,225 @@ function PimpMyRoomForm({
     );
   };
 
-  const confirmBlock = (surface: "profile" | "station") => {
+  // One Confirm for the whole room (White, 2026-12-21: make the tab
+  // easier). Setting picks live in local state until Confirm; uploads
+  // already sit in the server draft. Confirm saves any changed
+  // settings first, then publishes every waiting surface — it is the
+  // only publishing step, and it never locks: a confirmed room stays
+  // fully editable, and Confirm lights up again on the next change.
+  const draftSectionOrder = room.profile.sectionOrder.length > 0 ? room.profile.sectionOrder : PIMP_SECTION_LABELS.map((s) => s.id);
+  const profileSettingsChanged =
+    accentColor.trim() !== room.profile.accentColor ||
+    profileSongTrackId !== room.profile.profileSongTrackId ||
+    JSON.stringify(sectionOrder) !== JSON.stringify(draftSectionOrder);
+  const stationSettingsChanged =
+    chatNameColor.trim() !== room.station.chatNameColor ||
+    chatTextColor.trim() !== room.station.chatTextColor ||
+    welcomeLine.trim() !== room.station.welcomeLine;
+  const anythingToConfirm = room.profile.dirty || room.station.dirty || profileSettingsChanged || stationSettingsChanged;
+  const roomLiveOut =
+    !room.profile.dirty &&
+    !room.station.dirty &&
+    ((room.profile.confirmed && room.profile.liveHasContent) || (room.station.confirmed && room.station.liveHasContent));
+  const confirmStatusLine = anythingToConfirm
+    ? tr("You have changes that aren't live yet — Confirm saves them and puts them live.")
+    : roomLiveOut
+      ? tr("Pimped Out — your confirmed setup is live. Nothing is locked: change anything above, watch the preview, and Confirm again whenever you like.")
+      : tr("Nothing to confirm yet — add a piece above and Confirm will be ready.");
+  const confirmBusy = saveSettings.isPending || confirmSurface.isPending;
+  const confirmAll = async () => {
+    setError("");
+    try {
+      if (profileSettingsChanged) {
+        await saveSettings.mutateAsync({ artistId: artist.id, surface: "profile", accentColor: accentColor.trim(), sectionOrder, profileSongTrackId });
+      }
+      if (stationSettingsChanged) {
+        await saveSettings.mutateAsync({ artistId: artist.id, surface: "station", chatNameColor: chatNameColor.trim(), chatTextColor: chatTextColor.trim(), welcomeLine: welcomeLine.trim() });
+      }
+      if (room.profile.dirty || profileSettingsChanged) await confirmSurface.mutateAsync("profile");
+      if (room.station.dirty || stationSettingsChanged) await confirmSurface.mutateAsync("station");
+    } catch {
+      // The failing mutation's onError already set the error line.
+    }
+  };
+  const featuredSongTitle = profileSongTrackId != null ? ownTracks.find((t) => t.id === profileSongTrackId)?.title ?? null : null;
+  // Preview captions: the preview renders the working draft, and the
+  // caption says plainly what visitors see right now.
+  const previewCaption = (surface: "profile" | "station") => {
     const state = surface === "profile" ? room.profile : room.station;
-    return (
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <p className="text-sm" role="status">
-          {state.confirmed && !state.dirty
-            ? tr("Pimped Out — this setup is live for everyone.")
-            : state.confirmed
-              ? tr("You have unconfirmed changes — the live setup is still the last one you confirmed.")
-              : tr("Not confirmed yet — nobody sees this setup until you confirm it.")}
-        </p>
-        {(!state.confirmed || state.dirty) && (
-          <button
-            type="button"
-            disabled={confirmSurface.isPending}
-            onClick={() => confirmSurface.mutate(surface)}
-            className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-          >
-            <Sparkles size={15} /> {confirmSurface.isPending ? tr("Confirming…") : tr("Confirm — put it live")}
-          </button>
-        )}
-      </div>
-    );
+    if (state.confirmed && !state.dirty) return tr("This is exactly what visitors see right now.");
+    if (state.confirmed) return tr("You're seeing your draft — visitors still see your last confirmed setup until you Confirm.");
+    return tr("You're seeing your draft — visitors see the plain standard look until you Confirm.");
   };
 
   return (
     <div className="mt-4">
       <h3 className="font-display text-lg">{tr("PIMP MY ROOM")}</h3>
-      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("The house gives you the empty room and the hooks — every piece of furniture is yours. Upload your own art, pick your own colors, and when the room is to your liking, Confirm it: the tab flips to Pimped Out and your setup goes live. Nothing shows until you confirm, and a setup only renders while its Premium is on.")}</p>
+      <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("The house gives you the empty room and the hooks — every piece of furniture is yours. Work down each list, watch the preview change as you go, then hit the one Confirm at the bottom to make it live. Nothing shows until you confirm, confirming never locks you out — change anything and Confirm again — and a setup only renders while its Premium is on.")}</p>
+
+      {notice && <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{notice}</p>}
+      {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
+
+      {/* Profile workshop — Artist Premium's surface. The preview
+          heads the half and renders the working draft, so every
+          upload and pick below shows up in it as the member works. */}
+      <div className="mt-4 p-4">
+        <h4 className="font-display text-base">{tr("YOUR PROFILE")} — {artistActive ? tr("ARTIST PREMIUM ON") : tr("RIDES ARTIST PREMIUM")}</h4>
+        {!artistActive && <p className="mt-1 text-sm text-[var(--dim)]">{tr("Build your draft now — it goes live when Artist Premium is on and you Confirm.")}</p>}
+        <div className="mt-3 overflow-hidden rounded-[var(--radius)] border border-[var(--border)]">
+          <div
+            className="p-3"
+            style={room.profile.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.84), rgba(10,6,18,0.94)), url(${JSON.stringify(room.profile.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+          >
+            {room.profile.bannerUrl && <img src={room.profile.bannerUrl} alt="" className="mb-2 h-16 w-full rounded object-cover object-[50%_35%]" />}
+            <div className="flex items-center gap-2">
+              <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+              <span className="font-display min-w-0 break-words text-base" style={accentColor.trim() ? { color: accentColor.trim() } : undefined}>{artist.name}</span>
+            </div>
+            {room.profile.decalUrls.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {room.profile.decalUrls.map((url, i) => (
+                  <img key={i} src={url} alt="" className="max-h-10 w-auto object-contain" />
+                ))}
+              </div>
+            )}
+            {featuredSongTitle && (
+              <p className="mt-2 text-sm">
+                <Star size={13} className="mr-1 inline align-[-2px] text-[var(--accent)]" />
+                {tr("Featured song:")} <span className="font-semibold">{featuredSongTitle}</span>
+              </p>
+            )}
+            {!room.profile.backgroundUrl && !room.profile.bannerUrl && room.profile.decalUrls.length === 0 && !featuredSongTitle && (
+              <p className="mt-2 text-sm text-[var(--dim)]">{tr("The plain standard look — no pieces set yet.")}</p>
+            )}
+          </div>
+          <p className="bg-[var(--bg)] px-3 py-2 text-xs text-[var(--dim)]">{tr("PREVIEW — YOUR PROFILE.")} {previewCaption("profile")}</p>
+        </div>
+        <div className="mt-2 divide-y divide-[var(--border)]/60">
+          <PimpAssetRow label={tr("Banner art")} url={room.profile.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBanner" })} />
+          <PimpAssetRow label={tr("Background picture")} url={room.profile.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBackground" })} />
+          <PimpAssetRow label={tr("Add a decal / graphic")} url={null} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileDecal", file: f })} />
+        </div>
+        {room.profile.decalUrls.length > 0 && (
+          <ul className="mt-1 space-y-1">
+            {room.profile.decalUrls.map((url, i) => (
+              <li key={i} className="flex items-center gap-3">
+                <img src={url} alt="" className="max-h-12 w-auto max-w-[40%] object-contain" />
+                <span className="text-xs text-[var(--dim)]">{tr("Decal {a}", { a: i + 1 })}</span>
+                <button type="button" disabled={deleteAsset.isPending} onClick={() => deleteAsset.mutate({ slot: "profileDecal", decalIndex: i })} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[#ff5a6e] disabled:opacity-50">{tr("Remove")}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="divide-y divide-[var(--border)]/60">
+          <div className="py-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="min-w-32 flex-1 text-sm font-semibold"><label htmlFor="pimp-song">{tr("Featured song")}</label></span>
+              <select id="pimp-song" value={profileSongTrackId ?? ""} onChange={(e) => setProfileSongTrackId(e.target.value ? Number(e.target.value) : null)} className="min-h-11 min-w-44 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm">
+                <option value="">{tr("None")}</option>
+                {ownTracks.map((t) => (
+                  <option key={t.id} value={t.id}>{t.title}</option>
+                ))}
+              </select>
+            </div>
+            <p className="mt-1 text-xs text-[var(--dim)]">{tr("Your featured song sits at the top of your Songs with its own play button — visitors tap play; nothing ever starts on its own.")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 py-2">
+            <span className="min-w-32 flex-1 text-sm font-semibold"><label htmlFor="pimp-accent">{tr("Accent color (your name)")}</label></span>
+            <span className="flex min-w-44 flex-1 items-center gap-2">
+              <input id="pimp-accent" type="color" value={/^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : "#ff5a1f"} onChange={(e) => setAccentColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
+              <input aria-label={tr("Accent color hex")} value={accentColor} onChange={(e) => setAccentColor(e.target.value)} placeholder="#ff5a1f" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            </span>
+          </div>
+          <div className="py-2">
+            <p className="text-sm font-semibold">{tr("Section order on your profile")}</p>
+            <ul className="mt-1 space-y-1">
+              {sectionOrder.map((id, idx) => {
+                const label = PIMP_SECTION_LABELS.find((s) => s.id === id)?.label ?? id;
+                return (
+                  <li key={id} className="flex items-center gap-2 text-sm">
+                    <span className="min-w-24 flex-1 font-semibold">{tr(label)}</span>
+                    <button type="button" disabled={idx === 0} onClick={() => moveSection(idx, -1)} aria-label={tr("Move {a} up", { a: tr(label) })} className="inline-flex min-h-11 items-center px-2 font-bold text-[var(--accent)] disabled:opacity-40"><ArrowUp size={15} /></button>
+                    <button type="button" disabled={idx === sectionOrder.length - 1} onClick={() => moveSection(idx, 1)} aria-label={tr("Move {a} down", { a: tr(label) })} className="inline-flex min-h-11 items-center px-2 font-bold text-[var(--accent)] disabled:opacity-40"><ArrowDown size={15} /></button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* Station workshop — Host Premium's surface, same shape as
+          the profile half: preview at the head, then the staircase. */}
+      <div className="mt-4 p-4">
+        <h4 className="font-display text-base">{tr("YOUR LIVE ROOM")} — {hostActive ? tr("HOST PREMIUM ON") : tr("RIDES HOST PREMIUM")}</h4>
+        {!hostActive && <p className="mt-1 text-sm text-[var(--dim)]">{tr("Build your draft now — it goes live when Host Premium is on and you Confirm.")}</p>}
+        <div className="mt-3 overflow-hidden rounded-[var(--radius)] border border-[var(--border)]">
+          <div
+            className="p-3"
+            style={room.station.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.82), rgba(10,6,18,0.93)), url(${JSON.stringify(room.station.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+          >
+            {room.station.bannerUrl && <img src={room.station.bannerUrl} alt="" className="mb-2 h-14 w-full rounded object-cover object-[50%_35%]" />}
+            <p className="text-sm">
+              <span className="font-bold" style={chatNameColor.trim() ? { color: chatNameColor.trim() } : undefined}>{artist.name}: </span>
+              <span style={chatTextColor.trim() ? { color: chatTextColor.trim() } : undefined}>{welcomeLine.trim() || tr("Your welcome line pins at the top of your live chat — write it below.")}</span>
+            </p>
+            {room.station.alertGraphicUrl && <img src={room.station.alertGraphicUrl} alt="" className="mt-2 max-h-12 w-auto object-contain" />}
+            {room.station.stingUrl && <p className="mt-1 text-xs text-[var(--dim)]">{tr("Intro sting: set — it plays when you go live.")}</p>}
+            {!room.station.backgroundUrl && !room.station.bannerUrl && !room.station.alertGraphicUrl && !room.station.stingUrl && !welcomeLine.trim() && (
+              <p className="mt-2 text-sm text-[var(--dim)]">{tr("The plain standard look — no pieces set yet.")}</p>
+            )}
+          </div>
+          <p className="bg-[var(--bg)] px-3 py-2 text-xs text-[var(--dim)]">{tr("PREVIEW — YOUR LIVE ROOM.")} {previewCaption("station")}</p>
+        </div>
+        <div className="mt-2 divide-y divide-[var(--border)]/60">
+          <PimpAssetRow label={tr("Live-room backdrop")} url={room.station.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBackground" })} />
+          <PimpAssetRow label={tr("Station banner art")} url={room.station.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBanner" })} />
+          <PimpAssetRow label={tr("Tip / boost alert graphic")} url={room.station.alertGraphicUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "alertGraphic", file: f })} onRemove={() => deleteAsset.mutate({ slot: "alertGraphic" })} />
+          <PimpAssetRow label={tr("Intro sting (audio, plays when you go live)")} url={room.station.stingUrl} isAudio accept="audio/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stingAudio", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stingAudio" })} />
+        </div>
+        <div className="divide-y divide-[var(--border)]/60">
+          <div className="py-2">
+            <label htmlFor="pimp-welcome" className="text-sm font-semibold">{tr("Welcome line (pinned at the top of your live chat)")}</label>
+            <input id="pimp-welcome" {...FIELDS.savePimpSettings.welcomeLine} value={welcomeLine} onChange={(e) => setWelcomeLine(e.target.value)} placeholder={tr("Welcome to my station…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+          </div>
+          <div className="py-2">
+            <p className="text-sm font-semibold">{tr("Chat colors")}</p>
+            <div className="mt-1 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="pimp-chat-name-color" className="text-sm font-medium">{tr("Your chat name color")}</label>
+                <span className="mt-1 flex items-center gap-2">
+                  <input id="pimp-chat-name-color" type="color" value={/^#[0-9a-fA-F]{6}$/.test(chatNameColor) ? chatNameColor : "#ffffff"} onChange={(e) => setChatNameColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
+                  <input aria-label={tr("Chat name color hex")} value={chatNameColor} onChange={(e) => setChatNameColor(e.target.value)} placeholder="#ffffff" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                </span>
+              </div>
+              <div>
+                <label htmlFor="pimp-chat-text-color" className="text-sm font-medium">{tr("Your chat text color")}</label>
+                <span className="mt-1 flex items-center gap-2">
+                  <input id="pimp-chat-text-color" type="color" value={/^#[0-9a-fA-F]{6}$/.test(chatTextColor) ? chatTextColor : "#d8d8dc"} onChange={(e) => setChatTextColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
+                  <input aria-label={tr("Chat text color hex")} value={chatTextColor} onChange={(e) => setChatTextColor(e.target.value)} placeholder="#d8d8dc" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* One big Confirm at the bottom of the workshop — the only
+          publishing step for the whole room. */}
+      <div className="mt-6 border-t border-[var(--border)] px-4 pt-4">
+        <p className="text-sm" role="status">{confirmStatusLine}</p>
+        <button
+          type="button"
+          disabled={!anythingToConfirm || confirmBusy}
+          onClick={() => void confirmAll()}
+          className="mt-2 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[var(--radius)] border-2 border-[var(--accent)] px-4 py-3 text-base font-bold text-[var(--accent)] disabled:opacity-40"
+        >
+          <Sparkles size={17} /> {confirmBusy ? tr("Confirming…") : tr("Confirm — make it live")}
+        </button>
+      </div>
+
+      <h4 className="font-display mt-6 px-4 text-base">{tr("PREMIUM")}</h4>
 
       {!founderComp && (
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -7019,8 +7215,6 @@ function PimpMyRoomForm({
         </div>
       </div>
       )}
-      {notice && <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{notice}</p>}
-      {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
 
       {planBlock("artist_premium")}
       {planBlock("host_premium")}
@@ -7094,111 +7288,6 @@ function PimpMyRoomForm({
             ))}
           </ul>
         )}
-      </div>
-
-      {/* Profile workshop — Artist Premium's surface. */}
-      <div className="mt-4 p-4">
-        <h4 className="font-display text-base">{tr("YOUR PROFILE")} — {artistActive ? tr("ARTIST PREMIUM ON") : tr("RIDES ARTIST PREMIUM")}</h4>
-        {!artistActive && <p className="mt-1 text-sm text-[var(--dim)]">{tr("Build your draft now — it goes live when Artist Premium is on and you Confirm.")}</p>}
-        <div className="mt-2 divide-y divide-[var(--border)]/60">
-          <PimpAssetRow label={tr("Background picture")} url={room.profile.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBackground" })} />
-          <PimpAssetRow label={tr("Banner art")} url={room.profile.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBanner" })} />
-          <PimpAssetRow label={tr("Add a decal / graphic")} url={null} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileDecal", file: f })} />
-        </div>
-        {room.profile.decalUrls.length > 0 && (
-          <ul className="mt-1 space-y-1">
-            {room.profile.decalUrls.map((url, i) => (
-              <li key={i} className="flex items-center gap-3">
-                <img src={url} alt="" className="max-h-12 w-auto max-w-[40%] object-contain" />
-                <span className="text-xs text-[var(--dim)]">{tr("Decal {a}", { a: i + 1 })}</span>
-                <button type="button" disabled={deleteAsset.isPending} onClick={() => deleteAsset.mutate({ slot: "profileDecal", decalIndex: i })} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[#ff5a6e] disabled:opacity-50">{tr("Remove")}</button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="pimp-accent" className="text-sm font-medium">{tr("Accent color (your name)")}</label>
-            <span className="mt-1 flex items-center gap-2">
-              <input id="pimp-accent" type="color" value={/^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : "#ff5a1f"} onChange={(e) => setAccentColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-              <input aria-label={tr("Accent color hex")} value={accentColor} onChange={(e) => setAccentColor(e.target.value)} placeholder="#ff5a1f" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </span>
-          </div>
-          <div>
-            <label htmlFor="pimp-song" className="text-sm font-medium">{tr("Profile song (plays when your profile opens)")}</label>
-            <select id="pimp-song" value={profileSongTrackId ?? ""} onChange={(e) => setProfileSongTrackId(e.target.value ? Number(e.target.value) : null)} className="mt-1 min-h-11 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-sm">
-              <option value="">{tr("None")}</option>
-              {ownTracks.map((t) => (
-                <option key={t.id} value={t.id}>{t.title}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="mt-3">
-          <p className="text-sm font-medium">{tr("Section order on your profile")}</p>
-          <ul className="mt-1 space-y-1">
-            {sectionOrder.map((id, idx) => {
-              const label = PIMP_SECTION_LABELS.find((s) => s.id === id)?.label ?? id;
-              return (
-                <li key={id} className="flex items-center gap-2 text-sm">
-                  <span className="min-w-24 flex-1 font-semibold">{tr(label)}</span>
-                  <button type="button" disabled={idx === 0} onClick={() => moveSection(idx, -1)} aria-label={tr("Move {a} up", { a: tr(label) })} className="inline-flex min-h-11 items-center px-2 font-bold text-[var(--accent)] disabled:opacity-40"><ArrowUp size={15} /></button>
-                  <button type="button" disabled={idx === sectionOrder.length - 1} onClick={() => moveSection(idx, 1)} aria-label={tr("Move {a} down", { a: tr(label) })} className="inline-flex min-h-11 items-center px-2 font-bold text-[var(--accent)] disabled:opacity-40"><ArrowDown size={15} /></button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-        <button
-          type="button"
-          disabled={saveSettings.isPending}
-          onClick={() => saveSettings.mutate({ artistId: artist.id, surface: "profile", accentColor: accentColor.trim(), sectionOrder, profileSongTrackId })}
-          className="mt-3 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-        >
-          {saveSettings.isPending ? tr("Saving…") : tr("Save profile settings")}
-        </button>
-        {confirmBlock("profile")}
-      </div>
-
-      {/* Station workshop — Host Premium's surface. */}
-      <div className="mt-4 p-4">
-        <h4 className="font-display text-base">{tr("YOUR STATION & LIVE ROOM")} — {hostActive ? tr("HOST PREMIUM ON") : tr("RIDES HOST PREMIUM")}</h4>
-        {!hostActive && <p className="mt-1 text-sm text-[var(--dim)]">{tr("Build your draft now — it goes live when Host Premium is on and you Confirm.")}</p>}
-        <div className="mt-2 divide-y divide-[var(--border)]/60">
-          <PimpAssetRow label={tr("Live-room backdrop")} url={room.station.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBackground" })} />
-          <PimpAssetRow label={tr("Station banner art")} url={room.station.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBanner" })} />
-          <PimpAssetRow label={tr("Tip / boost alert graphic")} url={room.station.alertGraphicUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "alertGraphic", file: f })} onRemove={() => deleteAsset.mutate({ slot: "alertGraphic" })} />
-          <PimpAssetRow label={tr("Intro sting (audio, plays when you go live)")} url={room.station.stingUrl} isAudio accept="audio/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stingAudio", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stingAudio" })} />
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="pimp-chat-name-color" className="text-sm font-medium">{tr("Your chat name color")}</label>
-            <span className="mt-1 flex items-center gap-2">
-              <input id="pimp-chat-name-color" type="color" value={/^#[0-9a-fA-F]{6}$/.test(chatNameColor) ? chatNameColor : "#ffffff"} onChange={(e) => setChatNameColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-              <input aria-label={tr("Chat name color hex")} value={chatNameColor} onChange={(e) => setChatNameColor(e.target.value)} placeholder="#ffffff" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </span>
-          </div>
-          <div>
-            <label htmlFor="pimp-chat-text-color" className="text-sm font-medium">{tr("Your chat text color")}</label>
-            <span className="mt-1 flex items-center gap-2">
-              <input id="pimp-chat-text-color" type="color" value={/^#[0-9a-fA-F]{6}$/.test(chatTextColor) ? chatTextColor : "#d8d8dc"} onChange={(e) => setChatTextColor(e.target.value)} className="h-11 w-14 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-              <input aria-label={tr("Chat text color hex")} value={chatTextColor} onChange={(e) => setChatTextColor(e.target.value)} placeholder="#d8d8dc" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </span>
-          </div>
-        </div>
-        <div className="mt-3">
-          <label htmlFor="pimp-welcome" className="text-sm font-medium">{tr("Welcome line (pinned at the top of your live chat)")}</label>
-          <input id="pimp-welcome" {...FIELDS.savePimpSettings.welcomeLine} value={welcomeLine} onChange={(e) => setWelcomeLine(e.target.value)} placeholder={tr("Welcome to my station…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        </div>
-        <button
-          type="button"
-          disabled={saveSettings.isPending}
-          onClick={() => saveSettings.mutate({ artistId: artist.id, surface: "station", chatNameColor: chatNameColor.trim(), chatTextColor: chatTextColor.trim(), welcomeLine: welcomeLine.trim() })}
-          className="mt-3 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-        >
-          {saveSettings.isPending ? tr("Saving…") : tr("Save station settings")}
-        </button>
-        {confirmBlock("station")}
       </div>
     </div>
   );
