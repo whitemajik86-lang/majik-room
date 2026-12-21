@@ -5375,8 +5375,31 @@ function ProfileView({
   const checklistDone = checklist.filter((c) => c.done).length;
   const showChecklist = isOwnProfile && checklistDone < checklist.length;
 
+  // Pimp My Room dresses the WHOLE profile view, not just the header
+  // card (White, 2026-12-21: his Songs section stayed platform orange
+  // because the loud build scoped everything to the header article).
+  // The confirmed setup's backdrop (light readability wash, 0.45 →
+  // 0.72) and accent (scoped as --accent) ride THIS section — the
+  // root that wraps the header article, the profile tab bar, the
+  // tools row and every section below — so every var(--accent)
+  // consumer in the view wears the member's color and the sections
+  // sit on their art. Containment is structural: the style lives on
+  // this section's inline style only, ProfileView renders only while
+  // a profile is on screen, and the site header, the player bar and
+  // the dialogs all render OUTSIDE ProfileView in the App root, so
+  // none of them can inherit it. No setup = no style = the standard
+  // look, byte-identical to before.
+  const pimpViewStyle = (artist.pimpProfile && (artist.pimpProfile.backgroundUrl || artist.pimpProfile.accentColor)
+    ? {
+        ...(artist.pimpProfile.backgroundUrl
+          ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(artist.pimpProfile.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" }
+          : {}),
+        ...(artist.pimpProfile.accentColor ? { "--accent": artist.pimpProfile.accentColor } : {}),
+      }
+    : undefined) as CSSProperties | undefined;
+
   return (
-    <section aria-label={tr("{a} — profile", { a: artist.name })} className="pt-4">
+    <section aria-label={tr("{a} — profile", { a: artist.name })} className="pt-4" style={pimpViewStyle}>
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[var(--dim)]">
         {tr("← Back")}</button>
 
@@ -5388,37 +5411,23 @@ function ProfileView({
           const isOwnProfile = viewer?.artistId === artist.id;
           const canClaim = viewer != null && viewer.artistId == null && viewer.displayName.trim().toLowerCase() === artist.name.trim().toLowerCase();
           // Pimp My Room: a confirmed profile setup (served only
-          // while Artist Premium is active) dresses this article —
-          // the member's own uploaded backdrop behind everything,
+          // while Artist Premium is active) dresses this header —
           // their banner art up top, their accent on their name,
-          // their decals under the header.
+          // their decals under the header. The backdrop and the
+          // --accent scope itself ride the profile VIEW root above
+          // (pimpViewStyle on the section), so the whole page wears
+          // the setup; this article carries NO background or accent
+          // of its own — a second wash here would re-bury the art
+          // the section already paints behind it.
           const pimpP = artist.pimpProfile;
           const headerBannerUrl = pimpP?.bannerUrl ?? artist.bannerUrl;
           // No banner art (or a banner image that fails to load) =
           // no banner block at all; the header sits at natural height.
           const showBanner = headerBannerUrl != null && deadBannerUrl !== headerBannerUrl;
-          // Worn LOUD (White, 2026-12-21): a confirmed setup must
-          // TRANSFORM the page, not whisper. The member's backdrop
-          // sits under a readability gradient only (0.45 → 0.72 —
-          // the old 0.84 → 0.94 wash buried the art), and their
-          // accent is scoped as --accent on this article alone, so
-          // every var(--accent) element inside it (buttons, icons,
-          // underlines, badges, the name) wears their color. The
-          // variable rides the article's inline style, so it
-          // cascades to the article's subtree and nowhere else.
-          const pimpArticleStyle = (pimpP && (pimpP.backgroundUrl || pimpP.accentColor)
-            ? {
-                ...(pimpP.backgroundUrl
-                  ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(pimpP.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" }
-                  : {}),
-                ...(pimpP.accentColor ? { "--accent": pimpP.accentColor } : {}),
-              }
-            : undefined) as CSSProperties | undefined;
           return (
             <article
               key={artist.id}
               className="scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1rem)] overflow-hidden pt-2"
-              style={pimpArticleStyle}
             >
               {showBanner && (
                 <div className={`relative w-full overflow-hidden ${pimpP?.bannerUrl ? "h-32 sm:h-44" : "h-20 sm:h-24"}`}>
