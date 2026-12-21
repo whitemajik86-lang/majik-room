@@ -7411,7 +7411,7 @@ export const Actions = {
   }),
 
   sendTip: defineAction({
-    description: "Records a tip for an artist (optionally tied to a track); platform takes 10% of each tip and the artist keeps 90%. Tips are logged until Stripe payouts are connected.",
+    description: "Records a tip for an artist (optionally tied to a track); platform takes 10% of each tip and the artist keeps 90%. When payments are enabled the tipper pays by card through Stripe checkout, and the tip is recorded when Stripe's signed webhook confirms the payment. The tipper name is optional — a blank name is recorded as \"a listener\".",
     request: z.object({
       artistId: z.number().int().positive(),
       trackId: z.number().int().positive().nullable().default(null),
@@ -7502,7 +7502,7 @@ export const Actions = {
   }),
 
   sendBoost: defineAction({
-    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, guaranteed play the same, ledger marked free, and a free boost may land on their own station. Recorded in the ledger until Stripe payouts are connected.",
+    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, guaranteed play the same, ledger marked free, and a free boost may land on their own station. When payments are enabled the booster pays by card through Stripe checkout, and the boost is recorded when Stripe's signed webhook confirms the payment.",
     request: z.object({
       trackId: z.number().int().positive(),
       hostArtistId: z.number().int().positive(),

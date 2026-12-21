@@ -11762,7 +11762,7 @@ function BoostPanel({
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total boost")}</span><span className="font-bold">{money(amount)}</span></p>
             </div>
             )}
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{sentFreeLeft != null ? tr("The track is featured up top on the station and must be played — guaranteed play is the rule here. No charge: that was one of your free host boosts.") : tr("The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. The boost is in the ledger now; payouts go live when Stripe is connected.")}</p>
+            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{sentFreeLeft != null ? tr("The track is featured up top on the station and must be played — guaranteed play is the rule here. No charge: that was one of your free host boosts.") : tr("The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. It's recorded in {a}'s boosts.", { a: host?.name ?? "" })}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
