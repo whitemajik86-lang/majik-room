@@ -1781,6 +1781,9 @@ export function App() {
   const removeQueueItemMut = useMutation({ mutationFn: (id: number) => api.removeFromQueue({ id, listenerName: listenerName.trim(), voterKey }), onError: () => {}, onSettled: invalidate });
 
   const playTrack = (track: Track) => {
+    // Tuned into a live room: the sticky player stays silent — no Play
+    // button anywhere can start a song over (or under) a broadcast.
+    if (tunedSessionId != null) return;
     const audio = audioRef.current;
     if (!audio) return;
     if (currentId === track.id) {
@@ -1853,6 +1856,29 @@ export function App() {
     registerAudio(audio);
     return () => unregisterAudio(audio);
   }, []);
+
+  // Tuned into a live room: empty the sticky player at the source and
+  // clear its state, so a profile song can never sound over (or under)
+  // a broadcast — live music exists only inside the room. The element
+  // itself stays mounted (the bus registration and listeners above keep
+  // working); only its src is removed, so it physically cannot play.
+  // Leaving the room never auto-plays anything: the bar stays gone
+  // until a song is tapped again.
+  useEffect(() => {
+    if (tunedSessionId == null) return;
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    countedRef.current = null;
+    setPlaying(false);
+    setCurrentId(null);
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaybackError("");
+  }, [tunedSessionId]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -2446,7 +2472,7 @@ export function App() {
         </div>
       )}
 
-      {currentTrack && (
+      {currentTrack && tunedSessionId == null && (
         <PlayerBar
           track={currentTrack}
           playing={playing}
