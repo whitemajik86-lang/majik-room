@@ -78,7 +78,7 @@ async function stripeRequest(
 }
 
 export interface CheckoutArgs {
-  kind: "tip" | "boost" | "shop" | "host" | "shelf" | "highlight" | "tokens";
+  kind: "tip" | "boost" | "shop" | "host" | "shelf" | "highlight";
   /** One-time amount, or the monthly subscription price. */
   amountCents: number;
   productName: string;

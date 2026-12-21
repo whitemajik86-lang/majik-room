@@ -241,53 +241,6 @@ export const reelHighlights = sqliteTable("reel_highlights", {
     .$defaultFn(() => new Date()),
 });
 
-// Majik Tokens (White, 2026-12-20): one ledger for every token
-// movement — balances are sums over this table, never stored
-// counters. Tokens are their own balance, separate from hosting and
-// the Reel Shelf, until a redemption converts them into earnings.
-//   purchase   — user_id bought a pack; written ONLY by the Stripe
-//                webhook on confirmed payment (amount = tokens,
-//                amount_cents = pack price).
-//   tip        — user_id tipped artist_id `amount` tokens. One row
-//                is the whole movement (debit + credit together).
-//                The receiver's tokens are pending for 3 days from
-//                created_at, then available — read-time math.
-//   redemption — artist_id turned `amount` available tokens into
-//                amount_cents of earnings (2.25¢ a token, the 90/10
-//                split). payout_id stamps the cash-out that claimed
-//                it, exactly like tips/boosts/shop orders.
-//   reversal   — a refunded pack purchase clawing back the buyer's
-//                still-unspent tokens.
-export const tokenLedger = sqliteTable("token_ledger", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  kind: text("kind", { enum: ["purchase", "tip", "redemption", "reversal"] }).notNull(),
-  // The account side: buyer (purchase/reversal) or tipper (tip).
-  userId: integer("user_id"),
-  // Guest wallets: a guest's rows carry their anon browser identity
-  // here ('anon:<browser id>', the same identity guest voting uses)
-  // with userId null. Signing up or logging in from that browser
-  // re-keys the rows to the account (userId set, guestKey cleared) —
-  // entries preserved, balances sum.
-  guestKey: text("guest_key"),
-  // Display-name snapshot of the account side (tipper name shown in
-  // the live room and the receiver's token lines).
-  userName: text("user_name").notNull().default(""),
-  // The artist side: receiver (tip) or redeemer (redemption).
-  artistId: integer("artist_id"),
-  // Tokens moved — always positive; direction comes from the kind.
-  amount: integer("amount").notNull(),
-  // Cents where the movement carries money: pack price (purchase)
-  // or earnings credited (redemption). 0 for tips and reversals.
-  amountCents: integer("amount_cents").notNull().default(0),
-  // Redemption rows only: the payout that claimed these earnings.
-  payoutId: integer("payout_id"),
-  stripeSessionId: text("stripe_session_id"),
-  stripePaymentIntentId: text("stripe_payment_intent_id"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$defaultFn(() => new Date()),
-});
-
 export const tips = sqliteTable("tips", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),

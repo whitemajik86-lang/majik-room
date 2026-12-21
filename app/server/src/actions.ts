@@ -42,28 +42,6 @@ const REEL_SLOTS = 5;
 // order paid, each a full 24 hours, chained at read time.
 const HIGHLIGHT_PRICE_CENTS = 700;
 const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
-// Majik Tokens (White, 2026-12-20, final rules): ONE pack — $5 for
-// 200 tokens (2.5¢ a token) — tipped in one tap, redeemed by the
-// artist at 2.25¢ a token: the 90/10 split, same as everything else
-// on the platform ("let's keep it real"). Tokens are for TIPS ONLY
-// and are their own thing: separate from hosting, separate from
-// the Reel Shelf, their own balance until redemption turns them
-// into earnings. Tipped tokens sit pending for TOKEN_HOLD_MS
-// (chargeback clearing) before they can be redeemed. Redemption
-// starts at TOKEN_REDEEM_MIN_TOKENS. Tokens never expire and there
-// is no way to get them but buying the pack.
-const TOKEN_BUY_CENTS = 2.5;
-const TOKEN_REDEEM_CENTS = 2.25;
-const TOKEN_PACKS = [{ tokens: 200, priceCents: 500 }] as const;
-// Redemption cents for a token count: 2.25¢ a token lands on whole
-// cents only every 4 tokens, so the owed pool (integer cents) takes
-// the rounded value — 200 tokens is exactly 450¢.
-function tokenRedeemCents(amount: number): number {
-  return Math.round(amount * TOKEN_REDEEM_CENTS);
-}
-const TOKEN_HOLD_MS = 3 * 24 * 60 * 60 * 1000;
-const TOKEN_HOLD_DAYS = 3;
-const TOKEN_REDEEM_MIN_TOKENS = 200;
 const REEL_MAX_DURATION_SEC = 10;
 // Phone containers routinely timestamp a "10 second" recording a
 // hair over the nominal length (10.0–10.3s), so the reject line sits
@@ -372,102 +350,6 @@ function tipSplitForRow(row: { amountCents: number; platformFeeCents: number; ar
   return { platformFeeCents: row.platformFeeCents, artistShareCents: row.artistShareCents };
 }
 
-// ---- Majik Tokens: balances are sums over the ledger ----
-// Spend balance (a wallet): packs bought, minus tips sent, minus
-// refund reversals. A wallet is a member account (userId) or a guest
-// browser (guestKey — the anon identity guest voting uses). Earned
-// (an artist): tips received, split at read time into pending
-// (inside the 3-day hold) and available (aged past it, minus what
-// has already been redeemed). The redeem guard keeps redemptions ≤
-// aged tips, so available never goes negative.
-type TokenLedgerRow = typeof schema.tokenLedger.$inferSelect;
-
-interface TokenOwner {
-  userId: number | null;
-  guestKey: string | null;
-}
-
-function tokenRowOwnedBy(r: TokenLedgerRow, owner: TokenOwner): boolean {
-  if (owner.userId != null) return r.userId === owner.userId;
-  return owner.guestKey != null && r.userId == null && r.guestKey === owner.guestKey;
-}
-
-function tokenSpendBalance(rows: TokenLedgerRow[], owner: TokenOwner): number {
-  let balance = 0;
-  for (const r of rows) {
-    if (!tokenRowOwnedBy(r, owner)) continue;
-    if (r.kind === "purchase") balance += r.amount;
-    else if (r.kind === "tip" || r.kind === "reversal") balance -= r.amount;
-  }
-  return balance;
-}
-
-/**
- * The sign-up/sign-in merge: a guest wallet's rows are re-keyed to
- * the account that just arrived from the same browser — same rows,
- * owner switched from the guest key to the user id, so the ledger
- * history is preserved and the balances simply sum. Called by
- * server.ts inside the signup/login pass itself, so the merge can
- * never be skipped. Returns how many rows moved.
- */
-export async function claimGuestTokens(db: Db, userId: number, voterKey?: string | null): Promise<number> {
-  const key = (voterKey ?? "").trim();
-  if (!key) return 0;
-  const guestKey = `anon:${key}`;
-  const rows = await db
-    .select()
-    .from(schema.tokenLedger)
-    .where(and(isNull(schema.tokenLedger.userId), eq(schema.tokenLedger.guestKey, guestKey)));
-  if (rows.length === 0) return 0;
-  await db
-    .update(schema.tokenLedger)
-    .set({ userId, guestKey: null })
-    .where(and(isNull(schema.tokenLedger.userId), eq(schema.tokenLedger.guestKey, guestKey)));
-  return rows.length;
-}
-
-function tokenEarned(rows: TokenLedgerRow[], artistId: number, nowMs: number): {
-  total: number;
-  redeemed: number;
-  pending: number;
-  available: number;
-} {
-  let total = 0;
-  let aged = 0;
-  let redeemed = 0;
-  for (const r of rows) {
-    if (r.artistId !== artistId) continue;
-    if (r.kind === "tip") {
-      total += r.amount;
-      if (r.createdAt.getTime() <= nowMs - TOKEN_HOLD_MS) aged += r.amount;
-    } else if (r.kind === "redemption") {
-      redeemed += r.amount;
-    }
-  }
-  const available = Math.max(0, aged - redeemed);
-  const pending = Math.max(0, total - aged);
-  return { total, redeemed, pending, available };
-}
-
-async function loadTokenPicture(db: Db, owner: TokenOwner & { artistId: number | null }): Promise<{
-  balance: number;
-  earnedTotal: number;
-  earnedPending: number;
-  earnedAvailable: number;
-}> {
-  const rows = await db.select().from(schema.tokenLedger);
-  const earned =
-    owner.artistId != null
-      ? tokenEarned(rows, owner.artistId, Date.now())
-      : { total: 0, redeemed: 0, pending: 0, available: 0 };
-  return {
-    balance: tokenSpendBalance(rows, owner),
-    earnedTotal: earned.total,
-    earnedPending: earned.pending,
-    earnedAvailable: earned.available,
-  };
-}
-
 // ---- Stripe Connect payouts ----
 // "Owed" is the artist's share of money that REALLY moved: rows the
 // Stripe webhook wrote with paymentStatus 'paid', not yet claimed by a
@@ -476,9 +358,7 @@ async function loadTokenPicture(db: Db, owner: TokenOwner & { artistId: number |
 // for boosts (recipient: boosts.hostArtistId, the host whose station was
 // boosted), shopSplitForRow for shop orders (seller: the artist who owns
 // the product). 'ledger' rows were never charged and 'free' boosts are
-// $0, so neither can ever pay out. Token redemptions join the same pool:
-// a redemption row IS earnings (its cents were fixed at redeem time,
-// tokens × 2.25¢), claimed by a payout exactly like the money rows.
+// $0, so neither can ever pay out.
 const PAYOUT_MIN_CENTS = 100; // $1.00
 
 async function loadOwedRows(db: Db, artistId: number) {
@@ -506,22 +386,11 @@ async function loadOwedRows(db: Db, artistId: number) {
           ),
         )
     : [];
-  const tokenRows = await db
-    .select()
-    .from(schema.tokenLedger)
-    .where(
-      and(
-        eq(schema.tokenLedger.kind, "redemption"),
-        eq(schema.tokenLedger.artistId, artistId),
-        isNull(schema.tokenLedger.payoutId),
-      ),
-    );
   const owedCents =
     tipRows.reduce((sum, t) => sum + tipSplitForRow(t).artistShareCents, 0) +
     boostRows.reduce((sum, b) => sum + boostSplitForRow(b).hostShareCents, 0) +
-    shopRows.reduce((sum, o) => sum + shopSplitForRow(o).artistShareCents, 0) +
-    tokenRows.reduce((sum, r) => sum + r.amountCents, 0);
-  return { tipRows, boostRows, shopRows, tokenRows, owedCents };
+    shopRows.reduce((sum, o) => sum + shopSplitForRow(o).artistShareCents, 0);
+  return { tipRows, boostRows, shopRows, owedCents };
 }
 
 /** Total of this artist's completed cash-outs, ever. */
@@ -1454,25 +1323,6 @@ const platformResponse = z.object({
     priceCents: z.number(),
     hours: z.number(),
   }),
-  // Majik Tokens: the standing deal (public — it is printed on the
-  // front page) and the signed-in viewer's own token picture (null
-  // logged out; token balances belong to accounts, never browsers).
-  tokenPlan: z.object({
-    name: z.string(),
-    buyCentsPerToken: z.number(),
-    redeemCentsPerToken: z.number(),
-    packs: z.array(z.object({ tokens: z.number(), priceCents: z.number() })),
-    minRedeemTokens: z.number(),
-    holdDays: z.number(),
-  }),
-  myTokens: z
-    .object({
-      balance: z.number(),
-      earnedTotal: z.number(),
-      earnedPending: z.number(),
-      earnedAvailable: z.number(),
-    })
-    .nullable(),
   // True only when Stripe keys are set server-side: money buttons then
   // go through Stripe Checkout and copy says so. False = ledger-only,
   // exactly as before.
@@ -4226,19 +4076,6 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       priceCents: HIGHLIGHT_PRICE_CENTS,
       hours: HIGHLIGHT_DURATION_MS / (60 * 60 * 1000),
     },
-    tokenPlan: {
-      name: "Majik Tokens",
-      buyCentsPerToken: TOKEN_BUY_CENTS,
-      redeemCentsPerToken: TOKEN_REDEEM_CENTS,
-      packs: TOKEN_PACKS.map((p) => ({ tokens: p.tokens, priceCents: p.priceCents })),
-      minRedeemTokens: TOKEN_REDEEM_MIN_TOKENS,
-      holdDays: TOKEN_HOLD_DAYS,
-    },
-    myTokens: ctx.user
-      ? await loadTokenPicture(db, { userId: ctx.user.id, guestKey: null, artistId: ctx.user.artistId })
-      : voterKey?.trim()
-        ? await loadTokenPicture(db, { userId: null, guestKey: `anon:${voterKey.trim()}`, artistId: null })
-        : null,
     paymentsEnabled: paymentsEnabled(),
     tipSplit: {
       platformPercent: TIP_PLATFORM_PERCENT,
@@ -5130,26 +4967,6 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         stripeSessionId: sessionId,
         stripePaymentIntentId: paymentIntentId,
       });
-    } else if (kind === "tokens") {
-      // Majik Tokens: the pack lands in the buyer's balance ONLY
-      // here, on confirmed payment — opening checkout credits
-      // nothing, and an abandoned checkout leaves no trace.
-      const existing = await db.select().from(schema.tokenLedger).where(eq(schema.tokenLedger.stripeSessionId, sessionId)).limit(1);
-      if (existing.length > 0) return;
-      await db.insert(schema.tokenLedger).values({
-        kind: "purchase",
-        // Member purchase: the account. Guest purchase: the anon
-        // browser identity in guestKey, userId null — the wallet
-        // merges into an account if that browser ever joins.
-        userId: meta.userId ? num(meta.userId) : null,
-        guestKey: meta.userId ? null : meta.guestKey || null,
-        userName: meta.userName ?? "",
-        artistId: null,
-        amount: num(meta.tokens),
-        amountCents: num(meta.amountCents),
-        stripeSessionId: sessionId,
-        stripePaymentIntentId: paymentIntentId,
-      });
     } else if (kind === "host") {
       const artistId = num(meta.artistId);
       const customerId = str(obj.customer) || null;
@@ -5268,41 +5085,6 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     // settle (the chain only carries 'paid'/'ledger' rows), and the
     // next rental in line takes the front page.
     await db.update(schema.reelHighlights).set({ paymentStatus: "refunded" }).where(eq(schema.reelHighlights.stripePaymentIntentId, paymentIntentId));
-    // A refunded token pack claws back what the buyer still holds
-    // unspent — never more than the balance, never touching tokens
-    // already tipped onward (those sit behind the receiver's 3-day
-    // hold, and the platform carries the difference, per the token
-    // rules). Idempotent: one reversal per purchase.
-    const purchases = await db
-      .select()
-      .from(schema.tokenLedger)
-      .where(and(eq(schema.tokenLedger.kind, "purchase"), eq(schema.tokenLedger.stripePaymentIntentId, paymentIntentId)));
-    for (const purchase of purchases) {
-      if (!purchase.stripeSessionId || (purchase.userId == null && !purchase.guestKey)) continue;
-      const already = await db
-        .select()
-        .from(schema.tokenLedger)
-        .where(and(eq(schema.tokenLedger.kind, "reversal"), eq(schema.tokenLedger.stripeSessionId, purchase.stripeSessionId)))
-        .limit(1);
-      if (already.length > 0) continue;
-      const allRows = await db.select().from(schema.tokenLedger);
-      const unspent = Math.min(
-        purchase.amount,
-        tokenSpendBalance(allRows, { userId: purchase.userId, guestKey: purchase.guestKey }),
-      );
-      if (unspent <= 0) continue;
-      await db.insert(schema.tokenLedger).values({
-        kind: "reversal",
-        userId: purchase.userId,
-        guestKey: purchase.guestKey,
-        userName: purchase.userName,
-        artistId: null,
-        amount: unspent,
-        amountCents: 0,
-        stripeSessionId: purchase.stripeSessionId,
-        stripePaymentIntentId: paymentIntentId,
-      });
-    }
     return;
   }
 
@@ -6354,196 +6136,87 @@ export const Actions = {
     },
   }),
 
-  buyTokenPack: defineAction({
-    description: "Buys the Majik Tokens pack — 200 tokens for $5 (2.5¢ a token; the one and only pack, buy it as many times as you like). Members and guests both buy: a member's pack lands on their account, a guest's lands in their browser wallet (the anon identity guest voting uses) and merges into their account if they join from that browser. Runs through Stripe Checkout either way; tokens land only when the Stripe webhook confirms the payment — an abandoned checkout credits nothing. Tokens are for tips only, and are their own thing: separate from hosting and separate from the Reel Shelf.",
+  sendTip: defineAction({
+    description: "Records a tip for an artist (optionally tied to a track); platform takes 10% of each tip and the artist keeps 90%. Tips are logged until Stripe payouts are connected.",
     request: z.object({
-      tokens: z.number().int(),
-      // Per-browser id (logged-out buyers only) — the guest wallet
-      // the pack credits to. Logged-in buyers are identified by
-      // their account instead.
+      artistId: z.number().int().positive(),
+      trackId: z.number().int().positive().nullable().default(null),
+      tipperName: z.string().trim().min(1).max(60),
+      amountCents: z.number().int().min(50).max(100_000),
+      message: z.string().trim().max(300).default(""),
+      // Per-browser id (logged-out tippers only) — the tip's spend is
+      // bound to it, so only this browser or the tipping account can
+      // see it in their totals.
       voterKey: z.string().trim().max(80).optional(),
     }),
     response: z.object({
-      tokens: z.number(),
-      priceCents: z.number(),
+      id: z.number(),
+      amountCents: z.number(),
+      platformFeeCents: z.number(),
+      artistShareCents: z.number(),
+      platformPercent: z.number(),
       checkoutUrl: z.string().nullable().default(null),
     }),
     async handler(ctx, args) {
-      const pack = TOKEN_PACKS.find((p) => p.tokens === args.tokens);
-      if (!pack) throw new Error("That pack doesn't exist — the token pack is 200 tokens for $5.");
-      if (!paymentsEnabled()) throw new Error("Token packs open when Stripe is connected — hang tight.");
-      const identity = callerIdentity(ctx, args.voterKey);
-      if (!identity) throw new Error("Tokens need a browser to live in — reload the page and try again.");
-      const checkout = await createCheckoutSession({
-        kind: "tokens",
-        amountCents: pack.priceCents,
-        productName: `Majik Tokens — ${pack.tokens} tokens`,
-        customerEmail: ctx.user?.email,
-        metadata: ctx.user
-          ? {
-              kind: "tokens",
-              userId: String(ctx.user.id),
-              userName: ctx.user.displayName,
-              tokens: String(pack.tokens),
-              amountCents: String(pack.priceCents),
-            }
-          : {
-              kind: "tokens",
-              guestKey: identity,
-              tokens: String(pack.tokens),
-              amountCents: String(pack.priceCents),
-            },
-      });
-      return { tokens: pack.tokens, priceCents: pack.priceCents, checkoutUrl: checkout.url };
-    },
-  }),
-
-  sendTokenTip: defineAction({
-    description: "THE way to tip on the platform (White, 2026-12-20: the only way to tip is thru tokens — there is no card-tip path). One tap: the tokens leave the tipper's wallet and land in the artist's token earnings in the same single ledger row, pending for 3 days before they can be redeemed at 2.25¢ each (the 90/10 split, same as everything else here). Members tip from their account balance; guests tip from their browser wallet (the anon identity guest voting uses) under their listener name. If the artist is live, the tip shows in the room chat as it lands. Receiving and cashing out stay member-only — artists and hosts are members by definition.",
-    request: z.object({
-      artistId: z.number().int().positive(),
-      amount: z.number().int().min(1).max(100_000),
-      // Guest tippers only: the name the tip lands under, and the
-      // per-browser id that owns the guest wallet. Members are
-      // identified by their account; both are ignored for them.
-      tipperName: z.string().trim().max(60).optional(),
-      voterKey: z.string().trim().max(80).optional(),
-    }),
-    response: z.object({
-      amount: z.number(),
-      balance: z.number(),
-    }),
-    async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
-      const artist = artistRows[0];
-      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
-      // Who is tipping, and which wallet pays: the account when
-      // signed in, the guest browser wallet when not.
-      let owner: TokenOwner;
-      let tipperName: string;
-      if (ctx.user) {
-        if (ctx.user.artistId === args.artistId) {
-          throw new Error("That's your own profile — you can't tip yourself.");
-        }
-        owner = { userId: ctx.user.id, guestKey: null };
-        tipperName = ctx.user.displayName;
-        if (ctx.user.artistId != null) {
-          const mine = await db.select().from(schema.artists).where(eq(schema.artists.id, ctx.user.artistId)).limit(1);
-          if (mine[0]) tipperName = mine[0].name;
-        }
-      } else {
-        const identity = callerIdentity(ctx, args.voterKey);
-        if (!identity) throw new Error("Tipping takes tokens — reload the page and try again.");
-        owner = { userId: null, guestKey: identity };
-        tipperName = await resolveListenerName(ctx, args.tipperName ?? "");
-        if (!tipperName) throw new Error("Put your name on it so the artist knows who showed love.");
-        if (tipperName.trim().toLowerCase() === artist.name.trim().toLowerCase()) {
-          throw new Error("That's the artist's own name — tip under your own name.");
+      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      if (ctx.user?.artistId === args.artistId) {
+        throw new Error("That's your own profile — you can't tip yourself.");
+      }
+      if (args.trackId != null) {
+        const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
+        const track = trackRows[0];
+        if (!track) throw new Error("That track doesn't exist anymore.");
+        if (track.artistId !== args.artistId) {
+          throw new Error("That song isn't this artist's — tip the artist who made it.");
         }
       }
-      const rows = await db.select().from(schema.tokenLedger);
-      const balance = tokenSpendBalance(rows, owner);
-      if (args.amount > balance) {
-        throw new Error(
-          balance <= 0
-            ? "You don't have any tokens yet — grab a pack right here and come back."
-            : `Not enough tokens — you have ${balance}. Grab a pack right here and come back.`,
-        );
+      const tipperName = await resolveListenerName(ctx, args.tipperName);
+      if (tipperName.trim().toLowerCase() === artist[0]!.name.trim().toLowerCase()) {
+        throw new Error("That's your own profile — you can't tip yourself.");
       }
-      const [row] = await db
-        .insert(schema.tokenLedger)
-        .values({
+      const { platformFeeCents, artistShareCents } = splitTip(args.amountCents);
+      if (paymentsEnabled()) {
+        const checkout = await createCheckoutSession({
           kind: "tip",
-          userId: owner.userId,
-          guestKey: owner.guestKey,
-          userName: tipperName,
-          artistId: args.artistId,
-          amount: args.amount,
-          amountCents: 0,
-        })
-        .returning();
-      if (!row) throw new Error("sendTokenTip: insert returned no rows");
-      // Surface it in the live room while the artist is on air: a
-      // chat line in their session, the room's visible event feed.
-      const liveRows = await db
-        .select()
-        .from(schema.liveSessions)
-        .where(and(eq(schema.liveSessions.hostArtistId, args.artistId), eq(schema.liveSessions.status, "live")))
-        .limit(1);
-      if (liveRows[0]) {
-        await db.insert(schema.liveChatMessages).values({
-          sessionId: liveRows[0].id,
-          authorName: tipperName,
-          body: `tipped ${args.amount} Majik Tokens`,
+          amountCents: args.amountCents,
+          productName: `Tip for ${artist[0]!.name} — The Majik Room`,
+          metadata: {
+            kind: "tip",
+            artistId: String(args.artistId),
+            trackId: args.trackId != null ? String(args.trackId) : "",
+            tipperName,
+            ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
+            amountCents: String(args.amountCents),
+            message: args.message,
+          },
         });
-      }
-      ctx.invalidateQueries();
-      return { amount: args.amount, balance: balance - args.amount };
-    },
-  }),
-
-  getMyTokens: defineAction({
-    description: "The signed-in member's Majik Tokens picture: their spendable balance, and — for artists — how many tipped tokens they hold in total, how many are still pending inside the 3-day hold, and how many are available to redeem at 2.25¢ each.",
-    request: z.object({}),
-    response: z.object({
-      balance: z.number(),
-      earnedTotal: z.number(),
-      earnedPending: z.number(),
-      earnedAvailable: z.number(),
-    }),
-    async handler(ctx) {
-      const db = ctx.db<typeof schema>();
-      const user = requireAuth(ctx);
-      return loadTokenPicture(db, { userId: user.id, guestKey: null, artistId: user.artistId });
-    },
-  }),
-
-  redeemTokens: defineAction({
-    description: "Turns the signed-in artist's AVAILABLE Majik Tokens (tips older than the 3-day hold) into real earnings at 2.25¢ a token: the redemption row joins the same owed pool as their paid boosts and shop shares, and leaves through the same Cash out / Stripe Connect door — no second payout rail. Minimum 200 tokens ($4.50). Pending tokens can't redeem, and tokens stay their own balance until this moment converts them.",
-    request: z.object({
-      amount: z.number().int().positive(),
-    }),
-    response: z.object({
-      tokens: z.number(),
-      amountCents: z.number(),
-      available: z.number(),
-    }),
-    async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      const artistId = requireOwnArtistId(ctx);
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
-      const artist = artistRows[0];
-      if (!artist) throw new Error("Your artist profile doesn't exist anymore.");
-      if (artist.isFounder === 1) {
-        throw new Error("Your money is already in your Stripe — the platform account is yours, there's nothing to redeem.");
-      }
-      if (args.amount < TOKEN_REDEEM_MIN_TOKENS) {
-        throw new Error(`Redeeming starts at ${TOKEN_REDEEM_MIN_TOKENS} tokens — that's $${((TOKEN_REDEEM_MIN_TOKENS * TOKEN_REDEEM_CENTS) / 100).toFixed(2)}. Your tokens keep waiting for you.`);
-      }
-      const rows = await db.select().from(schema.tokenLedger);
-      const earned = tokenEarned(rows, artistId, Date.now());
-      if (args.amount > earned.available) {
-        throw new Error(
-          earned.pending > 0
-            ? `Only ${earned.available} of your tokens are ready — the rest are still inside the ${TOKEN_HOLD_DAYS}-day hold.`
-            : "You don't have that many tokens ready to redeem.",
-        );
+        return { id: 0, amountCents: args.amountCents, platformFeeCents, artistShareCents, platformPercent: TIP_PLATFORM_PERCENT, checkoutUrl: checkout.url };
       }
       const [row] = await db
-        .insert(schema.tokenLedger)
+        .insert(schema.tips)
         .values({
-          kind: "redemption",
-          userId: null,
-          userName: "",
-          artistId,
-          amount: args.amount,
-          amountCents: tokenRedeemCents(args.amount),
+          artistId: args.artistId,
+          trackId: args.trackId,
+          tipperName,
+          ownerKey: callerIdentity(ctx, args.voterKey),
+          amountCents: args.amountCents,
+          platformFeeCents,
+          artistShareCents,
+          message: args.message,
         })
         .returning();
-      if (!row) throw new Error("redeemTokens: insert returned no rows");
+      if (!row) throw new Error("sendTip: insert returned no rows");
       ctx.invalidateQueries();
-      return { tokens: args.amount, amountCents: tokenRedeemCents(args.amount), available: earned.available - args.amount };
+      return {
+        id: row.id,
+        amountCents: row.amountCents,
+        platformFeeCents: row.platformFeeCents,
+        artistShareCents: row.artistShareCents,
+        platformPercent: TIP_PLATFORM_PERCENT,
+        checkoutUrl: null,
+      };
     },
   }),
 
@@ -7794,7 +7467,7 @@ export const Actions = {
 
       const owed = await loadOwedRows(db, artist.id);
       if (owed.owedCents <= 0) {
-        throw new Error("There's nothing to cash out yet — your boosts, shop sales and redeemed tokens land here.");
+        throw new Error("There's nothing to cash out yet — your paid tips, boosts and shop sales land here.");
       }
       if (owed.owedCents < PAYOUT_MIN_CENTS) {
         throw new Error("Cash out starts at $1.00 — you're just under it, and the rest stays here waiting for you.");
@@ -7820,9 +7493,6 @@ export const Actions = {
         ...owed.shopRows.map((o) =>
           db.update(schema.shopOrders).set({ payoutId }).where(and(eq(schema.shopOrders.id, o.id), isNull(schema.shopOrders.payoutId))),
         ),
-        ...owed.tokenRows.map((r) =>
-          db.update(schema.tokenLedger).set({ payoutId }).where(and(eq(schema.tokenLedger.id, r.id), isNull(schema.tokenLedger.payoutId))),
-        ),
       ];
       if (claims.length > 0) await db.batch(claims as unknown as Parameters<typeof db.batch>[0]);
 
@@ -7831,15 +7501,13 @@ export const Actions = {
       const claimedTipRows = await db.select().from(schema.tips).where(eq(schema.tips.payoutId, payoutId));
       const claimedBoostRows = await db.select().from(schema.boosts).where(eq(schema.boosts.payoutId, payoutId));
       const claimedShopRows = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.payoutId, payoutId));
-      const claimedTokenRows = await db.select().from(schema.tokenLedger).where(eq(schema.tokenLedger.payoutId, payoutId));
       const claimedCents =
         claimedTipRows.reduce((sum, t) => sum + tipSplitForRow(t).artistShareCents, 0) +
         claimedBoostRows.reduce((sum, b) => sum + boostSplitForRow(b).hostShareCents, 0) +
-        claimedShopRows.reduce((sum, o) => sum + shopSplitForRow(o).artistShareCents, 0) +
-        claimedTokenRows.reduce((sum, r) => sum + r.amountCents, 0);
+        claimedShopRows.reduce((sum, o) => sum + shopSplitForRow(o).artistShareCents, 0);
       if (claimedCents <= 0) {
         await db.update(schema.payouts).set({ status: "failed" }).where(eq(schema.payouts.id, payoutId));
-        throw new Error("There's nothing to cash out yet — your boosts, shop sales and redeemed tokens land here.");
+        throw new Error("There's nothing to cash out yet — your paid tips, boosts and shop sales land here.");
       }
       if (claimedCents !== owed.owedCents) {
         await db.update(schema.payouts).set({ amountCents: claimedCents }).where(eq(schema.payouts.id, payoutId));
@@ -7858,7 +7526,6 @@ export const Actions = {
         await db.update(schema.tips).set({ payoutId: null }).where(eq(schema.tips.payoutId, payoutId));
         await db.update(schema.boosts).set({ payoutId: null }).where(eq(schema.boosts.payoutId, payoutId));
         await db.update(schema.shopOrders).set({ payoutId: null }).where(eq(schema.shopOrders.payoutId, payoutId));
-        await db.update(schema.tokenLedger).set({ payoutId: null }).where(eq(schema.tokenLedger.payoutId, payoutId));
         throw new Error("Stripe couldn't send that cash out — nothing was taken, your money is still here. Try again in a bit.");
       }
       ctx.invalidateQueries();
