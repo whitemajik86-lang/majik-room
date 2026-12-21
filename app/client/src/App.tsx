@@ -2589,7 +2589,7 @@ function PlatformRules() {
     {
       icon: <Video size={20} />,
       title: tr("Reel Shelf is $10/month"),
-      body: tr("Artists can rent a Reel Shelf from their own profile: $10/month for 5 reel slots. Reels are 10-second videos that live on your profile, and you can share them into the Community Room. The shelf is its own benefit — separate from hosting."),
+      body: tr("Artists can rent a Reel Shelf from their own profile: $10/month for 5 reel slots. Reels are 10-second videos that live on your profile, and you can share them into the Community Room. Delete a reel and swap in a different one whenever you like — changing reels never costs extra. The shelf is its own benefit — separate from hosting."),
     },
     {
       icon: <Crown size={20} />,
@@ -5552,7 +5552,7 @@ function ProfileView({
       {activeTab === "shelf" && isOwnProfile && (
         <>
           <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewer?.email} />
-          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("The Reel Shelf is {a}/month for {b} reel slots on your profile. Reels are video clips up to 10 seconds each.", { a: money(data.reelShelfPlan.priceCents), b: data.reelShelfPlan.slots })}</p>
+          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("The Reel Shelf is {a}/month for {b} reel slots on your profile. Reels are video clips up to 10 seconds each. Delete and swap reels anytime at no extra charge.", { a: money(data.reelShelfPlan.priceCents), b: data.reelShelfPlan.slots })}</p>
         </>
       )}
 
