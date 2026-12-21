@@ -59,7 +59,17 @@ const SHOP_PLATFORM_PERCENT = 10;
 const SHOP_MIN_CENTS = 50; // $0.50
 const SHOP_MAX_CENTS = 50000; // $500
 // Battle of the Songs: first side to reach this many votes wins the matchup.
-const BATTLE_VOTE_GOAL = 50;
+// (White, 2026-12-20: the race drops from 50 to 10 — every vote visibly
+// moves the needle and crowns change hands in days, not months.)
+const BATTLE_VOTE_GOAL = 10;
+// Winner spoils (White, 2026-12-20): for this long after a crown, the
+// winning song gets Auto DJ priority and the front-page latest-crown
+// line. The Crown Board keeps the full record server-side; the payload
+// shows the latest CROWN_BOARD_LIMIT crowns and at most
+// CALLED_IT_DISPLAY_LIMIT "Called it" names per crown.
+const CROWN_WINDOW_MS = 24 * 60 * 60 * 1000;
+const CROWN_BOARD_LIMIT = 20;
+const CALLED_IT_DISPLAY_LIMIT = 30;
 // Live presence: a tuned-in listener heartbeats every ~20s; a listener counts
 // as "listening now" while their last heartbeat is inside this window.
 const LIVE_LISTENER_WINDOW_MS = 90_000;
@@ -963,7 +973,30 @@ const battleResultOut = z.object({
   winnerVotes: z.number(),
   loserVotes: z.number(),
   outcome: z.string(),
+  // "Called it": the signed-in members who voted for the winner,
+  // snapshotted into the crown record at crown time. Empty for
+  // withdrawn matchups and for wins no named member backed.
+  calledIt: z.array(z.string()),
   createdAt: z.string(),
+});
+
+// Crown Board entry — one per crowned winner, most recent first in
+// the payload. Kept whole server-side; only the latest
+// CROWN_BOARD_LIMIT ride in the payload. (Distinct from the artist
+// trophy-case `crownOut` above, which lists crowns currently held.)
+const battleCrownOut = z.object({
+  id: z.number(),
+  genre: z.string(),
+  winnerTrackId: z.number().nullable(),
+  winnerArtistId: z.number().nullable(),
+  winnerTitle: z.string(),
+  winnerArtistName: z.string(),
+  loserTitle: z.string(),
+  loserArtistName: z.string(),
+  winnerVotes: z.number(),
+  loserVotes: z.number(),
+  calledIt: z.array(z.string()),
+  crownedAt: z.string(),
 });
 
 const playlistItemOut = z.object({
@@ -1219,6 +1252,26 @@ const platformResponse = z.object({
   songRequests: z.array(songRequestOut),
   battles: z.array(battleOut),
   battleResults: z.array(battleResultOut),
+  // Battle upgrade (White, 2026-12-20): the Crown Board (latest
+  // crowns, most recent first), the ONE featured battle for the front
+  // page (the active battle with the most votes — null only when no
+  // category has two opted-in songs to run), and the latest crown
+  // while its 24-hour spoils window is open (null outside it).
+  battleCrowns: z.array(battleCrownOut),
+  featuredBattle: battleOut.nullable(),
+  latestCrown: z
+    .object({
+      trackId: z.number(),
+      title: z.string(),
+      artistId: z.number(),
+      artistName: z.string(),
+      genre: z.string(),
+      coverUrl: z.string().nullable(),
+      audioUrl: z.string().nullable(),
+      crownedAt: z.string(),
+      endsAt: z.string(),
+    })
+    .nullable(),
   // Fire / Cold weekly charts (current week, Mon-Sun Chicago) plus
   // last week's coldest song while its free 24-hour all-hosts boost
   // is running, and last week's hottest badge holder.
@@ -1603,6 +1656,96 @@ async function settleReelHighlights(
 type TrackRow = typeof schema.tracks.$inferSelect;
 type BattleRow = typeof schema.battles.$inferSelect;
 type BattleResultRow = typeof schema.battleResults.$inferSelect;
+// "Called it" — the signed-in members who voted for the winning song
+// in the decided round, in the order they voted. Only logged-in votes
+// carry a name (voteBattle records the account display name; guest
+// votes carry none), so guests count toward the score but are never
+// named. Deduped by name so a legacy double-row can't list anyone
+// twice.
+async function calledItNamesFor(
+  db: Db,
+  battleId: number,
+  round: number,
+  winnerTrackId: number,
+): Promise<string[]> {
+  const votes = await db
+    .select()
+    .from(schema.battleVotes)
+    .where(and(eq(schema.battleVotes.battleId, battleId), eq(schema.battleVotes.round, round)))
+    .orderBy(asc(schema.battleVotes.id));
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const v of votes) {
+    if (v.trackId !== winnerTrackId) continue;
+    const name = v.voterName.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+// Reads a crown row's snapshotted "Called it" names back out of
+// their JSON column. A corrupt value reads as no names, never a crash.
+function parseCalledItNames(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+// Writes a decided battle to the record: the Battle History row AND
+// the Crown Board row, in the same pass — the crown is the durable
+// record (battles rotate immediately, so past champions can never be
+// re-derived from live battle state), and its "Called it" names are
+// snapshotted here, at crown time, so later account changes or
+// deletions can't rewrite the board. Returns the history row.
+async function recordBattleCrown(
+  db: Db,
+  battle: BattleRow,
+  winnerTrack: TrackRow,
+  loserTrack: TrackRow,
+  winnerVotes: number,
+  loserVotes: number,
+  artistNameOf: (artistId: number) => string,
+): Promise<BattleResultRow> {
+  const [result] = await db
+    .insert(schema.battleResults)
+    .values({
+      genre: battle.genre,
+      winnerTrackId: winnerTrack.id,
+      loserTrackId: loserTrack.id,
+      winnerTitle: winnerTrack.title,
+      winnerArtistName: artistNameOf(winnerTrack.artistId),
+      loserTitle: loserTrack.title,
+      loserArtistName: artistNameOf(loserTrack.artistId),
+      winnerVotes,
+      loserVotes,
+    })
+    .returning();
+  const calledIt = await calledItNamesFor(db, battle.id, battle.round, winnerTrack.id);
+  await db.insert(schema.battleCrowns).values({
+    battleResultId: result ? result.id : null,
+    battleId: battle.id,
+    genre: battle.genre,
+    round: battle.round,
+    winnerTrackId: winnerTrack.id,
+    winnerArtistId: winnerTrack.artistId,
+    winnerTitle: winnerTrack.title,
+    winnerArtistName: artistNameOf(winnerTrack.artistId),
+    loserTrackId: loserTrack.id,
+    loserTitle: loserTrack.title,
+    loserArtistName: artistNameOf(loserTrack.artistId),
+    winnerVotes,
+    loserVotes,
+    calledItNames: JSON.stringify(calledIt),
+  });
+  return result!;
+}
 
 // Battle of the Songs — king of the hill, one battle per genre category.
 // The champion defends against a challenger; listeners vote, first side to
@@ -1731,6 +1874,64 @@ async function syncBattles(db: Db, trackRows: TrackRow[], resultRows: BattleResu
       };
     }
     out.push(battle);
+  }
+
+  // Settle pass (White, 2026-12-20): a battle ALWAYS runs, and a
+  // decided battle never sits idle. The race is first to
+  // BATTLE_VOTE_GOAL now — a matchup carried over from the old
+  // first-to-50 race can already be past the new line, so any active
+  // battle at or over the goal is crowned HERE, in the same pass that
+  // keeps battles in step: the crown is recorded and the next
+  // opted-in challenger rotates in immediately, no gap, no manual
+  // step, no waiting on a vote or a page load to start the next
+  // fight. (A vote that reaches the goal still crowns inside
+  // voteBattle itself; this pass catches every other path.) Both
+  // sides past the line: the higher score wins; a tie goes to the
+  // champion — the crown stays unless it's taken.
+  const overGoal = out.filter(
+    (b) =>
+      b.status === "active" &&
+      b.championTrackId != null &&
+      b.challengerTrackId != null &&
+      (b.championVotes >= BATTLE_VOTE_GOAL || b.challengerVotes >= BATTLE_VOTE_GOAL),
+  );
+  if (overGoal.length > 0) {
+    const artistRows = await db.select().from(schema.artists);
+    const artistNameOf = (artistId: number) => artistRows.find((a) => a.id === artistId)?.name ?? "Unknown artist";
+    const trackById = new Map(trackRows.map((t) => [t.id, t]));
+    const results = [...resultRows];
+    for (const battle of overGoal) {
+      const championTrack = trackById.get(battle.championTrackId!);
+      const challengerTrack = trackById.get(battle.challengerTrackId!);
+      if (!championTrack || !challengerTrack) continue;
+      const championWins = battle.championVotes >= battle.challengerVotes;
+      const winnerTrack = championWins ? championTrack : challengerTrack;
+      const loserTrack = championWins ? challengerTrack : championTrack;
+      const winnerVotes = championWins ? battle.championVotes : battle.challengerVotes;
+      const loserVotes = championWins ? battle.challengerVotes : battle.championVotes;
+      const result = await recordBattleCrown(db, battle, winnerTrack, loserTrack, winnerVotes, loserVotes, artistNameOf);
+      results.push(result);
+      const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre && t.battleOptIn === 1);
+      const nextChallenger = pickBattleChallenger(genreTracks, winnerTrack.id, results.filter((r) => r.genre === battle.genre));
+      const status: "active" | "waiting" = nextChallenger ? "active" : "waiting";
+      await db
+        .update(schema.battles)
+        .set({
+          championTrackId: winnerTrack.id,
+          challengerTrackId: nextChallenger ? nextChallenger.id : null,
+          championVotes: 0,
+          challengerVotes: 0,
+          round: battle.round + 1,
+          status,
+        })
+        .where(eq(schema.battles.id, battle.id));
+      battle.championTrackId = winnerTrack.id;
+      battle.challengerTrackId = nextChallenger ? nextChallenger.id : null;
+      battle.championVotes = 0;
+      battle.challengerVotes = 0;
+      battle.round = battle.round + 1;
+      battle.status = status;
+    }
   }
   return out;
 }
@@ -2248,9 +2449,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const allPlaylistsForCharts = playlistRows;
   const queueRows = await db.select().from(schema.listenerQueue).orderBy(asc(schema.listenerQueue.sortOrder), asc(schema.listenerQueue.id));
   const allSongRequests = await db.select().from(schema.songRequests);
-  const allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
+  let allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
   const battleRows = await syncBattles(db, trackRows, allBattleResults);
+  // syncBattles settles any battle the shorter race has already
+  // decided (see its settle pass) — reload the history so this very
+  // response carries the crown it just wrote, not the next one.
+  allBattleResults = await db.select().from(schema.battleResults).orderBy(desc(schema.battleResults.id));
   const allBattleVotes = await db.select().from(schema.battleVotes).orderBy(asc(schema.battleVotes.id));
+  const crownRows = await db.select().from(schema.battleCrowns).orderBy(desc(schema.battleCrowns.id));
   // Whose battle votes are these — so the client can mark "your vote" on
   // the matchup without ever seeing anyone's voter key. The same identity
   // binds the caller's saved songs, queue and spend below.
@@ -2550,6 +2756,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       createdAt: b.createdAt.toISOString(),
     };
   });
+  const calledItByResultId = new Map<number, string[]>();
+  for (const c of crownRows) {
+    if (c.battleResultId != null) calledItByResultId.set(c.battleResultId, parseCalledItNames(c.calledItNames));
+  }
   const battleResults: z.infer<typeof battleResultOut>[] = allBattleResults.slice(0, 30).map((r) => ({
     id: r.id,
     genre: r.genre,
@@ -2562,8 +2772,78 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     winnerVotes: r.winnerVotes,
     loserVotes: r.loserVotes,
     outcome: r.outcome,
+    calledIt: r.outcome === "win" ? (calledItByResultId.get(r.id) ?? []).slice(0, CALLED_IT_DISPLAY_LIMIT) : [],
     createdAt: r.createdAt.toISOString(),
   }));
+
+  // Crown Board: the latest crowns, most recent first. The record
+  // itself is kept whole server-side; the payload caps the display.
+  const battleCrowns: z.infer<typeof battleCrownOut>[] = crownRows.slice(0, CROWN_BOARD_LIMIT).map((c) => ({
+    id: c.id,
+    genre: c.genre,
+    winnerTrackId: c.winnerTrackId ?? null,
+    winnerArtistId: c.winnerArtistId ?? null,
+    winnerTitle: c.winnerTitle,
+    winnerArtistName: c.winnerArtistName,
+    loserTitle: c.loserTitle,
+    loserArtistName: c.loserArtistName,
+    winnerVotes: c.winnerVotes,
+    loserVotes: c.loserVotes,
+    calledIt: parseCalledItNames(c.calledItNames).slice(0, CALLED_IT_DISPLAY_LIMIT),
+    crownedAt: c.crownedAt.toISOString(),
+  }));
+
+  // The ONE featured battle for the front page: the active battle
+  // with the most total votes; ties break on the most recent vote in
+  // the current round, then on category order (the GENRES list), then
+  // battle id — fully deterministic. Null only when no battle is
+  // active anywhere, which can only mean no category has two
+  // opted-in songs to run a fight with.
+  const lastVoteAtByBattle = new Map<number, number>();
+  for (const v of allBattleVotes) {
+    const b = battleRows.find((x) => x.id === v.battleId);
+    if (!b || v.round !== b.round) continue;
+    const at = v.createdAt.getTime();
+    if (at > (lastVoteAtByBattle.get(v.battleId) ?? 0)) lastVoteAtByBattle.set(v.battleId, at);
+  }
+  const genreOrder = (genre: string) => {
+    const i = (GENRES as readonly string[]).indexOf(genre);
+    return i === -1 ? GENRES.length : i;
+  };
+  const featuredBattleRow = battleRows
+    .filter((b) => b.status === "active" && b.championTrackId != null && b.challengerTrackId != null)
+    .sort(
+      (a, b) =>
+        b.championVotes + b.challengerVotes - (a.championVotes + a.challengerVotes) ||
+        (lastVoteAtByBattle.get(b.id) ?? b.createdAt.getTime()) - (lastVoteAtByBattle.get(a.id) ?? a.createdAt.getTime()) ||
+        genreOrder(a.genre) - genreOrder(b.genre) ||
+        a.id - b.id,
+    )[0];
+  const featuredBattle: z.infer<typeof battleOut> | null = featuredBattleRow
+    ? (battles.find((b) => b.id === featuredBattleRow.id) ?? null)
+    : null;
+
+  // The latest crown, while its 24-hour spoils window is open: the
+  // front page shows the winning song and artist, and Auto DJ gives
+  // the song priority (runAutoDjAdvance reads the same window).
+  const latestCrownRow = crownRows[0] ?? null;
+  const latestCrown: z.infer<typeof platformResponse>["latestCrown"] = (() => {
+    if (!latestCrownRow || latestCrownRow.winnerTrackId == null || latestCrownRow.winnerArtistId == null) return null;
+    if (Date.now() - latestCrownRow.crownedAt.getTime() >= CROWN_WINDOW_MS) return null;
+    const t = trackOutById.get(latestCrownRow.winnerTrackId);
+    if (!t) return null;
+    return {
+      trackId: latestCrownRow.winnerTrackId,
+      title: latestCrownRow.winnerTitle,
+      artistId: latestCrownRow.winnerArtistId,
+      artistName: latestCrownRow.winnerArtistName,
+      genre: latestCrownRow.genre,
+      coverUrl: t.coverUrl,
+      audioUrl: t.audioUrl,
+      crownedAt: latestCrownRow.crownedAt.toISOString(),
+      endsAt: new Date(latestCrownRow.crownedAt.getTime() + CROWN_WINDOW_MS).toISOString(),
+    };
+  })();
 
   // Tips totals: recompute from every tip row so headline numbers stay true.
   // Platform takes 10% of each tip; artist keeps 90%.
@@ -3079,7 +3359,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     // Hottest of the Week history — every weekly win stays in the case.
     if (a.hottestWins >= 1) badges.push({ key: "hottest-of-week", label: `Hottest of the Week ×${a.hottestWins}`, detail: `${a.hottestWins} week${a.hottestWins === 1 ? "" : "s"} with the hottest-rated song in the room`, kind: "trophy", icon: "flame" });
     // Battle trophies & streaks.
-    if (wins >= 1) badges.push({ key: "battle-winner", label: `Battle Winner ×${wins}`, detail: `${wins} Battle of the Songs win${wins === 1 ? "" : "s"} — first to 50 votes takes it`, kind: "trophy", icon: "swords" });
+    if (wins >= 1) badges.push({ key: "battle-winner", label: `Battle Winner ×${wins}`, detail: `${wins} Battle of the Songs win${wins === 1 ? "" : "s"} — first to ${BATTLE_VOTE_GOAL} votes takes it`, kind: "trophy", icon: "swords" });
     const bestStreak = a.crowns.reduce((m, c) => Math.max(m, c.streak), 0);
     if (bestStreak >= 3) badges.push({ key: "win-streak", label: `On Fire — ${bestStreak} Straight Wins`, detail: "Consecutive battle wins defending the crown", kind: "badge", icon: "flame" });
     // Chart #1 trophies.
@@ -3736,6 +4016,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     songRequests,
     battles,
     battleResults,
+    battleCrowns,
+    featuredBattle,
+    latestCrown,
     weeklyCharts,
     battleVoteGoal: BATTLE_VOTE_GOAL,
     listenerProfiles,
@@ -4267,7 +4550,8 @@ function fairRandomOrder<T extends { artistId: number }>(list: T[]): T[] {
 
 // Auto DJ: moves a live session to its next track with nobody at the controls.
 // Order of play: tracks boosted on this station first (highest boost total
-// first — a boost is guaranteed play), then listener submissions (the
+// first — a boost is guaranteed play), then a song crowned in the last 24
+// hours (winner spoils), then listener submissions (the
 // must-play fairness rule), then the rest of the queue in queue order. When
 // the queue runs dry, Auto DJ refills it with every song on the platform
 // that isn't already in the queue — boosted tracks for this station stay
@@ -4287,6 +4571,19 @@ async function runAutoDjAdvance(
   const boostRows = await db.select().from(schema.boosts).where(eq(schema.boosts.hostArtistId, session.hostArtistId));
   const boostByTrack = new Map<number, number>();
   for (const b of boostRows) boostByTrack.set(b.trackId, (boostByTrack.get(b.trackId) ?? 0) + b.amountCents);
+
+  // Winner spoils (White, 2026-12-20): a song crowned in the last 24
+  // hours gets Auto DJ priority — it jumps the play order the same
+  // way the weekly coldest boost's front-of-queue items do: right
+  // behind this station's paid boosts (guaranteed play is never
+  // negotiable) and ahead of submissions and the plain queue order.
+  const crownRows = await db
+    .select()
+    .from(schema.battleCrowns)
+    .where(gte(schema.battleCrowns.crownedAt, new Date(Date.now() - CROWN_WINDOW_MS)));
+  const crownPriority = new Set(
+    crownRows.map((c) => c.winnerTrackId).filter((id): id is number => id != null),
+  );
 
   if (session.currentQueueItemId != null) {
     // Atomic claim: only the caller that flips the current item to
@@ -4344,7 +4641,14 @@ async function runAutoDjAdvance(
     const boostedPicks = pool
       .filter((t) => (boostByTrack.get(t.id) ?? 0) > 0)
       .sort((a, b) => (boostByTrack.get(b.id) ?? 0) - (boostByTrack.get(a.id) ?? 0) || a.id - b.id);
-    const orderedPool = [...boostedPicks, ...fairRandomOrder(pool.filter((t) => (boostByTrack.get(t.id) ?? 0) <= 0))];
+    // Crowned-in-24h songs refill right behind the boosted picks;
+    // everything else is dealt fair-random as always.
+    const crownedPicks = pool.filter((t) => (boostByTrack.get(t.id) ?? 0) <= 0 && crownPriority.has(t.id));
+    const orderedPool = [
+      ...boostedPicks,
+      ...crownedPicks,
+      ...fairRandomOrder(pool.filter((t) => (boostByTrack.get(t.id) ?? 0) <= 0 && !crownPriority.has(t.id))),
+    ];
     let order = items.length;
     for (const t of orderedPool) {
       await db
@@ -4399,6 +4703,7 @@ async function runAutoDjAdvance(
   const next = [...unplayed].sort(
     (a, b) =>
       (boostByTrack.get(b.trackId) ?? 0) - (boostByTrack.get(a.trackId) ?? 0) ||
+      (crownPriority.has(b.trackId) ? 1 : 0) - (crownPriority.has(a.trackId) ? 1 : 0) ||
       (b.isSubmission === 1 ? 1 : 0) - (a.isSubmission === 1 ? 1 : 0) ||
       a.sortOrder - b.sortOrder ||
       a.id - b.id,
@@ -7836,7 +8141,7 @@ export const Actions = {
   }),
 
   voteBattle: defineAction({
-    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. One vote per listener per matchup: the vote is tied to the account when logged in, or to the browser when not. First side to 50 votes wins: the result is recorded, the winner stays champion, and the next song in that category steps up as challenger.",
+    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. One vote per listener per matchup: the vote is tied to the account when logged in, or to the browser when not. First side to 10 votes wins: the result and the crown are recorded (with the signed-in winner-backers named as Called It), the winner stays champion, and the next song in that category steps up as challenger in the same pass — a battle always runs.",
     request: z.object({
       battleId: z.number().int().positive(),
       trackId: z.number().int().positive(),
@@ -7931,23 +8236,16 @@ export const Actions = {
         return { ok: true, alreadyVoted: false, decided: false, championVotes, challengerVotes, winnerTrackId: null, winnerTitle: "" };
       }
 
-      // Decided — first to the goal wins. Record it, crown the winner, and
-      // bring in the next song in the category as the new challenger.
+      // Decided — first to the goal wins. Record it (Battle History +
+      // Crown Board, with the winner's "Called it" names snapshotted),
+      // crown the winner, and bring in the next song in the category
+      // as the new challenger — the next battle starts in this same
+      // pass, so a category with songs to fight never sits idle.
       const winnerTrack = isChampion ? championTrack : challengerTrack;
       const loserTrack = isChampion ? challengerTrack : championTrack;
       const artistRows = await db.select().from(schema.artists);
       const artistNameOf = (artistId: number) => artistRows.find((a) => a.id === artistId)?.name ?? "Unknown artist";
-      await db.insert(schema.battleResults).values({
-        genre: battle.genre,
-        winnerTrackId: winnerTrack.id,
-        loserTrackId: loserTrack.id,
-        winnerTitle: winnerTrack.title,
-        winnerArtistName: artistNameOf(winnerTrack.artistId),
-        loserTitle: loserTrack.title,
-        loserArtistName: artistNameOf(loserTrack.artistId),
-        winnerVotes: myVotes,
-        loserVotes: isChampion ? challengerVotes : championVotes,
-      });
+      await recordBattleCrown(db, battle, winnerTrack, loserTrack, myVotes, isChampion ? challengerVotes : championVotes, artistNameOf);
       const allResults = await db.select().from(schema.battleResults);
       const genreTracks = trackRows.filter((t) => (t.genre || "Other") === battle.genre && t.battleOptIn === 1);
       const nextChallenger = pickBattleChallenger(genreTracks, winnerTrack.id, allResults.filter((r) => r.genre === battle.genre));

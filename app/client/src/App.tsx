@@ -114,6 +114,8 @@ type SongRequest = Platform["songRequests"][number];
 type Battle = Platform["battles"][number];
 type BattleSide = NonNullable<Battle["champion"]>;
 type BattleResult = Platform["battleResults"][number];
+type Crown = Platform["battleCrowns"][number];
+type LatestCrown = NonNullable<Platform["latestCrown"]>;
 type Playlist = Platform["playlists"][number];
 type LibrarySave = Platform["librarySaves"][number];
 type QueueItem = Platform["queueItems"][number];
@@ -2019,6 +2021,31 @@ export function App() {
           />
         )}
 
+        {!authView && tab === "listen" && data?.latestCrown && (
+          <LatestCrownLine
+            crown={data.latestCrown}
+            track={tracks.find((t) => t.id === data.latestCrown!.trackId) ?? null}
+            isCurrent={currentId === data.latestCrown.trackId}
+            playing={playing}
+            onPlay={playTrack}
+            onSeeArtist={(artistId) => openProfile(artistId)}
+          />
+        )}
+
+        {!authView && tab === "listen" && data?.featuredBattle && (
+          <FeaturedBattleSection
+            battle={data.featuredBattle}
+            voteGoal={data.battleVoteGoal}
+            tracks={tracks}
+            voterKey={voterKey}
+            viewerArtistId={viewer?.artistId ?? null}
+            signedIn={viewer != null}
+            currentId={currentId}
+            playing={playing}
+            onPlay={playTrack}
+          />
+        )}
+
         {!authView && tab === "listen" && <AiMusicSign />}
 
         {!authView && tab === "listen" && <PlatformRules />}
@@ -2085,6 +2112,7 @@ export function App() {
             onListenerNameChange={saveListenerName}
             onOpenTrack={openTrack}
             results={data.battleResults}
+            crowns={data.battleCrowns}
             voteGoal={data.battleVoteGoal}
             stats={data.stats}
             tracks={tracks}
@@ -2629,7 +2657,7 @@ function PlatformRules() {
     {
       icon: <Swords size={20} />,
       title: tr("Battle of the Songs"),
-      body: tr("First song to 50 votes wins and stays champion. Win 5 battles in a row and you get a free host month, granted by the founder."),
+      body: tr("First song to 10 votes wins and stays champion — and the next battle starts right away, so a battle is always running. The winner takes the Crown Board, a day of front-page glory and Auto DJ priority, and the fans who called it get named. Win 5 battles in a row and you get a free host month, granted by the founder."),
     },
     {
       icon: <User size={20} />,
@@ -2716,6 +2744,91 @@ function FrontHighlightSection({
           </p>
         )}
       </LiveSection>
+    </section>
+  );
+}
+
+// Latest crown: for 24 hours after a battle crowns a winner, the
+// front page names the winning song and artist here (the server only
+// sends it inside that window). One line — the full record lives on
+// the Crown Board in the Battles tab.
+function LatestCrownLine({
+  crown,
+  track,
+  isCurrent,
+  playing,
+  onPlay,
+  onSeeArtist,
+}: {
+  crown: LatestCrown;
+  track: Track | null;
+  isCurrent: boolean;
+  playing: boolean;
+  onPlay: (t: Track) => void;
+  onSeeArtist: (artistId: number) => void;
+}) {
+  return (
+    <section aria-label={tr("Latest crown")} className="pt-6">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <Crown size={16} className="shrink-0 text-[var(--accent)]" />
+        <span className="word-gaps font-bold text-[var(--accent)]">{tr("LATEST CROWN")}</span>
+        <span className="font-bold">{crown.title}</span>
+        <span className="text-[var(--dim)]">{tr("by")}</span>
+        <button type="button" onClick={() => onSeeArtist(crown.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{crown.artistName}</button>
+        <span className="text-[var(--dim)]">{tr("took the {a} crown — Auto DJ priority for 24 hours.", { a: tr(crown.genre) })}</span>
+        {track && (
+          <button type="button" onClick={() => onPlay(track)} aria-label={isCurrent && playing ? tr("Pause {a}", { a: crown.title }) : tr("Play {a} by {b}", { a: crown.title, b: crown.artistName })} className="inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+            {isCurrent && playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />} {isCurrent && playing ? tr("Pause") : tr("Play")}
+          </button>
+        )}
+      </p>
+    </section>
+  );
+}
+
+// Featured Battle: ONE crown fight, front and center on the front
+// page — the active battle with the most votes on the platform right
+// now (the server picks it). Voting here is the same vote as in the
+// Battles tab, same rules. Only renders while a battle is active;
+// with songs opted in across the platform that is effectively always.
+function FeaturedBattleSection({
+  battle,
+  voteGoal,
+  tracks,
+  voterKey,
+  viewerArtistId,
+  signedIn,
+  currentId,
+  playing,
+  onPlay,
+}: {
+  battle: Battle;
+  voteGoal: number;
+  tracks: Track[];
+  voterKey: string;
+  viewerArtistId: number | null;
+  signedIn: boolean;
+  currentId: number | null;
+  playing: boolean;
+  onPlay: (t: Track) => void;
+}) {
+  return (
+    <section aria-label={tr("Featured battle")} className="pt-8">
+      <h2 className="font-display flex items-center gap-2 text-xl sm:text-2xl">
+        <Swords size={20} className="shrink-0 text-[var(--accent)]" /> {tr("FEATURED BATTLE")}
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("One crown fight, front and center — every vote moves it.")}</p>
+      <BattleMatchup
+        viewerArtistId={viewerArtistId}
+        guest={!signedIn}
+        battle={battle}
+        voteGoal={voteGoal}
+        tracks={tracks}
+        voterKey={voterKey}
+        currentId={currentId}
+        playing={playing}
+        onPlay={onPlay}
+      />
     </section>
   );
 }
@@ -11400,7 +11513,7 @@ function BattleMatchup({
           loserVotes: Math.min(res.championVotes, res.challengerVotes),
         });
       } else {
-        setNotice(tr("Vote counted. First song to 50 takes the category."));
+        setNotice(tr("Vote counted. First song to {a} takes the category.", { a: voteGoal.toLocaleString(currentLocale()) }));
       }
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
@@ -11554,6 +11667,7 @@ function BattlesTab({
   onListenerNameChange,
   onOpenTrack,
   results,
+  crowns,
   voteGoal,
   stats,
   tracks,
@@ -11575,6 +11689,7 @@ function BattlesTab({
   onListenerNameChange: (n: string) => void;
   onOpenTrack: (trackId: number) => void;
   results: BattleResult[];
+  crowns: Crown[];
   voteGoal: number;
   stats: Platform["stats"];
   tracks: Track[];
@@ -11614,7 +11729,7 @@ function BattlesTab({
         <MousePointerClick size={18} className="shrink-0" /> {tr("TAP TO VOTE under the song you ride for.")}</p>
       <HowItWorks lead={tr("Want your song in a battle? Profile → your song → Change category → battles on.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")}</p>
+        {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it in the same moment, so a battle is always running. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")} {tr("Winning puts the song on the Crown Board below, gives it front-page glory and Auto DJ priority for 24 hours — and if you voted for the winner, your name goes up with it: you called it.")}</p>
       </HowItWorks>
 
       <p className="mt-3 text-sm text-[var(--dim)]">{countLabel(stats.activeBattleCount, "{a} battle live", "{a} battles live")} · {countLabel(stats.battleVoteCount, "{a} vote cast", "{a} votes cast", { a: stats.battleVoteCount.toLocaleString(currentLocale()) })} · {tr("{a} decided", { a: stats.battlesDecidedCount })}</p>
@@ -11744,6 +11859,44 @@ function BattlesTab({
       </ul>
       </ThinSection>
 
+      <ThinSection title={tr("CROWN BOARD")} icon={<Crown size={18} className="text-[var(--accent)]" />}>
+      {crowns.length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No crowns yet — the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes takes the first crown and opens this board.")}</p>
+      ) : (
+        <ol className="mt-3 space-y-2">
+          {crowns.map((c) => {
+            const crownTrack = c.winnerTrackId != null ? tracks.find((t) => t.id === c.winnerTrackId) : undefined;
+            return (
+              <li key={c.id} className="border-t py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-sm">
+                    <Crown size={13} className="mr-1 inline text-[var(--accent)]" />
+                    <span className="font-bold">{c.winnerTitle}</span>
+                    <span className="text-[var(--dim)]"> · {c.winnerArtistName}</span>
+                    <span className="mx-1.5 text-[var(--dim)]">{tr("beat")}</span>
+                    <span className="font-semibold">{c.loserTitle}</span>
+                    <span className="text-[var(--dim)]"> · {c.loserArtistName}</span>
+                    {crownTrack && (
+                      <button type="button" onClick={() => onPlay(crownTrack)} aria-label={currentId === crownTrack.id && playing ? tr("Pause {a}", { a: c.winnerTitle }) : tr("Play {a} by {b}", { a: c.winnerTitle, b: c.winnerArtistName })} className="ml-2 inline-flex min-h-11 items-center gap-1 py-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                        {currentId === crownTrack.id && playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />} {currentId === crownTrack.id && playing ? tr("Pause") : tr("Play")}
+                      </button>
+                    )}
+                  </p>
+                  <span className="font-display shrink-0 text-sm">{c.winnerVotes.toLocaleString(currentLocale())} – {c.loserVotes.toLocaleString(currentLocale())}</span>
+                </div>
+                <p className="mt-1 text-xs text-[var(--dim)]">
+                  {tr(c.genre)} · {tr("Crowned")} {new Date(c.crownedAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
+                </p>
+                {c.calledIt.length > 0 && (
+                  <p className="mt-1 text-xs text-[#cfcfd4]"><span className="font-bold text-[var(--accent)]">{tr("Called it:")}</span> {c.calledIt.join(", ")}</p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      </ThinSection>
+
       <div className="mt-6 space-y-8">
         {ordered.map((b) => (
           <BattleMatchup
@@ -11831,6 +11984,9 @@ function BattlesTab({
               <p className="mt-1 text-xs text-[var(--dim)]">
                 {tr(r.genre)} · {new Date(r.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
               </p>
+              {r.outcome !== "withdrawn" && r.calledIt.length > 0 && (
+                <p className="mt-1 text-xs text-[#cfcfd4]"><span className="font-bold text-[var(--accent)]">{tr("Called it:")}</span> {r.calledIt.join(", ")}</p>
+              )}
             </li>
           ))}
         </ol>

@@ -603,11 +603,41 @@ export const battleResults = sqliteTable("battle_results", {
   loserArtistName: text("loser_artist_name").notNull().default(""),
   winnerVotes: integer("winner_votes").notNull().default(0),
   loserVotes: integer("loser_votes").notNull().default(0),
-  // "win" = first to 50 votes took the matchup. "withdrawn" = the matchup
-  // ended because a song was pulled out of the battle (see removeFromBattle):
-  // never a win, never a crown — streaks and win counts only count "win".
+  // "win" = first to BATTLE_VOTE_GOAL votes took the matchup. "withdrawn" =
+  // the matchup ended because a song was pulled out of the battle (see
+  // removeFromBattle): never a win, never a crown — streaks and win counts
+  // only count "win".
   outcome: text("outcome", { enum: ["win", "withdrawn"] }).notNull().default("win"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Crown Board record (White, 2026-12-20): one row per crowned winner,
+// written in the same pass that decides the battle — battles rotate
+// immediately, so past champions live here, never derived from live
+// battle state. calledItNames snapshots the signed-in members who
+// voted for the winner (their display names at crown time; guest votes
+// carry no name and are never listed). The newest row also drives the
+// winner's 24-hour spoils: the front-page latest-crown line and Auto
+// DJ priority, both read against crownedAt at load time.
+export const battleCrowns = sqliteTable("battle_crowns", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  battleResultId: integer("battle_result_id"),
+  battleId: integer("battle_id").notNull(),
+  genre: text("genre").notNull(),
+  round: integer("round").notNull().default(1),
+  winnerTrackId: integer("winner_track_id"),
+  winnerArtistId: integer("winner_artist_id"),
+  winnerTitle: text("winner_title").notNull().default(""),
+  winnerArtistName: text("winner_artist_name").notNull().default(""),
+  loserTrackId: integer("loser_track_id"),
+  loserTitle: text("loser_title").notNull().default(""),
+  loserArtistName: text("loser_artist_name").notNull().default(""),
+  winnerVotes: integer("winner_votes").notNull().default(0),
+  loserVotes: integer("loser_votes").notNull().default(0),
+  calledItNames: text("called_it_names").notNull().default("[]"),
+  crownedAt: integer("crowned_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
 });
