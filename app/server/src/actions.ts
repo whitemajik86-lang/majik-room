@@ -7415,7 +7415,10 @@ export const Actions = {
     request: z.object({
       artistId: z.number().int().positive(),
       trackId: z.number().int().positive().nullable().default(null),
-      tipperName: z.string().trim().min(1).max(60),
+      // Optional: a guest may tip with no name at all (White,
+      // 2026-12-21 — listeners and visitors tip anyone, no account
+      // needed). A blank name is recorded as "a listener" below.
+      tipperName: z.string().trim().max(60).default(""),
       amountCents: z.number().int().min(50).max(100_000),
       message: z.string().trim().max(300).default(""),
       // Per-browser id (logged-out tippers only) — the tip's spend is
@@ -7447,7 +7450,10 @@ export const Actions = {
           throw new Error("That song isn't this artist's — tip the artist who made it.");
         }
       }
-      const tipperName = await resolveListenerName(ctx, args.tipperName);
+      const resolvedTipperName = await resolveListenerName(ctx, args.tipperName);
+      // Blank stays possible only for guests: the ledger (and the
+      // artist's Tips tab) shows them as "a listener", never blank.
+      const tipperName = resolvedTipperName.trim() === "" ? "a listener" : resolvedTipperName;
       if (tipperName.trim().toLowerCase() === artist[0]!.name.trim().toLowerCase()) {
         throw new Error("That's your own profile — you can't tip yourself.");
       }

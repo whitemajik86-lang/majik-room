@@ -688,8 +688,6 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "tipperName": {
       "name": "tipperName",
-      "minLength": 1,
-      "required": true,
       "maxLength": 60
     },
     "amountCents": {

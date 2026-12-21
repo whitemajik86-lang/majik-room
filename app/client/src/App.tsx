@@ -2078,7 +2078,7 @@ export function App() {
         )}
 
         {!authView && data && tab === "artists" && (
-          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} currentId={currentId} playing={playing} />
+          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} onTip={(artist, track) => setTipTarget({ artist, track })} currentId={currentId} playing={playing} />
         )}
 
         {!authView && data && tab === "profile" && (
@@ -2256,8 +2256,6 @@ export function App() {
           paymentsEnabled={data?.paymentsEnabled ?? false}
           tipSplit={data?.tipSplit ?? { artistPercent: 90, platformPercent: 10 }}
           signedIn={viewer != null}
-          onGoSignup={() => { setTipTarget(null); goToSignup(); }}
-          onNeedLogin={() => { setTipTarget(null); openLogin("stay", tr("Sign up free first to keep your tips and badges with you — or log in if you already have an account.")); }}
           artist={tipTarget.artist}
           track={tipTarget.track}
           voterKey={voterKey}
@@ -3986,6 +3984,7 @@ function ArtistsTab({
   onSeeArtist,
   onOpenTrack,
   onPlay,
+  onTip,
   currentId,
   playing,
 }: {
@@ -3997,6 +3996,7 @@ function ArtistsTab({
   onSeeArtist: (artistId: number) => void;
   onOpenTrack: (trackId: number) => void;
   onPlay: (t: Track) => void;
+  onTip: (artist: Artist, track: Track | null) => void;
   currentId: number | null;
   playing: boolean;
 }) {
@@ -4113,6 +4113,16 @@ function ArtistsTab({
                 className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
               >
                 {isPlayingTop ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />} {isPlayingTop ? tr("Pause") : tr("Play")}
+              </button>
+            )}
+            {viewerArtistId !== a.id && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onTip(a, null); }}
+                aria-label={tr("Tip {a}", { a: a.name })}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+              >
+                <BadgeDollarSign size={16} /> {tr("Tip")}
               </button>
             )}
             </div>
@@ -9273,6 +9283,13 @@ function LiveTab({
                     </p>
                   </div>
                 </div>
+                {viewerArtistId !== a.id && (
+                  <div className="mt-1 pl-[60px]">
+                    <button type="button" onClick={() => onTip(a, null)} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                      <BadgeDollarSign size={14} /> {tr("Tip")}
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -11439,7 +11456,7 @@ function useDialogDismiss(onClose: () => void) {
   }, [onClose]);
 }
 
-function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled, tipSplit, signedIn, onGoSignup, onNeedLogin }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean; tipSplit: Platform["tipSplit"]; signedIn?: boolean; onGoSignup?: () => void; onNeedLogin?: () => void }) {
+function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled, tipSplit, signedIn }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean; tipSplit: Platform["tipSplit"]; signedIn?: boolean }) {
   useDialogDismiss(onClose);
   const queryClient = useQueryClient();
   const [name, setName] = useState(defaultName);
@@ -11475,7 +11492,9 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) {
+    // Members tip under their account name as always; a guest's name
+    // is optional — blank records as "a listener" (White, 2026-12-21).
+    if (signedIn && !name.trim()) {
       setError(tr("Put your name on it so the artist knows who showed love."));
       return;
     }
@@ -11515,7 +11534,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-2 border-t pt-2 flex justify-between"><span>{tr("Total tip")}</span><span className="font-bold">{money(finalCents)}</span></p>
             </div>
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's in the platform ledger now with the split locked in. Payouts go live when Stripe is connected.")}</p>
+            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's recorded in {a}'s tips — {a} keeps {b}% of every tip.", { a: artist.name, b: tipSplit.artistPercent })}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
@@ -11523,18 +11542,10 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
           <>{checkout.checkoutNode}</>
         ) : (
           <form onSubmit={submit} className="mt-4">
-            {!signedIn && onGoSignup ? (
-              <div className="mb-3">
-                <p className="text-sm font-bold">{tr("Sign up free first to keep your tips and badges with you.")}</p>
-                <p className="mt-1 flex flex-wrap gap-2">
-                  <button type="button" onClick={onGoSignup} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Create my free profile")}</button>
-                  {onNeedLogin && <button type="button" onClick={onNeedLogin} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold">{tr("Log in")}</button>}
-                  <span className="inline-flex min-h-11 items-center px-1 py-2 text-sm text-[var(--dim)]">{tr("or tip as guest below")}</span>
-                </p>
-              </div>
-            ) : (
-              <p className="mb-3 text-sm text-[var(--dim)]">{tr("No account needed to tip. Sign up free anytime to keep your name and badges.")}</p>
-            )}
+            {/* Guest-first (White, 2026-12-21): the dialog leads with
+                the tip itself for everyone — no sign-up pitch above
+                the form. The one guest line sits under the pay button
+                at the bottom of the form. */}
             <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Tip amount")}>
               {TIP_PRESETS.map((cents) => (
                 <button
@@ -11556,7 +11567,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
               <input id="tip-custom" type="text" inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} onBlur={() => setCustom((v) => normalizePriceInput(v))} placeholder="e.g. 7" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
             </div>
             <div className="mt-3">
-              <label htmlFor="tip-name" className="text-sm font-medium">{tr("Your name")}</label>
+              <label htmlFor="tip-name" className="text-sm font-medium">{signedIn ? tr("Your name") : tr("Your name (optional)")}</label>
               <input id="tip-name" {...FIELDS.sendTip.tipperName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
             </div>
             <div className="mt-3">
@@ -11574,6 +11585,9 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
                 {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
               </button>
             </div>
+            {!signedIn && (
+              <p className="mt-3 text-center text-xs text-[var(--dim)]">{tr("No account needed — tip as a guest. Sign up free anytime to keep your name and badges.")}</p>
+            )}
           </form>
         )}
       </div>
