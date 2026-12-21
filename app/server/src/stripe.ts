@@ -93,8 +93,8 @@ export interface CheckoutArgs {
   /**
    * One-time credit toward the FIRST invoice of a subscription —
    * the Host Premium upgrade credit: a Basic host's $2.99 is
-   * credited toward the $10 premium, so the first period charges
-   * $7.01 and renewals charge the full price. Implemented as a
+   * credited toward the $6.99 premium, so the first period charges
+   * $4.00 and renewals charge the full price. Implemented as a
    * duration:"once" coupon created for this checkout, so Stripe
    * itself applies it exactly once, to the first invoice only.
    */

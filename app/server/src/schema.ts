@@ -242,8 +242,8 @@ export const reelHighlights = sqliteTable("reel_highlights", {
 });
 
 // Premium subscriptions (White, 2026-12-20): two more subscriptions,
-// each its own door — Artist Premium ($5/mo, profile extras) and Host
-// Premium ($10/mo, station extras) — independent of the $2.99 Host
+// each its own door — Artist Premium ($2.99/mo, profile extras) and Host
+// Premium ($6.99/mo, station extras) — independent of the $2.99 Host
 // plan (a BASIC room, no extras) and the $10 Reel Shelf. Same row
 // shape and lifecycle as the other subscription tables
 // (pending_stripe until the webhook confirms, active, cancelled).
@@ -255,7 +255,7 @@ export const premiumSubscriptions = sqliteTable("premium_subscriptions", {
   subscriberName: text("subscriber_name").notNull().default(""),
   email: text("email").notNull().default(""),
   planName: text("plan_name").notNull().default("Artist Premium"),
-  priceCents: integer("price_cents").notNull().default(500),
+  priceCents: integer("price_cents").notNull().default(299),
   status: text("status", { enum: ["pending_stripe", "active", "cancelled"] })
     .notNull()
     .default("pending_stripe"),

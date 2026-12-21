@@ -44,14 +44,14 @@ const REEL_SLOTS = 5;
 const HIGHLIGHT_PRICE_CENTS = 700;
 const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Premium (White, 2026-12-20): two more subscriptions, each its own
-// door — Artist Premium $5/month (profile extras) and Host Premium
-// $10/month (station extras) — independent of the $2.99 Host plan
+// door — Artist Premium $2.99/month (profile extras) and Host Premium
+// $6.99/month (station extras) — independent of the $2.99 Host plan
 // (a BASIC room, no extras) and the Reel Shelf. Either premium puts
 // a verified badge by the member's name; every paid cycle drops
 // PREMIUM_MONTHLY_BOOSTS free boosts + 1 front-page reel spot
 // credit, and the spot runs its own 24-hour front-page line.
-const ARTIST_PREMIUM_PRICE_CENTS = 500;
-const HOST_PREMIUM_PRICE_CENTS = 1000;
+const ARTIST_PREMIUM_PRICE_CENTS = 299;
+const HOST_PREMIUM_PRICE_CENTS = 699;
 const PREMIUM_MONTHLY_BOOSTS = 5;
 const PREMIUM_SPOT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Pimp My Room asset caps: decals per surface ride the image cap;
@@ -6439,7 +6439,7 @@ export const Actions = {
   }),
 
   subscribePremium: defineAction({
-    description: "Signs an artist up for a Premium subscription — Artist Premium ($5/month, profile extras) or Host Premium ($10/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($7.01 to upgrade, then $10/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
+    description: "Signs an artist up for a Premium subscription — Artist Premium ($2.99/month, profile extras) or Host Premium ($6.99/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($4.00 to upgrade, then $6.99/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
     request: z.object({
       artistId: z.number().int().positive(),
       kind: z.enum(["artist_premium", "host_premium"]),

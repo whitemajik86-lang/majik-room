@@ -2678,8 +2678,8 @@ function PlatformRules() {
     },
     {
       icon: <BadgeCheck size={20} />,
-      title: tr("Premium — Artist $5 · Host $10"),
-      body: tr("Basic hosting ($2.99/month) is a basic room — no extras. Artist Premium ($5/month) and Host Premium ($10/month) carry the extras: a verified badge by your name, 5 free boosts every month, a front-page reel spot for 24 hours every month, and Pimp My Room — your own uploaded look for your profile (Artist Premium) or your station and live room (Host Premium), with top billing in Host Stations for premium hosts. Host Premium includes the room itself, so current hosts get their $2.99 credited toward it: pay $7.01 to upgrade, then $10/month, and your Basic plan is replaced — never doubled. Premium lives on your profile, in the Pimp My Room tab."),
+      title: tr("Premium — Artist $2.99 · Host $6.99"),
+      body: tr("Basic hosting ($2.99/month) is a basic room — no extras. Artist Premium ($2.99/month) and Host Premium ($6.99/month) carry the extras: a verified badge by your name, 5 free boosts every month, a front-page reel spot for 24 hours every month, and Pimp My Room — your own uploaded look for your profile (Artist Premium) or your station and live room (Host Premium), with top billing in Host Stations for premium hosts. Host Premium includes the room itself, so current hosts get their $2.99 credited toward it: pay $4.00 to upgrade, then $6.99/month, and your Basic plan is replaced — never doubled. Premium lives on your profile, in the Pimp My Room tab."),
     },
     {
       icon: <Video size={20} />,
