@@ -1487,6 +1487,10 @@ const platformResponse = z.object({
     .object({
       artistPremiumActive: z.boolean(),
       hostPremiumActive: z.boolean(),
+      // Founder comp: true when the viewer is the founder, who holds
+      // both premiums free — the tab shows them as founder-held and
+      // never shows a price, a subscribe prompt or a cancel.
+      founderComp: z.boolean(),
       spotCredits: z.number(),
     })
     .nullable(),
@@ -1832,7 +1836,11 @@ async function cancelBasicHostRowsForUpgrade(db: Db, artistId: number): Promise<
  * the invoice handler both firing for the first cycle) finds the
  * existing row and grants nothing. Returns true when it granted.
  */
-async function grantPremiumDrop(db: Db, sub: PremiumSubRow, invoiceId: string): Promise<boolean> {
+async function grantPremiumDrop(
+  db: Db,
+  sub: Pick<PremiumSubRow, "id" | "artistId" | "kind">,
+  invoiceId: string,
+): Promise<boolean> {
   if (!invoiceId) return false;
   const existing = await db
     .select()
@@ -1868,6 +1876,30 @@ async function grantPremiumDrop(db: Db, sub: PremiumSubRow, invoiceId: string): 
     grantId: grant.id,
   });
   return true;
+}
+
+/**
+ * Founder comp (White, 2026-12-20): "As the founder I shall receive
+ * everything free." The founder holds BOTH premiums with no
+ * subscription, no checkout, no charge — loadPlatform carries both
+ * kinds for the founder's artist row in the premiumKinds map every
+ * premium surface reads, and the monthly drop lands here: settled
+ * in loadPlatform by calendar month, ledgered in premium_grants
+ * under a founder key (founder:<artistId>:<kind>:<YYYY-MM>) with
+ * subscription id 0 (no subscription exists), so a month can never
+ * double-grant no matter how often the payload loads. The drop
+ * itself is the member drop: 5 free boosts + 1 reel spot credit,
+ * per premium.
+ */
+async function settleFounderPremiumDrops(db: Db, founderArtistIds: number[]): Promise<void> {
+  if (founderArtistIds.length === 0) return;
+  const now = new Date();
+  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  for (const artistId of founderArtistIds) {
+    for (const kind of ["artist_premium", "host_premium"] as PremiumKind[]) {
+      await grantPremiumDrop(db, { id: 0, artistId, kind }, `founder:${artistId}:${kind}:${month}`);
+    }
+  }
 }
 
 // ---- Pimp My Room setups ----
@@ -2884,7 +2916,18 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // snapshot and only while the matching premium is live — a lapse
   // hides the look everywhere at once, deleting nothing.
   const premiumSubRows = await db.select().from(schema.premiumSubscriptions).orderBy(desc(schema.premiumSubscriptions.id));
+  // Founder comp (White, 2026-12-20): the founder holds both
+  // premiums free — no subscription rows, no Stripe. Settle this
+  // month's founder drops first (ledgered, once per premium per
+  // month), then carry both kinds for the founder in the map every
+  // premium surface reads: badge, both pimp surfaces, top billing,
+  // spot settle, the works.
+  const founderArtistIds = artistRows.filter((a) => a.isFounder === 1).map((a) => a.id);
+  await settleFounderPremiumDrops(db, founderArtistIds);
   const premiumKinds = premiumKindsByArtist(premiumSubRows);
+  for (const founderId of founderArtistIds) {
+    premiumKinds.set(founderId, new Set<PremiumKind>(["artist_premium", "host_premium"]));
+  }
   const pimpRoomRows = await db.select().from(schema.pimpRooms);
   const pimpRoomByArtist = new Map(pimpRoomRows.map((r) => [r.artistId, r]));
   const spotReelRows = await db.select().from(schema.premiumSpotReels).orderBy(desc(schema.premiumSpotReels.id));
@@ -4649,6 +4692,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         : {
             artistPremiumActive: premiumKinds.get(viewerArtistId)?.has("artist_premium") === true,
             hostPremiumActive: premiumKinds.get(viewerArtistId)?.has("host_premium") === true,
+            founderComp: viewerIsFounder,
             spotCredits: premiumCreditRows.filter((c) => c.artistId === viewerArtistId && c.usedSpotId == null).length,
           },
     // The premium spot line, public where the front page is public.
@@ -5790,7 +5834,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, premium.artistId));
       }
       if (type === "invoice.paid") {
-        await grantPremiumDrop(db, { ...premium, status: "active" }, str(obj.id));
+        await grantPremiumDrop(db, premium, str(obj.id));
       }
     }
     return;
@@ -6452,6 +6496,11 @@ export const Actions = {
       requireOwnArtist(ctx, args.artistId);
       const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (!artistRows[0]) throw new Error("That artist profile doesn't exist anymore.");
+      if (artistRows[0].isFounder === 1) {
+        // Founder comp: both premiums are already his, free — no
+        // subscription, no checkout, no charge, ever.
+        throw new Error("You're the founder — both Premiums are already yours, free. No signup, no charge.");
+      }
       if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
       const plan = premiumPlanFor(args.kind);
       // If there's already a live premium of this kind, return it instead of duplicating.
@@ -6722,7 +6771,7 @@ export const Actions = {
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
-      if (premiumKindsFromRows(subRows, args.artistId).size === 0) {
+      if (premiumKindsFromRows(subRows, args.artistId).size === 0 && artist[0]?.isFounder !== 1) {
         throw new Error("Spot reels ride a Premium — turn on Artist Premium or Host Premium from your Pimp My Room tab first.");
       }
       const mine = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.artistId, args.artistId));
@@ -6814,6 +6863,14 @@ export const Actions = {
       }
       const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
       const activeKinds = premiumKindsFromRows(subRows, artistId);
+      if (activeKinds.size === 0) {
+        // Founder comp: no subscription rows — both doors are his.
+        const me = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+        if (me[0]?.isFounder === 1) {
+          activeKinds.add("artist_premium");
+          activeKinds.add("host_premium");
+        }
+      }
       if (activeKinds.size === 0) {
         throw new Error("Your Premium is off — renew it and your banked spot credits are right here waiting.");
       }

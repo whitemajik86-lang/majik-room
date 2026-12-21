@@ -6816,6 +6816,10 @@ function PimpMyRoomForm({
   const basicLive = hostSubscriptions.find((s) => s.status !== "cancelled") ?? null;
   const isUpgrade = basicLive != null && !hostActive;
   const spotCredits = myPremium?.spotCredits ?? 0;
+  // Founder comp (White, 2026-12-20): the founder holds both
+  // premiums free — his tab shows them as founder-held, never a
+  // price, a subscribe prompt or a cancel.
+  const founderComp = myPremium?.founderComp === true;
 
   const subscribe = useMutation({
     mutationFn: (kind: "artist_premium" | "host_premium") =>
@@ -6918,7 +6922,7 @@ function PimpMyRoomForm({
     const price = money(plan.priceCents);
     return (
       <div className="mt-4 p-4">
-        <h4 className="font-display text-base">{isArtist ? tr("ARTIST PREMIUM") : tr("HOST PREMIUM")} — {price}/MO</h4>
+        <h4 className="font-display text-base">{isArtist ? tr("ARTIST PREMIUM") : tr("HOST PREMIUM")} — {founderComp ? tr("FOUNDER — FREE") : `${price}/MO`}</h4>
         <p className="mt-1 text-sm text-[#cfcfd4]">
           {isArtist
             ? tr("The verified badge, 5 free boosts a month, a 24-hour front-page reel spot a month, and your profile, pimped your way.")
@@ -6927,7 +6931,9 @@ function PimpMyRoomForm({
         {!isArtist && (
           <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Host Premium includes the room itself — hosting comes with it.")}</p>
         )}
-        {sub ? (
+        {founderComp ? (
+          <p className="mt-2 text-sm font-semibold" role="status">{tr("Founder — free. This Premium is yours: no subscription, no charge, ever. Your monthly boosts and reel spot credits land on their own.")}</p>
+        ) : sub ? (
           <>
             <p className="mt-2 text-sm font-semibold" role="status">
               {active ? tr("On — your extras are live.") : tr("Recorded — status: {a}.", { a: sub.status })}
@@ -7001,6 +7007,7 @@ function PimpMyRoomForm({
       <h3 className="font-display text-lg">{tr("PIMP MY ROOM")}</h3>
       <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("The house gives you the empty room and the hooks — every piece of furniture is yours. Upload your own art, pick your own colors, and when the room is to your liking, Confirm it: the tab flips to Pimped Out and your setup goes live. Nothing shows until you confirm, and a setup only renders while its Premium is on.")}</p>
 
+      {!founderComp && (
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor="pimp-name" className="text-sm font-medium">{tr("Your name")}</label>
@@ -7011,6 +7018,7 @@ function PimpMyRoomForm({
           <input id="pimp-email" {...FIELDS.subscribePremium.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@example.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
         </div>
       </div>
+      )}
       {notice && <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{notice}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
 
