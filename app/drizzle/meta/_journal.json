@@ -351,6 +351,13 @@
       "when": 1798262400000,
       "tag": "0050_pimp_tip_photo",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798348800000,
+      "tag": "0051_pimp_trio",
+      "breakpoints": true
     }
   ]
 }

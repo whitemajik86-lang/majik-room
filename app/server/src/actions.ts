@@ -525,6 +525,11 @@ const pimpProfileOut = z.object({
   // The tip photo: shows at the top of the artist's Tips tab and in
   // the visitor tip dialog — the two places tips happen.
   tipPhotoUrl: z.string().nullable(),
+  // The picture frame: a member-uploaded image wrapped around the
+  // big profile photo. The name style: the lettering pick for how
+  // the artist's name renders (null = plain).
+  profileFrameUrl: z.string().nullable(),
+  nameStyle: z.enum(["graffiti", "chrome", "fire"]).nullable(),
 });
 
 // The confirmed, live Pimp My Room station setup — public like the
@@ -534,6 +539,9 @@ const pimpStationOut = z.object({
   bannerUrl: z.string().nullable(),
   alertGraphicUrl: z.string().nullable(),
   stingUrl: z.string().nullable(),
+  // The stage frame: a member-uploaded image wrapped around the
+  // Now Playing panel in the host's live room.
+  stageFrameUrl: z.string().nullable(),
   chatNameColor: z.string(),
   chatTextColor: z.string(),
   welcomeLine: z.string(),
@@ -740,6 +748,8 @@ const myPimpRoomOut = z.object({
     sectionOrder: z.array(z.string()),
     profileSongTrackId: z.number().nullable(),
     tipPhotoUrl: z.string().nullable(),
+    profileFrameUrl: z.string().nullable(),
+    nameStyle: z.enum(["graffiti", "chrome", "fire"]).nullable(),
     confirmed: z.boolean(),
     dirty: z.boolean(),
     liveHasContent: z.boolean(),
@@ -749,6 +759,7 @@ const myPimpRoomOut = z.object({
     bannerUrl: z.string().nullable(),
     alertGraphicUrl: z.string().nullable(),
     stingUrl: z.string().nullable(),
+    stageFrameUrl: z.string().nullable(),
     chatNameColor: z.string(),
     chatTextColor: z.string(),
     welcomeLine: z.string(),
@@ -1929,12 +1940,16 @@ interface PimpProfileSetup {
   sectionOrder: string[];
   songTrackId: number | null;
   tipPhotoKey: string | null;
+  frameKey: string | null;
+  // "" = no lettering pick; otherwise "graffiti" | "chrome" | "fire".
+  nameStyle: string;
 }
 interface PimpStationSetup {
   bgKey: string | null;
   bannerKey: string | null;
   alertGraphicKey: string | null;
   stingKey: string | null;
+  stageFrameKey: string | null;
   chatNameColor: string;
   chatTextColor: string;
   welcomeLine: string;
@@ -1960,6 +1975,8 @@ function profileDraftSetup(row: PimpRoomRow): PimpProfileSetup {
     sectionOrder: parseStringArray(row.profileSectionOrder),
     songTrackId: row.profileSongTrackId,
     tipPhotoKey: row.profileTipPhotoKey,
+    frameKey: row.profileFrameKey,
+    nameStyle: row.profileNameStyle,
   };
 }
 function stationDraftSetup(row: PimpRoomRow): PimpStationSetup {
@@ -1968,6 +1985,7 @@ function stationDraftSetup(row: PimpRoomRow): PimpStationSetup {
     bannerKey: row.stationBannerKey,
     alertGraphicKey: row.alertGraphicKey,
     stingKey: row.stingAudioKey,
+    stageFrameKey: row.stationStageFrameKey,
     chatNameColor: row.chatNameColor,
     chatTextColor: row.chatTextColor,
     welcomeLine: row.welcomeLine,
@@ -1985,6 +2003,8 @@ function parseProfileLive(raw: string | null): PimpProfileSetup | null {
       sectionOrder: Array.isArray(p.sectionOrder) ? p.sectionOrder.filter((x): x is string => typeof x === "string") : [],
       songTrackId: typeof p.songTrackId === "number" ? p.songTrackId : null,
       tipPhotoKey: typeof p.tipPhotoKey === "string" ? p.tipPhotoKey : null,
+      frameKey: typeof p.frameKey === "string" ? p.frameKey : null,
+      nameStyle: p.nameStyle === "graffiti" || p.nameStyle === "chrome" || p.nameStyle === "fire" ? p.nameStyle : "",
     };
   } catch {
     return null;
@@ -1999,6 +2019,7 @@ function parseStationLive(raw: string | null): PimpStationSetup | null {
       bannerKey: typeof p.bannerKey === "string" ? p.bannerKey : null,
       alertGraphicKey: typeof p.alertGraphicKey === "string" ? p.alertGraphicKey : null,
       stingKey: typeof p.stingKey === "string" ? p.stingKey : null,
+      stageFrameKey: typeof p.stageFrameKey === "string" ? p.stageFrameKey : null,
       chatNameColor: typeof p.chatNameColor === "string" ? p.chatNameColor : "",
       chatTextColor: typeof p.chatTextColor === "string" ? p.chatTextColor : "",
       welcomeLine: typeof p.welcomeLine === "string" ? p.welcomeLine : "",
@@ -2009,10 +2030,10 @@ function parseStationLive(raw: string | null): PimpStationSetup | null {
 }
 
 function hasProfileDraftContent(s: PimpProfileSetup): boolean {
-  return s.bgKey != null || s.bannerKey != null || s.decalKeys.length > 0 || s.accentColor !== "" || s.sectionOrder.length > 0 || s.songTrackId != null || s.tipPhotoKey != null;
+  return s.bgKey != null || s.bannerKey != null || s.decalKeys.length > 0 || s.accentColor !== "" || s.sectionOrder.length > 0 || s.songTrackId != null || s.tipPhotoKey != null || s.frameKey != null || s.nameStyle !== "";
 }
 function hasStationDraftContent(s: PimpStationSetup): boolean {
-  return s.bgKey != null || s.bannerKey != null || s.alertGraphicKey != null || s.stingKey != null || s.chatNameColor !== "" || s.chatTextColor !== "" || s.welcomeLine !== "";
+  return s.bgKey != null || s.bannerKey != null || s.alertGraphicKey != null || s.stingKey != null || s.stageFrameKey != null || s.chatNameColor !== "" || s.chatTextColor !== "" || s.welcomeLine !== "";
 }
 
 /** Gets the artist's Pimp My Room row, creating the empty workshop on first use. */
@@ -2977,6 +2998,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       sectionOrder: live.sectionOrder,
       profileSongTrackId: live.songTrackId,
       tipPhotoUrl: live.tipPhotoKey ? await ctx.blobs.getUrl(live.tipPhotoKey) : null,
+      profileFrameUrl: live.frameKey ? await ctx.blobs.getUrl(live.frameKey) : null,
+      nameStyle: live.nameStyle === "graffiti" || live.nameStyle === "chrome" || live.nameStyle === "fire" ? live.nameStyle : null,
     };
   };
   const pimpStationFor = async (artistId: number): Promise<z.infer<typeof pimpStationOut> | null> => {
@@ -2989,6 +3012,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       bannerUrl: live.bannerKey ? await ctx.blobs.getUrl(live.bannerKey) : null,
       alertGraphicUrl: live.alertGraphicKey ? await ctx.blobs.getUrl(live.alertGraphicKey) : null,
       stingUrl: live.stingKey ? await ctx.blobs.getUrl(live.stingKey) : null,
+      stageFrameUrl: live.stageFrameKey ? await ctx.blobs.getUrl(live.stageFrameKey) : null,
       chatNameColor: live.chatNameColor,
       chatTextColor: live.chatTextColor,
       welcomeLine: live.welcomeLine,
@@ -4798,8 +4822,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       const room = pimpRoomByArtist.get(viewerArtistId);
       if (!room) {
         return {
-          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, tipPhotoUrl: null, confirmed: false, dirty: false, liveHasContent: false },
-          station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
+          profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [], profileSongTrackId: null, tipPhotoUrl: null, profileFrameUrl: null, nameStyle: null, confirmed: false, dirty: false, liveHasContent: false },
+          station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, stageFrameUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
         };
       }
       const pDraft = profileDraftSetup(room);
@@ -4820,6 +4844,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           sectionOrder: pDraft.sectionOrder,
           profileSongTrackId: pDraft.songTrackId,
           tipPhotoUrl: pDraft.tipPhotoKey ? await ctx.blobs.getUrl(pDraft.tipPhotoKey) : null,
+          profileFrameUrl: pDraft.frameKey ? await ctx.blobs.getUrl(pDraft.frameKey) : null,
+          nameStyle: pDraft.nameStyle === "graffiti" || pDraft.nameStyle === "chrome" || pDraft.nameStyle === "fire" ? pDraft.nameStyle : null,
           confirmed: pLive != null,
           dirty: pLive == null ? hasProfileDraftContent(pDraft) : JSON.stringify(pDraft) !== JSON.stringify(pLive),
           liveHasContent: pLive != null && hasProfileDraftContent(pLive),
@@ -4829,6 +4855,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           bannerUrl: sDraft.bannerKey ? await ctx.blobs.getUrl(sDraft.bannerKey) : null,
           alertGraphicUrl: sDraft.alertGraphicKey ? await ctx.blobs.getUrl(sDraft.alertGraphicKey) : null,
           stingUrl: sDraft.stingKey ? await ctx.blobs.getUrl(sDraft.stingKey) : null,
+          stageFrameUrl: sDraft.stageFrameKey ? await ctx.blobs.getUrl(sDraft.stageFrameKey) : null,
           chatNameColor: sDraft.chatNameColor,
           chatTextColor: sDraft.chatTextColor,
           welcomeLine: sDraft.welcomeLine,
@@ -6640,10 +6667,10 @@ export const Actions = {
   }),
 
   uploadPimpAsset: defineAction({
-    description: "Uploads one member-supplied Pimp My Room asset into the DRAFT setup: a background, banner or decal image, the tip photo (profile surface — shows on the artist's Tips tab and in the visitor tip dialog), the live-room tip/boost alert graphic, or the intro sting audio. Every asset is the member's own file — the platform provides no furniture. The draft renders publicly only after Confirm, and only while the matching premium is active.",
+    description: "Uploads one member-supplied Pimp My Room asset into the DRAFT setup: a background, banner or decal image, the tip photo (profile surface — shows on the artist's Tips tab and in the visitor tip dialog), the picture frame (profile surface — wraps the big profile photo), the stage frame (station surface — wraps the live room's Now Playing panel), the live-room tip/boost alert graphic, or the intro sting audio. Every asset is the member's own file — the platform provides no furniture. The draft renders publicly only after Confirm, and only while the matching premium is active.",
     request: z.object({
       artistId: z.number().int().positive(),
-      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "tipPhoto", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
+      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "tipPhoto", "profileFrame", "stationBackground", "stationBanner", "alertGraphic", "stingAudio", "stageFrame"]),
       file: fileInput,
     }),
     response: z.object({ ok: z.boolean() }),
@@ -6664,6 +6691,8 @@ export const Actions = {
         case "profileBackground": replacedKey = room.profileBgKey; patch.profileBgKey = key; break;
         case "profileBanner": replacedKey = room.profileBannerKey; patch.profileBannerKey = key; break;
         case "tipPhoto": replacedKey = room.profileTipPhotoKey; patch.profileTipPhotoKey = key; break;
+        case "profileFrame": replacedKey = room.profileFrameKey; patch.profileFrameKey = key; break;
+        case "stageFrame": replacedKey = room.stationStageFrameKey; patch.stationStageFrameKey = key; break;
         case "stationBackground": replacedKey = room.stationBgKey; patch.stationBgKey = key; break;
         case "stationBanner": replacedKey = room.stationBannerKey; patch.stationBannerKey = key; break;
         case "alertGraphic": replacedKey = room.alertGraphicKey; patch.alertGraphicKey = key; break;
@@ -6689,7 +6718,7 @@ export const Actions = {
     description: "Removes one member-supplied Pimp My Room asset from the DRAFT setup (a decal is picked by its index). The confirmed live setup keeps rendering until the member re-confirms.",
     request: z.object({
       artistId: z.number().int().positive(),
-      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "tipPhoto", "stationBackground", "stationBanner", "alertGraphic", "stingAudio"]),
+      slot: z.enum(["profileBackground", "profileBanner", "profileDecal", "tipPhoto", "profileFrame", "stationBackground", "stationBanner", "alertGraphic", "stingAudio", "stageFrame"]),
       decalIndex: z.number().int().min(0).optional(),
     }),
     response: z.object({ ok: z.boolean() }),
@@ -6703,6 +6732,8 @@ export const Actions = {
         case "profileBackground": removedKey = room.profileBgKey; patch.profileBgKey = null; break;
         case "profileBanner": removedKey = room.profileBannerKey; patch.profileBannerKey = null; break;
         case "tipPhoto": removedKey = room.profileTipPhotoKey; patch.profileTipPhotoKey = null; break;
+        case "profileFrame": removedKey = room.profileFrameKey; patch.profileFrameKey = null; break;
+        case "stageFrame": removedKey = room.stationStageFrameKey; patch.stationStageFrameKey = null; break;
         case "stationBackground": removedKey = room.stationBgKey; patch.stationBgKey = null; break;
         case "stationBanner": removedKey = room.stationBannerKey; patch.stationBannerKey = null; break;
         case "alertGraphic": removedKey = room.alertGraphicKey; patch.alertGraphicKey = null; break;
@@ -6724,13 +6755,14 @@ export const Actions = {
   }),
 
   savePimpSettings: defineAction({
-    description: "Saves the member's own Pimp My Room choices into the DRAFT setup: profile accent color, profile section order, profile song (one of their own tracks), live chat colors, and the host's pinned welcome line. Settings are the member's own picks — the platform provides no furniture, only the hooks.",
+    description: "Saves the member's own Pimp My Room choices into the DRAFT setup: profile accent color, profile section order, profile song (one of their own tracks), name style (the lettering pick for the artist's name — graffiti, chrome, fire, or none), live chat colors, and the host's pinned welcome line. Settings are the member's own picks — the platform provides no furniture, only the hooks.",
     request: z.object({
       artistId: z.number().int().positive(),
       surface: z.enum(["profile", "station"]),
       accentColor: z.string().trim().max(9).optional(),
       sectionOrder: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
       profileSongTrackId: z.number().int().positive().nullable().optional(),
+      nameStyle: z.string().trim().max(24).nullable().optional(),
       chatNameColor: z.string().trim().max(9).optional(),
       chatTextColor: z.string().trim().max(9).optional(),
       welcomeLine: z.string().trim().max(160).optional(),
@@ -6762,6 +6794,13 @@ export const Actions = {
             }
           }
           patch.profileSongTrackId = args.profileSongTrackId;
+        }
+        if (args.nameStyle !== undefined) {
+          const style = args.nameStyle ?? "";
+          if (style !== "" && style !== "graffiti" && style !== "chrome" && style !== "fire") {
+            throw new Error("Name styles are Graffiti, Chrome or Fire — or None to clear it.");
+          }
+          patch.profileNameStyle = style;
         }
       } else {
         const nameColor = hexOk(args.chatNameColor);
@@ -10490,7 +10529,7 @@ export const Actions = {
         for (const room of pimpRows) {
           const draft = profileDraftSetup(room);
           const sDraft = stationDraftSetup(room);
-          for (const k of [draft.bgKey, draft.bannerKey, ...draft.decalKeys, draft.tipPhotoKey, sDraft.bgKey, sDraft.bannerKey, sDraft.alertGraphicKey, sDraft.stingKey]) {
+          for (const k of [draft.bgKey, draft.bannerKey, ...draft.decalKeys, draft.tipPhotoKey, draft.frameKey, sDraft.bgKey, sDraft.bannerKey, sDraft.alertGraphicKey, sDraft.stingKey, sDraft.stageFrameKey]) {
             if (k) blobKeys.add(k);
           }
         }

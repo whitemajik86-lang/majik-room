@@ -370,9 +370,19 @@ export const pimpRooms = sqliteTable(
     // visitor tip dialog. Draft column; the live snapshot rides
     // profile_live_json like every other profile piece.
     profileTipPhotoKey: text("profile_tip_photo_key"),
+    // The picture frame + name style (2026-12-21): the frame is one
+    // member-uploaded image that wraps the big profile photo; the
+    // name style is a lettering pick ("graffiti" | "chrome" |
+    // "fire", "" = none) for how the artist's name renders. Draft
+    // columns; the live snapshot rides profile_live_json.
+    profileFrameKey: text("profile_frame_key"),
+    profileNameStyle: text("profile_name_style").notNull().default(""),
     // Station surface draft (Host Premium).
     stationBgKey: text("station_bg_key"),
     stationBannerKey: text("station_banner_key"),
+    // The stage frame (2026-12-21): one member-uploaded image that
+    // wraps the Now Playing panel in the host's live room.
+    stationStageFrameKey: text("station_stage_frame_key"),
     alertGraphicKey: text("alert_graphic_key"),
     stingAudioKey: text("sting_audio_key"),
     chatNameColor: text("chat_name_color").notNull().default(""),

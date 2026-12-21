@@ -480,6 +480,10 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "min": 1
     },
+    "nameStyle": {
+      "name": "nameStyle",
+      "maxLength": 24
+    },
     "chatNameColor": {
       "name": "chatNameColor",
       "maxLength": 9

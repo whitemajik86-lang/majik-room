@@ -4156,7 +4156,7 @@ function ArtistsTab({
               <img src={a.avatarUrl ?? defaultAvatar} alt="" className={`h-14 w-14 shrink-0 rounded-full object-cover ${a.isHost ? "ring-2 ring-[var(--accent)]" : ""}`} />
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="min-w-0 truncate text-base font-bold">{a.name}<VerifiedMark artist={a} /></span>
+                  <span className="min-w-0 truncate text-base font-bold" style={pimpNameStyleProps(a.pimpProfile?.nameStyle)}>{a.name}<VerifiedMark artist={a} /></span>
                   {a.isHost && <>{" "}<span className="shrink-0  text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span></>}
                   {a.crowns.length > 0 && <>{" "}<span className="word-gaps inline-flex shrink-0 items-center gap-0.5  text-[10px] font-bold text-[var(--accent)]"><Crown size={9} /> {tr("CHAMPION")}</span></>}
                 </span>
@@ -5501,9 +5501,14 @@ function ProfileView({
               )}
               <div className="p-4">
               <div className="flex items-start gap-3">
-                <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={`relative z-10 h-16 w-16 shrink-0 rounded-full object-cover ${showBanner ? "-mt-12 h-20 w-20" : ""}`} />
+                <span className={`relative z-10 block shrink-0 ${showBanner ? "-mt-12 h-20 w-20" : "h-16 w-16"}`}>
+                  <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={pimpP?.profileFrameUrl ? "absolute inset-0 m-auto h-[76%] w-[76%] rounded-full object-cover" : "h-full w-full rounded-full object-cover"} />
+                  {pimpP?.profileFrameUrl && (
+                    <img src={pimpP.profileFrameUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
+                  )}
+                </span>
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight" style={pimpP?.accentColor ? { color: pimpP.accentColor } : undefined}>{artist.name}<VerifiedMark artist={artist} size={18} /></h3>
+                  <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight" style={pimpNameStyleProps(pimpP?.nameStyle) ?? (pimpP?.accentColor ? { color: pimpP.accentColor } : undefined)}>{artist.name}<VerifiedMark artist={artist} size={18} /></h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost || artist.hottestOfWeek) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                       {artist.hottestOfWeek && <><span className="word-gaps inline-flex items-center gap-1 break-words  text-[11px] font-bold leading-4 text-[var(--accent)]"><Flame size={11} className="shrink-0" /> {tr("HOTTEST OF THE WEEK")}</span>{" "}</>}
@@ -6764,6 +6769,44 @@ function ReelShelfPreview({ slots }: { slots: number }) {
   );
 }
 
+// Pimp My Room name styles: the member's lettering pick for how
+// their name renders wherever the platform prints it (profile
+// header, Artists directory, live room, station rows). Inline
+// styles only, so any surface can wear a pick without global CSS.
+// Gradient picks use a drop-shadow filter for their outline/glow —
+// a text-shadow would paint over the transparent gradient fill.
+type PimpNameStyle = "graffiti" | "chrome" | "fire";
+function pimpNameStyleProps(style: PimpNameStyle | null | undefined): CSSProperties | undefined {
+  switch (style) {
+    case "graffiti":
+      return {
+        display: "inline-block",
+        fontWeight: 900,
+        letterSpacing: "-0.02em",
+        transform: "rotate(-2deg)",
+        textShadow: "2px 2px 0 rgba(0,0,0,0.85), -1px -1px 0 rgba(0,0,0,0.55)",
+      };
+    case "chrome":
+      return {
+        backgroundImage: "linear-gradient(180deg, #fdfdfd 0%, #8a8f98 48%, #e8e8e8 52%, #5f646b 100%)",
+        WebkitBackgroundClip: "text",
+        backgroundClip: "text",
+        color: "transparent",
+        filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.55))",
+      };
+    case "fire":
+      return {
+        backgroundImage: "linear-gradient(180deg, #ffe259 0%, #ffa751 55%, #ff512f 100%)",
+        WebkitBackgroundClip: "text",
+        backgroundClip: "text",
+        color: "transparent",
+        filter: "drop-shadow(0 0 6px rgba(255,110,40,0.65)) drop-shadow(0 2px 2px rgba(0,0,0,0.45))",
+      };
+    default:
+      return undefined;
+  }
+}
+
 // One Pimp My Room asset row: the member's own uploaded file (or the
 // empty hook), a picker to add/replace it, and a remove control.
 // The platform provides no furniture — every preview here is a file
@@ -6949,8 +6992,8 @@ function PimpMyRoomForm({
   const checkout = useEmbeddedCheckout();
 
   const room = myPimpRoom ?? {
-    profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [] as string[], profileSongTrackId: null, tipPhotoUrl: null, confirmed: false, dirty: false, liveHasContent: false },
-    station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
+    profile: { backgroundUrl: null, bannerUrl: null, decalUrls: [], accentColor: "", sectionOrder: [] as string[], profileSongTrackId: null, tipPhotoUrl: null, profileFrameUrl: null, nameStyle: null, confirmed: false, dirty: false, liveHasContent: false },
+    station: { backgroundUrl: null, bannerUrl: null, alertGraphicUrl: null, stingUrl: null, stageFrameUrl: null, chatNameColor: "", chatTextColor: "", welcomeLine: "", confirmed: false, dirty: false, liveHasContent: false },
   };
 
   // Workshop settings start from the saved draft; saving writes the
@@ -6960,6 +7003,7 @@ function PimpMyRoomForm({
     room.profile.sectionOrder.length > 0 ? room.profile.sectionOrder : PIMP_SECTION_LABELS.map((s) => s.id),
   );
   const [profileSongTrackId, setProfileSongTrackId] = useState<number | null>(room.profile.profileSongTrackId);
+  const [nameStyle, setNameStyle] = useState<PimpNameStyle | null>(room.profile.nameStyle);
   const [chatNameColor, setChatNameColor] = useState(room.station.chatNameColor);
   const [chatTextColor, setChatTextColor] = useState(room.station.chatTextColor);
   const [welcomeLine, setWelcomeLine] = useState(room.station.welcomeLine);
@@ -6998,7 +7042,7 @@ function PimpMyRoomForm({
   });
 
   const uploadAsset = useMutation({
-    mutationFn: async ({ slot, file }: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "tipPhoto" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio"; file: File }) => {
+    mutationFn: async ({ slot, file }: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "tipPhoto" | "profileFrame" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio" | "stageFrame"; file: File }) => {
       const encoded = await fileToBase64(file);
       return api.uploadPimpAsset({ artistId: artist.id, slot, file: encoded });
     },
@@ -7007,7 +7051,7 @@ function PimpMyRoomForm({
   });
 
   const deleteAsset = useMutation({
-    mutationFn: (args: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "tipPhoto" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio"; decalIndex?: number }) =>
+    mutationFn: (args: { slot: "profileBackground" | "profileBanner" | "profileDecal" | "tipPhoto" | "profileFrame" | "stationBackground" | "stationBanner" | "alertGraphic" | "stingAudio" | "stageFrame"; decalIndex?: number }) =>
       api.deletePimpAsset({ artistId: artist.id, slot: args.slot, decalIndex: args.decalIndex }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't remove that.")),
@@ -7143,6 +7187,7 @@ function PimpMyRoomForm({
   const profileSettingsChanged =
     accentColor.trim() !== room.profile.accentColor ||
     profileSongTrackId !== room.profile.profileSongTrackId ||
+    nameStyle !== room.profile.nameStyle ||
     JSON.stringify(sectionOrder) !== JSON.stringify(draftSectionOrder);
   const stationSettingsChanged =
     chatNameColor.trim() !== room.station.chatNameColor ||
@@ -7163,7 +7208,7 @@ function PimpMyRoomForm({
     setError("");
     try {
       if (profileSettingsChanged) {
-        await saveSettings.mutateAsync({ artistId: artist.id, surface: "profile", accentColor: accentColor.trim(), sectionOrder, profileSongTrackId });
+        await saveSettings.mutateAsync({ artistId: artist.id, surface: "profile", accentColor: accentColor.trim(), sectionOrder, profileSongTrackId, nameStyle });
       }
       if (stationSettingsChanged) {
         await saveSettings.mutateAsync({ artistId: artist.id, surface: "station", chatNameColor: chatNameColor.trim(), chatTextColor: chatTextColor.trim(), welcomeLine: welcomeLine.trim() });
@@ -7213,7 +7258,7 @@ function PimpMyRoomForm({
             {room.profile.bannerUrl && <img src={room.profile.bannerUrl} alt="" className="mb-2 h-16 w-full rounded object-cover object-[50%_35%]" />}
             <div className="flex items-center gap-2">
               <img src={artist.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
-              <span className="font-display min-w-0 break-words text-base" style={accentColor.trim() ? { color: accentColor.trim() } : undefined}>{artist.name}</span>
+              <span className="font-display min-w-0 break-words text-base" style={pimpNameStyleProps(nameStyle) ?? (accentColor.trim() ? { color: accentColor.trim() } : undefined)}>{artist.name}</span>
               <span className="ml-auto inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-bold" style={accentColor.trim() ? { color: accentColor.trim(), borderColor: accentColor.trim() } : undefined}>{tr("TIP")}</span>
             </div>
             {room.profile.decalUrls.length > 0 && (
@@ -7235,7 +7280,7 @@ function PimpMyRoomForm({
                 <span className="text-xs text-[var(--dim)]">{tr("Your tip photo — it shows when someone opens tips on your profile.")}</span>
               </p>
             )}
-            {!room.profile.backgroundUrl && !room.profile.bannerUrl && room.profile.decalUrls.length === 0 && !featuredSongTitle && !room.profile.tipPhotoUrl && (
+            {!room.profile.backgroundUrl && !room.profile.bannerUrl && room.profile.decalUrls.length === 0 && !featuredSongTitle && !room.profile.tipPhotoUrl && !room.profile.profileFrameUrl && !nameStyle && (
               <p className="mt-2 text-sm text-[var(--dim)]">{tr("The plain standard look — no pieces set yet.")}</p>
             )}
           </div>
@@ -7245,6 +7290,7 @@ function PimpMyRoomForm({
           <PimpAssetRow label={tr("Banner art")} url={room.profile.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBanner" })} />
           <PimpAssetRow label={tr("Background picture")} url={room.profile.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileBackground" })} />
           <PimpAssetRow label={tr("Tip photo — shows when someone opens tips on your profile")} url={room.profile.tipPhotoUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "tipPhoto", file: f })} onRemove={() => deleteAsset.mutate({ slot: "tipPhoto" })} />
+          <PimpAssetRow label={tr("Picture frame — wraps your big profile photo")} url={room.profile.profileFrameUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileFrame", file: f })} onRemove={() => deleteAsset.mutate({ slot: "profileFrame" })} />
           <PimpAssetRow label={tr("Add a decal / graphic")} url={null} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "profileDecal", file: f })} />
         </div>
         {room.profile.decalUrls.length > 0 && (
@@ -7279,6 +7325,35 @@ function PimpMyRoomForm({
             onChange={setAccentColor}
           />
           <div className="py-2">
+            <p className="text-sm font-semibold">{tr("Name style — the lettering your name wears")}</p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">{tr("Tap a style and watch your name in the preview above change. It shows on your profile, in the Artists list, in your live room and on your station row. Nothing goes public until you Confirm.")}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {([
+                { id: "graffiti", word: "Graffiti" },
+                { id: "chrome", word: "Chrome" },
+                { id: "fire", word: "Fire" },
+              ] as { id: PimpNameStyle; word: string }[]).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={nameStyle === opt.id}
+                  onClick={() => setNameStyle(nameStyle === opt.id ? null : opt.id)}
+                  className={`inline-flex min-h-11 items-center rounded-[var(--radius)] border px-4 py-2 text-base ${nameStyle === opt.id ? "border-[var(--accent)] bg-[var(--surface)]" : "border-[var(--border)]"}`}
+                >
+                  <span style={pimpNameStyleProps(opt.id)}>{tr(opt.word)}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-pressed={nameStyle === null}
+                onClick={() => setNameStyle(null)}
+                className={`inline-flex min-h-11 items-center rounded-[var(--radius)] border px-4 py-2 text-sm font-semibold ${nameStyle === null ? "border-[var(--accent)] bg-[var(--surface)]" : "border-[var(--border)]"}`}
+              >
+                {tr("None")}
+              </button>
+            </div>
+          </div>
+          <div className="py-2">
             <p className="text-sm font-semibold">{tr("Section order on your profile")}</p>
             <ul className="mt-1 space-y-1">
               {sectionOrder.map((id, idx) => {
@@ -7312,7 +7387,7 @@ function PimpMyRoomForm({
               <span style={chatTextColor.trim() ? { color: chatTextColor.trim() } : undefined}>{welcomeLine.trim() || tr("Your welcome line pins at the top of your live chat — write it below.")}</span>
             </p>
             {room.station.alertGraphicUrl && <img src={room.station.alertGraphicUrl} alt="" className="mt-2 max-h-12 w-auto object-contain" />}
-            {!room.station.backgroundUrl && !room.station.bannerUrl && !room.station.alertGraphicUrl && !welcomeLine.trim() && (
+            {!room.station.backgroundUrl && !room.station.bannerUrl && !room.station.alertGraphicUrl && !room.station.stageFrameUrl && !welcomeLine.trim() && (
               <p className="mt-2 text-sm text-[var(--dim)]">{tr("The plain standard look — no pieces set yet.")}</p>
             )}
           </div>
@@ -7322,6 +7397,7 @@ function PimpMyRoomForm({
           <PimpAssetRow label={tr("Live-room backdrop")} url={room.station.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBackground" })} />
           <PimpAssetRow label={tr("Station banner art")} url={room.station.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBanner" })} />
           <PimpAssetRow label={tr("Tip / boost alert graphic")} url={room.station.alertGraphicUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "alertGraphic", file: f })} onRemove={() => deleteAsset.mutate({ slot: "alertGraphic" })} />
+          <PimpAssetRow label={tr("Stage frame — wraps the player area in your live room")} url={room.station.stageFrameUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stageFrame", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stageFrame" })} />
 
         </div>
         <div className="divide-y divide-[var(--border)]/60">
@@ -9383,7 +9459,7 @@ function LiveTab({
                       {state !== "off" && <LiveBadge />}
                     </p>
                     <p className="text-xs text-[var(--dim)]">
-                      {a.name}<VerifiedMark artist={a} size={12} />
+                      <span style={pimpNameStyleProps(a.pimpProfile?.nameStyle)}>{a.name}</span><VerifiedMark artist={a} size={12} />
                       {state === "off" && <> · {tr("Off air")}</>}
                       {a.liveTitle && state !== "off" && <> · “{a.liveTitle}”</>}
                     </p>
@@ -10633,7 +10709,7 @@ function LiveRoom({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-display text-lg text-white">{session.stationName || session.hostName}{hostArtist && <VerifiedMark artist={hostArtist} size={18} />}</h3>
+        <h3 className="font-display text-lg text-white" style={pimpNameStyleProps(hostArtist?.pimpProfile?.nameStyle)}>{session.stationName || session.hostName}{hostArtist && <VerifiedMark artist={hostArtist} size={18} />}</h3>
         <span className="inline-flex items-center gap-1.5  text-[11px] font-bold text-[#ff5a6e]">
           <Headphones size={11} /> {`${listeningNow} ${tr("listening now")}`}</span>
         <button type="button" onClick={onLeave} className="ml-auto px-3 py-1.5 text-xs font-bold text-white">{tr("Leave")}</button>
@@ -10643,9 +10719,10 @@ function LiveRoom({
         <img src={pimp.bannerUrl} alt="" className="mt-3 max-h-28 w-full rounded object-cover" />
       )}
 
+      <div className="relative mt-3">
       <LiveSection
         id="room-now-playing"
-        className="mt-3 p-3"
+        className="p-3"
         titleClassName="text-[11px] font-bold uppercase tracking-wider text-[#ff4d5e]"
         title={tr("Now playing")}
         icon={
@@ -10711,6 +10788,10 @@ function LiveRoom({
         )}
         {currentTrack && <FireColdBar track={currentTrack} voterKey={voterKey} viewerArtistId={viewerArtistId} />}
       </LiveSection>
+      {pimp?.stageFrameUrl && (
+        <img src={pimp.stageFrameUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
+      )}
+      </div>
 
       {/* Chat sits directly under Now Playing; queue, submissions and
           requests follow below it. */}
