@@ -36,6 +36,12 @@ const HOST_PRICE_CENTS = 299;
 // opens REEL_SLOTS slots of REEL_MAX_DURATION_SEC-second clips.
 const SHELF_PRICE_CENTS = 1000;
 const REEL_SLOTS = 5;
+// Front-Page Highlight (White, 2026-12-20): $7 one-time rents the
+// front page for 24 hours to crown one of your own reels — paid to
+// the house, no split. Rentals run as a line: one at a time in the
+// order paid, each a full 24 hours, chained at read time.
+const HIGHLIGHT_PRICE_CENTS = 700;
+const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
 const REEL_MAX_DURATION_SEC = 10;
 // Phone containers routinely timestamp a "10 second" recording a
 // hair over the nominal length (10.0–10.3s), so the reject line sits
@@ -568,6 +574,34 @@ const reelOut = z.object({
   artistId: z.number(),
   videoUrl: z.string(),
   durationSec: z.number(),
+  createdAt: z.string(),
+});
+
+// The Front-Page Highlight on the front page right now — public
+// fields only (it IS the front page). Null when no rental is live.
+const frontHighlightOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  avatarUrl: z.string().nullable(),
+  reelId: z.number(),
+  videoUrl: z.string(),
+  durationSec: z.number(),
+  endsAt: z.string(),
+});
+
+// One of the viewer's own Front-Page Highlight rentals — only ever
+// sent to the artist who bought them. position is their place in
+// line: 1 = on the front page now, 2 = next, and so on; 0 once the
+// turn is over (done or skipped). startsAt/endsAt are the settled
+// 24-hour window; null only on a rental not yet settled into the line.
+const myHighlightOut = z.object({
+  id: z.number(),
+  reelId: z.number(),
+  status: z.enum(["queued", "active", "done", "skipped"]),
+  position: z.number(),
+  startsAt: z.string().nullable(),
+  endsAt: z.string().nullable(),
   createdAt: z.string(),
 });
 
@@ -1225,6 +1259,17 @@ const platformResponse = z.object({
     interval: z.string(),
     slots: z.number(),
   }),
+  // Front-Page Highlight: the rental on the front page right now
+  // (public — it is the front page), how many rentals are waiting
+  // behind it, the viewer's own rentals, and the standing deal.
+  frontHighlight: frontHighlightOut.nullable(),
+  highlightLineCount: z.number(),
+  myHighlights: z.array(myHighlightOut),
+  highlightPlan: z.object({
+    name: z.string(),
+    priceCents: z.number(),
+    hours: z.number(),
+  }),
   // True only when Stripe keys are set server-side: money buttons then
   // go through Stripe Checkout and copy says so. False = ledger-only,
   // exactly as before.
@@ -1471,6 +1516,88 @@ async function activeShelfArtistIds(
   const ids = new Set<number>();
   for (const r of all) if (shelfRowIsLive(r)) ids.add(r.artistId);
   return ids;
+}
+
+type HighlightRow = typeof schema.reelHighlights.$inferSelect;
+type HighlightStatus = "queued" | "active" | "done" | "skipped";
+
+interface HighlightChainEntry {
+  row: HighlightRow;
+  status: HighlightStatus;
+  startsAt: Date | null;
+  endsAt: Date | null;
+  /** 1 = on the front page now, 2 = next, …; 0 once the turn is over. */
+  position: number;
+}
+
+/**
+ * Settles the Front-Page Highlight line and returns it in payment
+ * order. The line is a chain derived from the paid rentals: each
+ * valid rental's 24 hours start at the later of its own payment time
+ * and the end of the rental ahead of it, so the current highlight is
+ * a pure function of the timestamps — true at any read, with no
+ * timer having to fire at the changeover moment. Settled windows and
+ * statuses are written back to the rows, so the data itself shows
+ * the line's state.
+ *
+ * A rental is valid only while its reel still exists and its owner's
+ * Reel Shelf is live. An invalid rental cannot show: while its day
+ * is still ahead or running it settles to 'skipped' — sticky, it
+ * loses its place for good (no automatic refund; White decides
+ * refunds by hand) — and it does not hold the line up: the rentals
+ * behind it chain past it. One exception: a rental that was already
+ * live at the last settle and whose full day has since run out is
+ * 'done', not 'skipped' — it got its day. Refunded rentals never
+ * enter the chain at all.
+ */
+async function settleReelHighlights(
+  db: Db,
+  shelfLiveArtistIds: Set<number>,
+  reelById: Map<number, typeof schema.reels.$inferSelect>,
+): Promise<HighlightChainEntry[]> {
+  const rows = await db
+    .select()
+    .from(schema.reelHighlights)
+    .where(inArray(schema.reelHighlights.paymentStatus, ["paid", "ledger"]))
+    .orderBy(asc(schema.reelHighlights.createdAt), asc(schema.reelHighlights.id));
+  const now = Date.now();
+  const entries: HighlightChainEntry[] = [];
+  let cursor: number | null = null; // end of the last valid rental in the chain
+  for (const row of rows) {
+    if (row.status === "done" || row.status === "skipped") {
+      // Final states never re-enter the chain.
+      entries.push({ row, status: row.status, startsAt: row.startsAt, endsAt: row.endsAt, position: 0 });
+      continue;
+    }
+    const reel = reelById.get(row.reelId);
+    const valid = reel != null && reel.artistId === row.artistId && shelfLiveArtistIds.has(row.artistId);
+    const paidAt = row.createdAt.getTime();
+    const start = Math.max(paidAt, cursor ?? paidAt);
+    const end = start + HIGHLIGHT_DURATION_MS;
+    if (!valid) {
+      const status: HighlightStatus = now >= end && row.status === "active" ? "done" : "skipped";
+      await db
+        .update(schema.reelHighlights)
+        .set({ status, startsAt: new Date(start), endsAt: new Date(end) })
+        .where(eq(schema.reelHighlights.id, row.id));
+      entries.push({ row: { ...row, status }, status, startsAt: new Date(start), endsAt: new Date(end), position: 0 });
+      continue; // a skipped rental never holds the line up
+    }
+    cursor = end;
+    const status: HighlightStatus = now >= end ? "done" : now >= start ? "active" : "queued";
+    if (row.status !== status || row.startsAt?.getTime() !== start || row.endsAt?.getTime() !== end) {
+      await db
+        .update(schema.reelHighlights)
+        .set({ status, startsAt: new Date(start), endsAt: new Date(end) })
+        .where(eq(schema.reelHighlights.id, row.id));
+    }
+    entries.push({ row: { ...row, status }, status, startsAt: new Date(start), endsAt: new Date(end), position: 0 });
+  }
+  let position = 0;
+  for (const entry of entries) {
+    if (entry.status === "active" || entry.status === "queued") entry.position = ++position;
+  }
+  return entries;
 }
 
 type TrackRow = typeof schema.tracks.$inferSelect;
@@ -2056,6 +2183,15 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       createdAt: r.createdAt.toISOString(),
     });
   }
+  // Front-Page Highlight: settle the rental line against the reels
+  // and shelves just loaded (all reels, not only the served ones —
+  // a missing reel is exactly what the settle has to see), so the
+  // payload serves the rental that is truly current at this moment.
+  const highlightChain = await settleReelHighlights(
+    db,
+    shelfLiveArtistIds,
+    new Map(reelRows.map((r) => [r.id, r])),
+  );
   const reportRows = await db.select().from(schema.reports).orderBy(desc(schema.reports.id));
   const communityReportRows = await db.select().from(schema.communityReports).orderBy(desc(schema.communityReports.id));
   const allBoosts = (await db.select().from(schema.boosts)).filter((b) => b.paymentStatus !== "refunded");
@@ -3614,6 +3750,49 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       interval: "month",
       slots: REEL_SLOTS,
     },
+    // Front-Page Highlight: the settled line, public where the front
+    // page is public. The current rental rides with its reel's served
+    // video and its artist's public profile fields; the line length
+    // counts the rentals waiting behind it; an artist's own rentals
+    // ride only to that artist.
+    frontHighlight: (() => {
+      const current = highlightChain.find((e) => e.status === "active");
+      if (!current) return null;
+      const artist = artists.find((a) => a.id === current.row.artistId);
+      const reel = reels.find((r) => r.id === current.row.reelId);
+      if (!artist || !reel || !current.endsAt) return null;
+      return {
+        id: current.row.id,
+        artistId: artist.id,
+        artistName: artist.name,
+        avatarUrl: artist.avatarUrl,
+        reelId: reel.id,
+        videoUrl: reel.videoUrl,
+        durationSec: reel.durationSec,
+        endsAt: current.endsAt.toISOString(),
+      };
+    })(),
+    highlightLineCount: highlightChain.filter((e) => e.status === "queued").length,
+    myHighlights:
+      viewerArtistId == null
+        ? []
+        : highlightChain
+            .filter((e) => e.row.artistId === viewerArtistId)
+            .slice(-20)
+            .map((e) => ({
+              id: e.row.id,
+              reelId: e.row.reelId,
+              status: e.status,
+              position: e.position,
+              startsAt: e.startsAt?.toISOString() ?? null,
+              endsAt: e.endsAt?.toISOString() ?? null,
+              createdAt: e.row.createdAt.toISOString(),
+            })),
+    highlightPlan: {
+      name: "Front-Page Highlight",
+      priceCents: HIGHLIGHT_PRICE_CENTS,
+      hours: HIGHLIGHT_DURATION_MS / (60 * 60 * 1000),
+    },
     paymentsEnabled: paymentsEnabled(),
     tipSplit: {
       platformPercent: TIP_PLATFORM_PERCENT,
@@ -4465,6 +4644,24 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         stripeSessionId: sessionId,
         stripePaymentIntentId: paymentIntentId,
       });
+    } else if (kind === "highlight") {
+      // Front-Page Highlight: a one-time $7 rental of the front page,
+      // paid to the house — no split, no Connect share. The row is
+      // written only here, on confirmed payment, exactly like a
+      // boost; it joins the rental line in payment order and the
+      // line settles at read time.
+      const existing = await db.select().from(schema.reelHighlights).where(eq(schema.reelHighlights.stripeSessionId, sessionId)).limit(1);
+      if (existing.length > 0) return;
+      await db.insert(schema.reelHighlights).values({
+        artistId: num(meta.artistId),
+        reelId: num(meta.reelId),
+        buyerName: meta.buyerName ?? "",
+        amountCents: HIGHLIGHT_PRICE_CENTS,
+        paymentStatus: "paid",
+        status: "queued",
+        stripeSessionId: sessionId,
+        stripePaymentIntentId: paymentIntentId,
+      });
     } else if (kind === "host") {
       const artistId = num(meta.artistId);
       const customerId = str(obj.customer) || null;
@@ -4579,6 +4776,10 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
     await db.update(schema.tips).set({ paymentStatus: "refunded" }).where(eq(schema.tips.stripePaymentIntentId, paymentIntentId));
     await db.update(schema.boosts).set({ paymentStatus: "refunded" }).where(eq(schema.boosts.stripePaymentIntentId, paymentIntentId));
     await db.update(schema.shopOrders).set({ paymentStatus: "refunded" }).where(eq(schema.shopOrders.stripePaymentIntentId, paymentIntentId));
+    // A refunded highlight drops out of the rental line at the next
+    // settle (the chain only carries 'paid'/'ledger' rows), and the
+    // next rental in line takes the front page.
+    await db.update(schema.reelHighlights).set({ paymentStatus: "refunded" }).where(eq(schema.reelHighlights.stripePaymentIntentId, paymentIntentId));
     return;
   }
 
@@ -5309,6 +5510,75 @@ export const Actions = {
       if (!row) throw new Error("postReelToCommunity: insert returned no rows");
       ctx.invalidateQueries();
       return { id: row.id };
+    },
+  }),
+
+  buyReelHighlight: defineAction({
+    description: "Rents the front page for 24 hours to highlight one of the artist's own reels — $7 one-time, paid to the house, no split. Rentals run as a line: one at a time in the order paid, each a full 24 hours, the next starting automatically when the current one's day ends. Requires an active Reel Shelf. With Stripe on, the rental joins the line only when the webhook confirms payment; in ledger mode it is recorded on the spot.",
+    request: z.object({
+      reelId: z.number().int().positive(),
+    }),
+    response: z.object({
+      id: z.number(),
+      amountCents: z.number(),
+      checkoutUrl: z.string().nullable().default(null),
+      // Their place in line once this rental lands: 1 = the front
+      // page is theirs as soon as it starts (immediately, when the
+      // line is empty). With Stripe on this is the place at tap time
+      // — the confirmed place is set when the payment lands.
+      placeInLine: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artistId = requireOwnArtistId(ctx);
+      const reelRows = await db.select().from(schema.reels).where(eq(schema.reels.id, args.reelId)).limit(1);
+      const reel = reelRows[0];
+      if (!reel || reel.artistId !== artistId) {
+        throw new Error("That's not your reel — you can only highlight your own reels.");
+      }
+      if (!(await artistHasActiveShelf(db, artistId))) {
+        throw new Error("Highlights crown a reel from your Reel Shelf — turn on the $10/month shelf first, then highlight a reel.");
+      }
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+      const artist = artistRows[0];
+      // Settle the line first, so the place quoted is the place the
+      // line actually holds right now.
+      const reelSubRows = await db.select().from(schema.reelSubscriptions);
+      const liveShelfIds = await activeShelfArtistIds(db, reelSubRows);
+      const allReels = await db.select().from(schema.reels);
+      const chain = await settleReelHighlights(db, liveShelfIds, new Map(allReels.map((r) => [r.id, r])));
+      const ahead = chain.filter((e) => e.status === "active" || e.status === "queued").length;
+      if (paymentsEnabled()) {
+        // The rental joins the line when payment confirms (webhook),
+        // not when checkout opens — an abandoned checkout never
+        // holds a place.
+        const checkout = await createCheckoutSession({
+          kind: "highlight",
+          amountCents: HIGHLIGHT_PRICE_CENTS,
+          productName: "The Majik Room — Front-Page Highlight (24 hours)",
+          metadata: {
+            kind: "highlight",
+            artistId: String(artistId),
+            reelId: String(args.reelId),
+            buyerName: artist?.name ?? "",
+          },
+        });
+        return { id: 0, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: checkout.url, placeInLine: ahead + 1 };
+      }
+      const [row] = await db
+        .insert(schema.reelHighlights)
+        .values({
+          artistId,
+          reelId: args.reelId,
+          buyerName: artist?.name ?? "",
+          amountCents: HIGHLIGHT_PRICE_CENTS,
+          paymentStatus: "ledger",
+          status: "queued",
+        })
+        .returning();
+      if (!row) throw new Error("buyReelHighlight: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: null, placeInLine: ahead + 1 };
     },
   }),
 
@@ -8695,6 +8965,7 @@ export const Actions = {
         await db.delete(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, artistId));
         await db.delete(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, artistId));
         await db.delete(schema.reels).where(eq(schema.reels.artistId, artistId));
+        await db.delete(schema.reelHighlights).where(eq(schema.reelHighlights.artistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
         await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));

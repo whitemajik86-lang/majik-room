@@ -96,6 +96,8 @@ type CommunityReport = Platform["communityReports"][number];
 type HostSub = Platform["hostSubscriptions"][number];
 type ReelSub = Platform["reelSubscriptions"][number];
 type Reel = Platform["reels"][number];
+type FrontHighlight = NonNullable<Platform["frontHighlight"]>;
+type MyHighlight = Platform["myHighlights"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
 type HostInvite = Platform["hostInvites"][number];
 type HostWatchdogItem = Platform["hostWatchdog"][number];
@@ -1030,6 +1032,8 @@ function stripeReturnMessage(): string {
         return tr("Payment received — your Host plan is active. Your station is ready.");
       case "shelf":
         return tr("Payment received — your Reel Shelf is on. Your reel slots are open.");
+      case "highlight":
+        return tr("Payment received — your reel is in line for the front page. Watch your profile for its turn.");
       case "tip":
         return tr("Payment received — thank you for the tip!");
       case "boost":
@@ -1554,6 +1558,7 @@ export function App() {
             shopOrders: [],
             hostSubscriptions: [],
             reelSubscriptions: [],
+            myHighlights: [],
             freeHostMonths: [],
             hostInvites: [],
             hostWatchdog: [],
@@ -2004,6 +2009,14 @@ export function App() {
             <button type="button" className="mt-3 px-4 py-2 font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2" onClick={() => void platform.refetch()}>
               {tr("Try again")}</button>
           </div>
+        )}
+
+        {!authView && tab === "listen" && data?.frontHighlight && (
+          <FrontHighlightSection
+            highlight={data.frontHighlight}
+            lineCount={data.highlightLineCount}
+            onSeeArtist={(artistId) => openProfile(artistId)}
+          />
         )}
 
         {!authView && tab === "listen" && <AiMusicSign />}
@@ -2629,6 +2642,70 @@ function PlatformRules() {
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+// Front-Page Highlight: one artist's rented 24 hours at the top of
+// the front page — their reel playing on a muted loop, their name, a
+// tap through to their profile. Only renders while a rental is live
+// (the server sends nothing when the line is empty), so the front
+// page gains no empty furniture.
+function FrontHighlightSection({
+  highlight,
+  lineCount,
+  onSeeArtist,
+}: {
+  highlight: FrontHighlight;
+  lineCount: number;
+  onSeeArtist: (artistId: number) => void;
+}) {
+  const ends = new Date(highlight.endsAt);
+  return (
+    <section aria-label={tr("Front-page highlight")} className="pt-6">
+      <LiveSection
+        id="front-page-highlight"
+        title={tr("FRONT-PAGE HIGHLIGHT")}
+        icon={<Crown size={20} className="shrink-0 text-[var(--accent)]" />}
+        titleClassName="font-display text-xl sm:text-2xl"
+      >
+        <div className="mx-auto mt-2 max-w-[240px]">
+          <video
+            src={highlight.videoUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            controls
+            aria-label={tr("Highlighted reel by {a}", { a: highlight.artistName })}
+            className="aspect-[3/4] w-full rounded bg-black object-contain"
+          />
+        </div>
+        <div className="mt-3 flex min-w-0 flex-wrap items-center justify-center gap-3 px-1">
+          <img src={highlight.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+          <span className="min-w-0">
+            <span className="block break-words text-base font-bold">{highlight.artistName}</span>
+            <span className="block text-xs text-[var(--dim)]">
+              {tr("On the front page until {a} · {b}", {
+                a: ends.toLocaleDateString(currentLocale(), { month: "short", day: "numeric" }),
+                b: ends.toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" }),
+              })}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onSeeArtist(highlight.artistId)}
+            aria-label={tr("Open {a}'s profile", { a: highlight.artistName })}
+            className="inline-flex min-h-11 shrink-0 items-center px-2.5 py-2 text-sm font-semibold"
+          >
+            {tr("View profile")}</button>
+        </div>
+        {lineCount > 0 && (
+          <p className="mt-2 text-center text-xs text-[var(--dim)]">
+            {tr("{a} in line after this one", { a: lineCount })}
+          </p>
+        )}
+      </LiveSection>
     </section>
   );
 }
@@ -7113,6 +7190,8 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
   const [error, setError] = useState("");
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
   const [sharedIds, setSharedIds] = useState<Set<number>>(new Set());
+  const [highlightTargetId, setHighlightTargetId] = useState<number | null>(null);
+  const [highlightNotice, setHighlightNotice] = useState("");
 
   const slots = data.reelShelfPlan.slots;
   // The payload only carries this artist's reels while their shelf is
@@ -7161,6 +7240,37 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't share that reel to the room.")),
   });
 
+  // Front-Page Highlight: this artist's live rental for a reel, if
+  // any (on the front page now, or waiting in line). The deal line
+  // quotes the line as it stands — how many are ahead and roughly
+  // when this reel's day would start.
+  const highlightEntryFor = (reelId: number): MyHighlight | null =>
+    data.myHighlights
+      .filter((h) => h.reelId === reelId && (h.status === "active" || h.status === "queued"))
+      .sort((a, b) => a.position - b.position)[0] ?? null;
+  const lineAhead = (data.frontHighlight ? 1 : 0) + data.highlightLineCount;
+  const highlightStartText = !data.frontHighlight
+    ? tr("The front page is free — yours starts right away.")
+    : (() => {
+        const start = new Date(new Date(data.frontHighlight.endsAt).getTime() + data.highlightLineCount * 24 * 60 * 60 * 1000);
+        return tr("{a} in line ahead of you — yours starts around {b} · {c}.", {
+          a: lineAhead,
+          b: start.toLocaleDateString(currentLocale(), { month: "short", day: "numeric" }),
+          c: start.toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" }),
+        });
+      })();
+
+  const highlight = useMutation({
+    mutationFn: (id: number) => api.buyReelHighlight({ reelId: id }),
+    onSuccess: (result) => {
+      if (goToCheckout(result.checkoutUrl)) return;
+      setHighlightTargetId(null);
+      setHighlightNotice(tr("You're in line for the front page — place #{a}.", { a: result.placeInLine }));
+      invalidate();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't start that highlight.")),
+  });
+
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between">
@@ -7188,6 +7298,7 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
       {isOwner && shelfLive && myReelCount >= slots && (
         <p className="mt-1 text-xs text-[var(--dim)]">{tr("Shelf full — {a} of {b} reels. Remove one to add another.", { a: myReelCount, b: slots })}</p>
       )}
+      {highlightNotice && <p className="mt-1 text-xs font-semibold text-[var(--accent)]">{highlightNotice}</p>}
 
       {artistReels.length > 0 ? (
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -7218,6 +7329,66 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
                       <Send size={14} /> {tr("Share to Community Room")}
                     </button>
                   )}
+                </span>
+              )}
+              {isOwner && shelfLive && (
+                <span className="mt-1 flex flex-wrap items-center gap-x-2">
+                  {(() => {
+                    const entry = highlightEntryFor(reel.id);
+                    if (entry?.status === "active") {
+                      return (
+                        <span className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
+                          <Crown size={14} /> {tr("On the front page now")}
+                        </span>
+                      );
+                    }
+                    if (entry?.status === "queued") {
+                      return (
+                        <span className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
+                          <Crown size={14} /> {tr("In line for the front page — #{a}", { a: entry.position })}
+                        </span>
+                      );
+                    }
+                    if (highlightTargetId === reel.id) {
+                      return (
+                        <span className="flex flex-col gap-1 py-1">
+                          <span className="text-xs leading-relaxed text-[var(--dim)]">
+                            {tr("Front page for 24 hours — {a}. {b}", { a: money(data.highlightPlan.priceCents), b: highlightStartText })}
+                          </span>
+                          <span className="flex flex-wrap items-center gap-x-2">
+                            <button
+                              type="button"
+                              onClick={() => highlight.mutate(reel.id)}
+                              disabled={highlight.isPending}
+                              className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
+                            >
+                              <Crown size={14} /> {highlight.isPending ? tr("Starting…") : tr("Highlight — {a}", { a: money(data.highlightPlan.priceCents) })}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHighlightTargetId(null)}
+                              className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold"
+                            >
+                              <X size={14} /> {tr("Not now")}
+                            </button>
+                          </span>
+                        </span>
+                      );
+                    }
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHighlightTargetId(reel.id);
+                          setHighlightNotice("");
+                          setError("");
+                        }}
+                        className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]"
+                      >
+                        <Crown size={14} /> {tr("Highlight this reel")}
+                      </button>
+                    );
+                  })()}
                 </span>
               )}
               {isOwner && (confirmRemoveId === reel.id ? (

@@ -209,6 +209,38 @@ export const reels = sqliteTable("reels", {
     .$defaultFn(() => new Date()),
 });
 
+// Front-Page Highlights (White, 2026-12-20): a Reel Shelf member
+// rents the front page for 24 hours to crown one of their own reels
+// — $7 one-time, paid to the house with no split. Rentals run as a
+// line: one at a time in the order paid, each a full 24 hours, the
+// next starting automatically when the current one's day ends. The
+// line is settled at read time in loadPlatform: startsAt/endsAt are
+// the settled chain windows (chained from payment order), and status
+// moves queued → active → done as the windows pass. A rental whose
+// reel is deleted or whose shelf lapses before its day is shown
+// settles to 'skipped' — it loses its place, stickily, and no refund
+// is automatic. paymentStatus mirrors the other one-time money
+// tables: 'ledger' (Stripe off), 'paid' (webhook-confirmed),
+// 'refunded' (drops out of the line at the next settle).
+export const reelHighlights = sqliteTable("reel_highlights", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  reelId: integer("reel_id").notNull(),
+  buyerName: text("buyer_name").notNull().default(""),
+  amountCents: integer("amount_cents").notNull().default(700),
+  paymentStatus: text("payment_status").notNull().default("ledger"),
+  status: text("status", { enum: ["queued", "active", "done", "skipped"] })
+    .notNull()
+    .default("queued"),
+  stripeSessionId: text("stripe_session_id"),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }),
+  endsAt: integer("ends_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const tips = sqliteTable("tips", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),

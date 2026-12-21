@@ -422,6 +422,15 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "maxLength": 500
     }
   },
+  "buyReelHighlight": {
+    "reelId": {
+      "name": "reelId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
   "grantFreeHostMonth": {
     "artistId": {
       "name": "artistId",
