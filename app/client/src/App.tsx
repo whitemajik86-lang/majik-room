@@ -17,6 +17,8 @@ Bot,
 Camera,
 Check,
 ChevronDown,
+ChevronLeft,
+ChevronRight,
 Copy,
 Crown,
 Disc3,
@@ -1084,16 +1086,16 @@ function stripeReturnMessage(): string {
 // auto-resume a broadcast the listener replaced with another song —
 // the mark clears when that element next plays (its own 'play' event
 // claims the bus), which is exactly the room's own play control path.
-const audioBus = new Set<HTMLAudioElement>();
-const busPausedEls = new WeakSet<HTMLAudioElement>();
-function registerAudio(el: HTMLAudioElement) {
+const audioBus = new Set<HTMLMediaElement>();
+const busPausedEls = new WeakSet<HTMLMediaElement>();
+function registerAudio(el: HTMLMediaElement) {
   audioBus.add(el);
 }
-function unregisterAudio(el: HTMLAudioElement) {
+function unregisterAudio(el: HTMLMediaElement) {
   audioBus.delete(el);
   busPausedEls.delete(el);
 }
-function claimAudio(el: HTMLAudioElement) {
+function claimAudio(el: HTMLMediaElement) {
   busPausedEls.delete(el);
   for (const other of audioBus) {
     if (other !== el && !other.paused) {
@@ -1102,8 +1104,349 @@ function claimAudio(el: HTMLAudioElement) {
     }
   }
 }
-function wasBusPaused(el: HTMLAudioElement) {
+function wasBusPaused(el: HTMLMediaElement) {
   return busPausedEls.has(el);
+}
+
+// The media viewer (White, 2026-12-21): ONE tap-to-expand viewer for
+// every uploaded photo and reel on the site — "tap them and they
+// expand to actually see the photos and watch the reels." Any surface
+// hands it a set of items (a profile's Reel Shelf, a Photos gallery,
+// a single banner…) via openMedia(); MediaViewerHost renders the one
+// overlay. Photos show full, uncropped. Reels play in the viewer with
+// sound and native controls, and the viewer's <video> rides the audio
+// bus like every other player, so a reel never layers over a song or
+// a broadcast. Comments live in the viewer too (media_comments on the
+// server): the thread for the item on screen, a count said once, a
+// write box for signed-in artists, the join door for guests.
+type MediaItem = {
+  kind: "image" | "video";
+  src: string;
+  label: string;
+  // The comment thread this item carries (server key scheme — see
+  // resolveMediaTarget in server/src/actions.ts). Items without a
+  // target simply show no comments section.
+  targetType?: "reel" | "photo";
+  targetKey?: string;
+  // The artist the media belongs to — drives the "media owner can
+  // delete comments on their own media" rule in the thread.
+  ownerArtistId?: number;
+};
+
+let mediaViewerState: { items: MediaItem[]; index: number; nonce: number } | null = null;
+const mediaViewerListeners = new Set<() => void>();
+function emitMediaViewer() {
+  for (const fn of mediaViewerListeners) fn();
+}
+function subscribeMediaViewer(fn: () => void): () => void {
+  mediaViewerListeners.add(fn);
+  return () => {
+    mediaViewerListeners.delete(fn);
+  };
+}
+function openMedia(items: MediaItem[], index = 0) {
+  if (items.length === 0) return;
+  mediaViewerState = {
+    items,
+    index: Math.min(Math.max(index, 0), items.length - 1),
+    nonce: Date.now(),
+  };
+  emitMediaViewer();
+}
+function closeMedia() {
+  mediaViewerState = null;
+  emitMediaViewer();
+}
+
+function MediaViewerHost({
+  viewerArtistId,
+  viewerIsFounder,
+  artists,
+  onGoSignup,
+}: {
+  viewerArtistId: number | null;
+  viewerIsFounder: boolean;
+  artists: Artist[];
+  onGoSignup: () => void;
+}) {
+  const state = useSyncExternalStore(subscribeMediaViewer, () => mediaViewerState);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (state) setIndex(state.index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.nonce]);
+  const items = state?.items ?? [];
+  const item = items.length > 0 ? items[Math.min(index, items.length - 1)] : undefined;
+  const step = (dir: 1 | -1) => {
+    if (items.length < 2) return;
+    setIndex((i) => (i + dir + items.length) % items.length);
+  };
+
+  // Escape closes the viewer — capture phase + stopPropagation, so a
+  // dialog underneath (the viewer can open over the Buy dialog) does
+  // not close with it. Arrows step the set.
+  useEffect(() => {
+    if (!state) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closeMedia();
+      } else if (e.key === "ArrowLeft") {
+        step(-1);
+      } else if (e.key === "ArrowRight") {
+        step(1);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, items.length, index]);
+
+  if (!state || !item) return null;
+  const many = items.length > 1;
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex flex-col bg-black/95"
+      role="dialog"
+      aria-modal="true"
+      aria-label={item.label}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeMedia();
+      }}
+    >
+      <div className="flex items-center gap-3 px-4 pb-2 pt-safe">
+        <p className="min-w-0 flex-1 truncate pt-2 text-sm font-semibold text-white">{item.label}</p>
+        <button
+          type="button"
+          onClick={closeMedia}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-bold text-white"
+        >
+          <X size={18} /> {tr("Close")}
+        </button>
+      </div>
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center px-3"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeMedia();
+        }}
+      >
+        {item.kind === "image" ? (
+          <img
+            key={item.src}
+            src={item.src}
+            alt={item.label}
+            className="max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <video
+            key={item.src}
+            src={item.src}
+            controls
+            autoPlay
+            playsInline
+            aria-label={item.label}
+            className="max-h-full max-w-full bg-black object-contain"
+            ref={(el) => {
+              if (!el) return;
+              registerAudio(el);
+              return () => unregisterAudio(el);
+            }}
+            onPlay={(e) => claimAudio(e.currentTarget)}
+          />
+        )}
+      </div>
+      {many && (
+        <div className="flex items-center justify-center gap-4 px-4 py-2">
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm font-bold text-white"
+          >
+            <ChevronLeft size={17} /> {tr("Prev")}
+          </button>
+          <span className="text-xs font-semibold text-[#cfcfd4]">
+            {Math.min(index, items.length - 1) + 1} {tr("of")} {items.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => step(1)}
+            className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm font-bold text-white"
+          >
+            {tr("Next")} <ChevronRight size={17} />
+          </button>
+        </div>
+      )}
+      {item.targetType && item.targetKey && (
+        <MediaViewerComments
+          key={`${item.targetType}:${item.targetKey}`}
+          item={item}
+          viewerArtistId={viewerArtistId}
+          viewerIsFounder={viewerIsFounder}
+          artists={artists}
+          onGoSignup={onGoSignup}
+        />
+      )}
+      <div className="pb-safe" />
+    </div>
+  );
+}
+
+// The comment thread inside the media viewer: the words on the reel
+// or photo on screen. Guests read; signed-in artists write (the house
+// rule everywhere). Delete wears the house two-tap confirm and is
+// offered to the comment's author, the media's owner, and the founder
+// — the server enforces the same three.
+function MediaViewerComments({
+  item,
+  viewerArtistId,
+  viewerIsFounder,
+  artists,
+  onGoSignup,
+}: {
+  item: MediaItem;
+  viewerArtistId: number | null;
+  viewerIsFounder: boolean;
+  artists: Artist[];
+  onGoSignup: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+  const [error, setError] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const targetType = item.targetType as "reel" | "photo";
+  const targetKey = item.targetKey as string;
+  const thread = useQuery({
+    queryKey: ["mediaComments", targetType, targetKey],
+    queryFn: () => api.listMediaComments({ targetType, targetKey }),
+  });
+  const invalidate = () =>
+    void queryClient.invalidateQueries({ queryKey: ["mediaComments", targetType, targetKey] });
+  const post = useMutation({
+    mutationFn: () => api.addMediaComment({ targetType, targetKey, body: body.trim() }),
+    onSuccess: () => {
+      setBody("");
+      setError("");
+      invalidate();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That comment didn't go through.")),
+  });
+  const remove = useMutation({
+    mutationFn: (commentId: number) => api.deleteMediaComment({ commentId }),
+    onSuccess: () => {
+      setConfirmDeleteId(null);
+      invalidate();
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That delete didn't go through.")),
+  });
+  const comments = thread.data?.comments ?? [];
+  const canDelete = (c: { authorArtistId: number }) =>
+    viewerArtistId != null &&
+    (viewerIsFounder || c.authorArtistId === viewerArtistId || item.ownerArtistId === viewerArtistId);
+  return (
+    <section aria-label={tr("Comments on {a}", { a: item.label })} className="flex min-h-0 flex-col px-4">
+      <h4 className="text-xs font-bold tracking-wide text-[#cfcfd4]">
+        {tr("Comments ({a})", { a: thread.data?.count ?? 0 })}
+      </h4>
+      <div className="mt-2 min-h-0 overflow-y-auto" style={{ maxHeight: "26vh" }}>
+        {thread.isLoading ? (
+          <p className="text-sm text-[#cfcfd4]">{tr("Loading comments…")}</p>
+        ) : comments.length === 0 ? (
+          <p className="text-sm text-[#cfcfd4]">{tr("No comments yet — say the first word.")}</p>
+        ) : (
+          <ul className="space-y-3 pr-1">
+            {comments.map((c) => {
+              const author = artists.find((a) => a.id === c.authorArtistId);
+              return (
+                <li key={c.id}>
+                  <div className="flex items-baseline gap-2">
+                    <img src={c.authorAvatarUrl ?? defaultAvatar} alt="" className="h-6 w-6 shrink-0 translate-y-1 rounded-full object-cover" />
+                    <span className="min-w-0 break-words text-sm font-bold text-white" style={pimpNameStyleProps(author?.pimpProfile?.nameStyle)}>
+                      {c.authorName}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[#9a9aa2]">
+                      {new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
+                      {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}
+                    </span>
+                    {canDelete(c) &&
+                      (confirmDeleteId === c.id ? (
+                        <button
+                          type="button"
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(c.id)}
+                          className="ml-auto inline-flex min-h-11 shrink-0 items-center px-2 text-xs font-bold text-[#ff5a6e] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                        >
+                          {tr("Delete?")}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={tr("Delete comment by {a}", { a: c.authorName })}
+                          onClick={() => setConfirmDeleteId(c.id)}
+                          className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[#ff5a6e]"
+                        >
+                          <Trash2 size={14} /> {tr("Delete")}
+                        </button>
+                      ))}
+                  </div>
+                  <p className="ml-8 whitespace-pre-wrap break-words text-sm text-[#e6e6e9]">{c.body}</p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {viewerArtistId == null ? (
+        <button
+          type="button"
+          onClick={onGoSignup}
+          className="min-h-11 w-full px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+        >
+          {tr("Join free to comment")}
+        </button>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!body.trim()) {
+              setError(tr("Write a comment first."));
+              return;
+            }
+            setError("");
+            post.mutate();
+          }}
+          className="py-2"
+        >
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`media-comment-${targetType}-${targetKey}`} className="sr-only">
+                {tr("Comment on {a}", { a: item.label })}
+              </label>
+              <input
+                id={`media-comment-${targetType}-${targetKey}`}
+                {...FIELDS.addMediaComment.body}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder={tr("Say something…")}
+                className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-white outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={post.isPending}
+              className="inline-flex min-h-11 shrink-0 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+            >
+              {post.isPending ? tr("Posting…") : tr("Post comment")}
+            </button>
+          </div>
+          {error && (
+            <p role="alert" className="mt-1.5 text-sm text-[#ff8f9d]">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
+    </section>
+  );
 }
 
 export function App() {
@@ -2364,6 +2707,15 @@ export function App() {
         <LoginModal onClose={() => setLoginOpen(false)} onGoSignup={goToSignup} onForgotPassword={openForgotPassword} notice={loginNotice} onLoggedIn={handleLoggedIn} />
       )}
 
+      {/* The one media viewer — every photo and reel on the site
+          expands here (openMedia). Mounted once, above every dialog. */}
+      <MediaViewerHost
+        viewerArtistId={viewer?.artistId ?? null}
+        viewerIsFounder={!!(viewer?.artistId != null && data?.artists.some((a) => a.id === viewer.artistId && a.isFounder))}
+        artists={data?.artists ?? []}
+        onGoSignup={goToSignup}
+      />
+
       {tipTarget && (
         <TipPanel
           paymentsEnabled={data?.paymentsEnabled ?? false}
@@ -2826,16 +3178,33 @@ function FrontHighlightSection({
         titleClassName="font-display text-xl sm:text-2xl"
       >
         <div className="mx-auto mt-2 max-w-[240px]">
-          <video
-            src={highlight.videoUrl}
-            autoPlay
-            muted
-            loop
-            playsInline
-            controls
-            aria-label={tr("Highlighted reel by {a}", { a: highlight.artistName })}
-            className="aspect-[3/4] w-full rounded bg-black object-contain"
-          />
+          <button
+            type="button"
+            aria-label={tr("Watch the highlighted reel by {a}", { a: highlight.artistName })}
+            onClick={() =>
+              openMedia([
+                {
+                  kind: "video",
+                  src: highlight.videoUrl,
+                  label: tr("Highlighted reel by {a}", { a: highlight.artistName }),
+                  targetType: "reel",
+                  targetKey: String(highlight.reelId),
+                  ownerArtistId: highlight.artistId,
+                },
+              ])
+            }
+            className="block w-full cursor-pointer"
+          >
+            <video
+              src={highlight.videoUrl}
+              autoPlay
+              muted
+              loop
+              playsInline
+              aria-hidden="true"
+              className="pointer-events-none aspect-[3/4] w-full rounded bg-black object-contain"
+            />
+          </button>
         </div>
         <div className="mt-3 flex min-w-0 flex-wrap items-center justify-center gap-3 px-1">
           <img src={highlight.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
@@ -2888,16 +3257,33 @@ function PremiumSpotSection({
         titleClassName="font-display text-xl sm:text-2xl"
       >
         <div className="mx-auto mt-2 max-w-[240px]">
-          <video
-            src={spot.videoUrl}
-            autoPlay
-            muted
-            loop
-            playsInline
-            controls
-            aria-label={tr("Premium spot reel by {a}", { a: spot.artistName })}
-            className="aspect-[3/4] w-full rounded bg-black object-contain"
-          />
+          <button
+            type="button"
+            aria-label={tr("Watch the premium spot reel by {a}", { a: spot.artistName })}
+            onClick={() =>
+              openMedia([
+                {
+                  kind: "video",
+                  src: spot.videoUrl,
+                  label: tr("Premium spot reel by {a}", { a: spot.artistName }),
+                  targetType: "reel",
+                  targetKey: spot.reelId != null ? String(spot.reelId) : `spot:${spot.spotReelId}`,
+                  ownerArtistId: spot.artistId,
+                },
+              ])
+            }
+            className="block w-full cursor-pointer"
+          >
+            <video
+              src={spot.videoUrl}
+              autoPlay
+              muted
+              loop
+              playsInline
+              aria-hidden="true"
+              className="pointer-events-none aspect-[3/4] w-full rounded bg-black object-contain"
+            />
+          </button>
         </div>
         <div className="mt-3 flex min-w-0 flex-wrap items-center justify-center gap-3 px-1">
           <img src={spot.avatarUrl ?? defaultAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
@@ -4659,14 +5045,32 @@ function CommunityRoom({
                     <>
                       {m.body && <TranslatedBody kind="community" id={m.id} body={m.body} className="block whitespace-pre-wrap break-words text-sm leading-snug text-[#e6e6e9]" />}
                       {m.reel && (
-                        <video
-                          src={m.reel.videoUrl}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          aria-label={tr("Reel by {a}", { a: m.artistName })}
-                          className="mt-1.5 max-h-80 w-full max-w-sm rounded bg-black"
-                        />
+                        <button
+                          type="button"
+                          aria-label={tr("Watch reel by {a}", { a: m.artistName })}
+                          onClick={() =>
+                            openMedia([
+                              {
+                                kind: "video",
+                                src: m.reel!.videoUrl,
+                                label: tr("Reel by {a}", { a: m.artistName }),
+                                targetType: "reel",
+                                targetKey: String(m.reel!.id),
+                                ownerArtistId: m.artistId,
+                              },
+                            ])
+                          }
+                          className="mt-1.5 block w-full max-w-sm cursor-pointer"
+                        >
+                          <video
+                            src={m.reel.videoUrl}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            aria-hidden="true"
+                            className="pointer-events-none max-h-80 w-full rounded bg-black"
+                          />
+                        </button>
                       )}
                     </>
                   )}
@@ -5547,16 +5951,31 @@ function ProfileView({
                 <div className={`relative w-full overflow-hidden ${pimpP?.bannerUrl ? "h-32 sm:h-44" : "h-20 sm:h-24"}`}>
                   <img src={headerBannerUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl brightness-50" onError={() => setDeadBannerUrl(headerBannerUrl)} />
                   <img src={headerBannerUrl} alt="" className="relative h-full w-full object-cover object-[50%_35%]" onError={() => setDeadBannerUrl(headerBannerUrl)} />
+                  <button
+                    type="button"
+                    aria-label={tr("See {a}'s banner full size", { a: artist.name })}
+                    onClick={() => openMedia([{ kind: "image", src: headerBannerUrl, label: tr("{a}'s banner", { a: artist.name }), targetType: "photo", targetKey: `artist:${artist.id}:banner`, ownerArtistId: artist.id }])}
+                    className="absolute inset-0 z-10 h-full w-full cursor-pointer"
+                  />
                 </div>
               )}
               <div className="p-4">
               <div className="flex items-start gap-3">
-                <span className={`relative z-10 block shrink-0 ${showBanner ? "-mt-12 h-20 w-20" : "h-16 w-16"}`}>
+                <button
+                  type="button"
+                  aria-label={tr("See {a}'s profile photo full size", { a: artist.name })}
+                  onClick={() => {
+                    if (artist.avatarUrl) {
+                      openMedia([{ kind: "image", src: artist.avatarUrl, label: tr("{a}'s profile photo", { a: artist.name }), targetType: "photo", targetKey: `artist:${artist.id}:profile`, ownerArtistId: artist.id }]);
+                    }
+                  }}
+                  className={`relative z-10 block shrink-0 ${showBanner ? "-mt-12 h-20 w-20" : "h-16 w-16"} ${artist.avatarUrl ? "cursor-pointer" : "cursor-default"}`}
+                >
                   <img src={artist.avatarUrl ?? defaultAvatar} alt="" className={pimpP?.profileFrameUrl ? "absolute inset-0 m-auto h-[76%] w-[76%] rounded-full object-cover" : "h-full w-full rounded-full object-cover"} />
                   {pimpP?.profileFrameUrl && (
                     <img src={pimpP.profileFrameUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
                   )}
-                </span>
+                </button>
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display scroll-mt-[calc(var(--app-header-h,8.625rem)+var(--profile-tabs-h,3.75rem)+1.5rem)] break-words pt-2 text-lg leading-tight" style={pimpNameStyleProps(pimpP?.nameStyle) ?? (pimpP?.accentColor ? { color: pimpP.accentColor } : undefined)}>{artist.name}<VerifiedMark artist={artist} size={18} /></h3>
                   {(artist.crowns.length > 0 || artist.isFounder || artist.isHost || artist.hottestOfWeek) && (
@@ -5573,7 +5992,27 @@ function ProfileView({
               {pimpP && pimpP.decalUrls.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={tr("{a}'s graphics", { a: artist.name })}>
                   {pimpP.decalUrls.map((url, i) => (
-                    <img key={i} src={url} alt="" className={`max-h-32 w-auto object-contain ${pimpP.decalUrls.length === 1 ? "max-w-full" : "max-w-[45%]"}`} />
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={tr("See {a}'s graphic {b} full size", { a: artist.name, b: i + 1 })}
+                      onClick={() =>
+                        openMedia(
+                          pimpP.decalUrls.map((u, j) => ({
+                            kind: "image" as const,
+                            src: u,
+                            label: tr("{a}'s graphic {b}", { a: artist.name, b: j + 1 }),
+                            targetType: "photo" as const,
+                            targetKey: `artist:${artist.id}:decal:${j}`,
+                            ownerArtistId: artist.id,
+                          })),
+                          i,
+                        )
+                      }
+                      className={`${pimpP.decalUrls.length === 1 ? "max-w-full" : "max-w-[45%]"} cursor-pointer`}
+                    >
+                      <img src={url} alt="" className="max-h-32 w-auto object-contain" />
+                    </button>
                   ))}
                 </div>
               )}
@@ -8033,7 +8472,14 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
       <h3 className="font-display text-lg">{tr("TIPS YOU'VE RECEIVED")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{tr("You keep")} {tipSplit.artistPercent}{tr("% of every tip — the platform takes")} {tipSplit.platformPercent}{tr("%. Only you see this.")}</p>
       {artist.pimpProfile?.tipPhotoUrl && (
-        <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="mt-3 max-h-56 w-full rounded-[var(--radius)] object-cover" />
+        <button
+          type="button"
+          aria-label={tr("See {a}'s tip photo full size", { a: artist.name })}
+          onClick={() => openMedia([{ kind: "image", src: artist.pimpProfile!.tipPhotoUrl!, label: tr("{a}'s tip photo", { a: artist.name }), targetType: "photo", targetKey: `artist:${artist.id}:tip`, ownerArtistId: artist.id }])}
+          className="mt-3 block w-full cursor-pointer"
+        >
+          <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="max-h-56 w-full rounded-[var(--radius)] object-cover" />
+        </button>
       )}
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 text-sm">
         <span><span className="font-display text-lg">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("Tipped total")}</span></span>
@@ -8358,9 +8804,28 @@ function ArtistGallery({ artist, isOwner }: { artist: Artist; isOwner?: boolean 
       {isOwner && artist.photos.length >= 12 && <p className="mt-1 text-xs text-[var(--dim)]">{tr("Gallery full — 12 of 12 photos. Remove one to add another.")}</p>}
       {artist.photos.length > 0 ? (
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {artist.photos.map((photo) => (
+          {artist.photos.map((photo, photoIndex) => (
             <li key={photo.id} className="relative">
-              <img src={photo.url} alt={photo.caption || tr("Picture on {a}'s profile", { a: artist.name })} className="aspect-square w-full rounded object-cover" />
+              <button
+                type="button"
+                aria-label={tr("See {a} full size", { a: photo.caption || tr("picture on {a}'s profile", { a: artist.name }) })}
+                onClick={() =>
+                  openMedia(
+                    artist.photos.map((p) => ({
+                      kind: "image" as const,
+                      src: p.url,
+                      label: p.caption || tr("Picture on {a}'s profile", { a: artist.name }),
+                      targetType: "photo" as const,
+                      targetKey: `artist:${artist.id}:photo:${p.id}`,
+                      ownerArtistId: artist.id,
+                    })),
+                    photoIndex,
+                  )
+                }
+                className="block w-full cursor-pointer"
+              >
+                <img src={photo.url} alt={photo.caption || tr("Picture on {a}'s profile", { a: artist.name })} className="aspect-square w-full rounded object-cover" />
+              </button>
               {photo.caption && <p className="mt-1 break-words text-xs text-[var(--dim)]">{photo.caption}</p>}
               {isOwner && (confirmRemoveId === photo.id ? (
                 <span className="mt-1 flex flex-wrap items-center gap-x-2">
@@ -8572,16 +9037,35 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
 
       {artistReels.length > 0 ? (
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {artistReels.map((reel) => (
+          {artistReels.map((reel, reelIndex) => (
             <li key={reel.id} className="relative">
-              <video
-                src={reel.videoUrl}
-                controls
-                playsInline
-                preload="metadata"
-                aria-label={tr("Reel by {a}, {b}", { a: artist.name, b: fmtTime(reel.durationSec) })}
-                className="aspect-[3/4] w-full rounded bg-black object-contain"
-              />
+              <button
+                type="button"
+                aria-label={tr("Watch reel by {a}, {b}", { a: artist.name, b: fmtTime(reel.durationSec) })}
+                onClick={() =>
+                  openMedia(
+                    artistReels.map((r) => ({
+                      kind: "video" as const,
+                      src: r.videoUrl,
+                      label: tr("Reel by {a}", { a: artist.name }),
+                      targetType: "reel" as const,
+                      targetKey: String(r.id),
+                      ownerArtistId: artist.id,
+                    })),
+                    reelIndex,
+                  )
+                }
+                className="block w-full cursor-pointer"
+              >
+                <video
+                  src={reel.videoUrl}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  aria-hidden="true"
+                  className="pointer-events-none aspect-[3/4] w-full rounded bg-black object-contain"
+                />
+              </button>
               <p className="mt-1 text-xs text-[var(--dim)]">{fmtTime(reel.durationSec)}</p>
               {isOwner && (
                 <span className="mt-1 flex flex-wrap items-center gap-x-2">
@@ -11671,7 +12155,16 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onT
   // nothing buyer-facing is lost, it just isn't shouted on the shelf.
   return (
     <li className="flex flex-col overflow-hidden">
-      {img ? <img src={img} alt="" className="aspect-[4/3] w-full object-cover" /> : (
+      {img ? (
+        <button
+          type="button"
+          aria-label={tr("See the picture for {a} full size", { a: product.title })}
+          onClick={() => openMedia([{ kind: "image", src: img, label: product.title, targetType: "photo", targetKey: `product:${product.id}`, ownerArtistId: product.artistId }])}
+          className="block w-full cursor-pointer"
+        >
+          <img src={img} alt="" className="aspect-[4/3] w-full object-cover" />
+        </button>
+      ) : (
         <span className="flex aspect-[4/3] w-full items-center justify-center text-[var(--dim)]"><Package size={28} /></span>
       )}
       <div className="flex flex-1 flex-col p-2.5">
@@ -11906,7 +12399,16 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
           <>{checkout.checkoutNode}</>
         ) : (
           <form onSubmit={submit} className="mt-4">
-            {img && <img src={img} alt="" className="aspect-[16/9] w-full rounded-[var(--radius)] object-cover" />}
+            {img && (
+              <button
+                type="button"
+                aria-label={tr("See the picture for {a} full size", { a: product.title })}
+                onClick={() => openMedia([{ kind: "image", src: img, label: product.title, targetType: "photo", targetKey: `product:${product.id}`, ownerArtistId: product.artistId }])}
+                className="block w-full cursor-pointer"
+              >
+                <img src={img} alt="" className="aspect-[16/9] w-full rounded-[var(--radius)] object-cover" />
+              </button>
+            )}
             {product.description && <p className="mt-3 text-sm text-[#cfcfd4]">{product.description}</p>}
             <p className="mt-2 text-xs text-[var(--dim)]">{tr("Priced by")} {product.artistName} {tr("— artists set their own price on every item in the shop.")}</p>
             {product.kind === "merch" && (

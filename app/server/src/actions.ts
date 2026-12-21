@@ -462,6 +462,19 @@ const artistPhotoOut = z.object({
   caption: z.string(),
 });
 
+// One comment on a reel or an uploaded photo (media viewer, White,
+// 2026-12-21). Author basics ride along so the viewer can render the
+// thread without a second fetch; the name style comes from the
+// payload's artist rows on the client, like everywhere else.
+const mediaCommentOut = z.object({
+  id: z.number(),
+  authorArtistId: z.number(),
+  authorName: z.string(),
+  authorAvatarUrl: z.string().nullable(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+
 const MAX_ARTIST_PHOTOS = 12;
 
 const reactionCountsOut = z.object({
@@ -711,6 +724,11 @@ const frontPremiumSpotOut = z.object({
   videoUrl: z.string(),
   durationSec: z.number(),
   endsAt: z.string(),
+  // Which reel the spot carries (exactly one of the two) — the media
+  // viewer keys the spot's comment thread to the reel itself, so the
+  // front page and the profile shelf share one thread per reel.
+  reelId: z.number().nullable(),
+  spotReelId: z.number().nullable(),
 });
 
 // One of the viewer's own premium reel spots — only ever sent to the
@@ -1670,6 +1688,101 @@ async function requireOwnTrack(ctx: Ctx, trackId: number): Promise<AuthUser> {
   const track = rows[0];
   if (!track) throw new Error("That track doesn't exist anymore.");
   return requireOwnArtist(ctx, track.artistId);
+}
+
+// Media comment targets (White, 2026-12-21) — the key scheme, kept in
+// exactly one place so the viewer and the server can never drift:
+//   target_type "reel":  target_key is the shelf reel's id as text
+//                        ("42"), or "spot:<id>" for a premium spot
+//                        reel (premium_spot_reels — its own table).
+//   target_type "photo": "artist:<artistId>:profile"  profile photo
+//                        "artist:<artistId>:banner"   header banner
+//                        "artist:<artistId>:tip"      tip photo
+//                        "artist:<artistId>:decal:<n>"  nth live decal
+//                        "artist:<artistId>:photo:<photoId>"  gallery
+//                        "product:<productId>"  shop listing image
+// A target only counts if the media it names is really there right
+// now — an existing reel row, an artist who actually has that piece
+// set (pimp pieces read from the CONFIRMED live setup, premium-gated
+// exactly like the profile renders them), a gallery row of that
+// artist, or an existing shop product. Anything else is junk and is
+// rejected with a plain error, on reads as well as writes, so a
+// thread can never hang off media that doesn't exist.
+async function livePimpProfileSetup(db: Db, artistId: number, artistRow?: typeof schema.artists.$inferSelect) {
+  const artist = artistRow ?? (await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1))[0];
+  if (!artist) return null;
+  let hasArtistPremium = artist.isFounder === 1;
+  if (!hasArtistPremium) {
+    const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
+    hasArtistPremium = premiumKindsFromRows(subRows, artistId).has("artist_premium");
+  }
+  if (!hasArtistPremium) return null;
+  const roomRows = await db.select().from(schema.pimpRooms).where(eq(schema.pimpRooms.artistId, artistId)).limit(1);
+  return roomRows[0] ? parseProfileLive(roomRows[0].profileLiveJson) : null;
+}
+
+async function resolveMediaTarget(
+  db: Db,
+  targetType: "reel" | "photo",
+  targetKey: string,
+): Promise<{ ownerArtistId: number }> {
+  if (targetType === "reel") {
+    const spotMatch = /^spot:(\d+)$/.exec(targetKey);
+    if (spotMatch) {
+      const rows = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.id, Number(spotMatch[1]))).limit(1);
+      if (!rows[0]) throw new Error("That reel doesn't exist anymore.");
+      return { ownerArtistId: rows[0].artistId };
+    }
+    if (/^\d+$/.test(targetKey)) {
+      const rows = await db.select().from(schema.reels).where(eq(schema.reels.id, Number(targetKey))).limit(1);
+      if (!rows[0]) throw new Error("That reel doesn't exist anymore.");
+      return { ownerArtistId: rows[0].artistId };
+    }
+    throw new Error("That reel doesn't exist anymore.");
+  }
+  const productMatch = /^product:(\d+)$/.exec(targetKey);
+  if (productMatch) {
+    const rows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, Number(productMatch[1]))).limit(1);
+    if (!rows[0]) throw new Error("That listing doesn't exist anymore.");
+    return { ownerArtistId: rows[0].artistId };
+  }
+  const artistMatch = /^artist:(\d+):(profile|banner|tip|decal:\d+|photo:\d+)$/.exec(targetKey);
+  if (artistMatch) {
+    const artistId = Number(artistMatch[1]);
+    const kind = artistMatch[2] as string;
+    const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+    const artist = artistRows[0];
+    if (!artist) throw new Error("That photo doesn't exist anymore.");
+    if (kind === "profile") {
+      if (!artist.avatarBlobKey) throw new Error("That photo doesn't exist anymore.");
+      return { ownerArtistId: artistId };
+    }
+    if (kind === "banner") {
+      // The header shows the pimp banner when one is live, else the
+      // plain banner — either one being set makes the target real.
+      if (artist.bannerBlobKey) return { ownerArtistId: artistId };
+      const live = await livePimpProfileSetup(db, artistId, artist);
+      if (live?.bannerKey) return { ownerArtistId: artistId };
+      throw new Error("That photo doesn't exist anymore.");
+    }
+    if (kind === "tip") {
+      const live = await livePimpProfileSetup(db, artistId, artist);
+      if (live?.tipPhotoKey) return { ownerArtistId: artistId };
+      throw new Error("That photo doesn't exist anymore.");
+    }
+    if (kind.startsWith("decal:")) {
+      const n = Number(kind.slice("decal:".length));
+      const live = await livePimpProfileSetup(db, artistId, artist);
+      if (live && live.decalKeys[n]) return { ownerArtistId: artistId };
+      throw new Error("That photo doesn't exist anymore.");
+    }
+    // photo:<photoId> — a Photos-tab gallery picture of this artist.
+    const photoId = Number(kind.slice("photo:".length));
+    const photoRows = await db.select().from(schema.artistPhotos).where(eq(schema.artistPhotos.id, photoId)).limit(1);
+    if (!photoRows[0] || photoRows[0].artistId !== artistId) throw new Error("That photo doesn't exist anymore.");
+    return { ownerArtistId: artistId };
+  }
+  throw new Error("That photo doesn't exist anymore.");
 }
 
 // The Review tab is the platform owner's moderation queue — only the
@@ -4967,6 +5080,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         videoUrl: (await ctx.blobs.getUrl(blobKey)) ?? "",
         durationSec: shelfReel?.durationSec ?? spotReel?.durationSec ?? 0,
         endsAt: current.endsAt.toISOString(),
+        reelId: current.row.reelId ?? null,
+        spotReelId: current.row.spotReelId ?? null,
       };
     })(),
     premiumSpotLineCount: premiumSpotChain.filter((e) => e.status === "queued").length,
@@ -11215,6 +11330,110 @@ export const Actions = {
       console.log(
         `[majik-room] profile deleted: user ${user.id}, artist ${artistId ?? "none"}, ${trackIds.length} tracks, ${blobKeys.size} files`,
       );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  listMediaComments: defineAction({
+    description: "Reads the comment thread on one reel or uploaded photo (media viewer). Public — guests read comments everywhere on this site; only signed-in artists write them. Oldest first. The target is validated: a thread only exists on media that exists.",
+    request: z.object({
+      targetType: z.enum(["reel", "photo"]),
+      targetKey: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({
+      comments: z.array(mediaCommentOut),
+      count: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await resolveMediaTarget(db, args.targetType, args.targetKey);
+      const rows = await db
+        .select()
+        .from(schema.mediaComments)
+        .where(
+          and(
+            eq(schema.mediaComments.targetType, args.targetType),
+            eq(schema.mediaComments.targetKey, args.targetKey),
+          ),
+        )
+        .orderBy(asc(schema.mediaComments.id));
+      const authorIds = [...new Set(rows.map((r) => r.authorArtistId))];
+      const authorRows = authorIds.length
+        ? await db.select().from(schema.artists).where(inArray(schema.artists.id, authorIds))
+        : [];
+      const authorById = new Map(authorRows.map((a) => [a.id, a]));
+      const comments: z.infer<typeof mediaCommentOut>[] = [];
+      for (const r of rows) {
+        const author = authorById.get(r.authorArtistId);
+        if (!author) continue;
+        comments.push({
+          id: r.id,
+          authorArtistId: r.authorArtistId,
+          authorName: author.name,
+          authorAvatarUrl: author.avatarBlobKey ? await ctx.blobs.getUrl(author.avatarBlobKey) : null,
+          body: r.body,
+          createdAt: r.createdAt.toISOString(),
+        });
+      }
+      return { comments, count: comments.length };
+    },
+  }),
+
+  addMediaComment: defineAction({
+    description: "Posts a comment on one reel or uploaded photo (media viewer). Signed-in artists only — guests never comment anywhere on this site. 1–500 characters, the Community Room cap. The target is validated against the real media before anything is written.",
+    request: z.object({
+      targetType: z.enum(["reel", "photo"]),
+      targetKey: z.string().trim().min(1).max(80),
+      body: z.string().trim().min(1).max(COMMUNITY_MAX_BODY_CHARS),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      await resolveMediaTarget(db, args.targetType, args.targetKey);
+      const [row] = await db
+        .insert(schema.mediaComments)
+        .values({
+          targetType: args.targetType,
+          targetKey: args.targetKey,
+          authorArtistId: myArtistId,
+          body: args.body,
+        })
+        .returning();
+      if (!row) throw new Error("addMediaComment: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteMediaComment: defineAction({
+    description: "Deletes one media comment for good. Allowed for the comment's author, the artist who owns the media it hangs on, and the founder — nobody else. Deleting a comment that is already gone is a no-op success.",
+    request: z.object({ commentId: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      const rows = await db
+        .select()
+        .from(schema.mediaComments)
+        .where(eq(schema.mediaComments.id, args.commentId))
+        .limit(1);
+      const comment = rows[0];
+      if (!comment) return { ok: true };
+      let allowed = comment.authorArtistId === myArtistId;
+      if (!allowed) {
+        const target = await resolveMediaTarget(db, comment.targetType, comment.targetKey).catch(() => null);
+        if (target && target.ownerArtistId === myArtistId) allowed = true;
+      }
+      if (!allowed) {
+        const me = await db.select().from(schema.artists).where(eq(schema.artists.id, myArtistId)).limit(1);
+        if (me[0]?.isFounder === 1) allowed = true;
+      }
+      if (!allowed) {
+        throw new Error("That's not yours to delete — only the artist who wrote it, the artist whose media it's on, or the founder can remove it.");
+      }
+      await db.delete(schema.mediaComments).where(eq(schema.mediaComments.id, args.commentId));
       ctx.invalidateQueries();
       return { ok: true };
     },

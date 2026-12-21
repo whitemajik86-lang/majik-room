@@ -967,6 +967,30 @@ export const communityMessages = sqliteTable("community_messages", {
     .$defaultFn(() => new Date()),
 });
 
+// Comments on reels and uploaded photos (White, 2026-12-21): the
+// words live in the media viewer, keyed by (target_type, target_key).
+// Reel targets: target_key is the shelf reel's id as text, or
+// "spot:<id>" for a premium spot reel (its own table). Photo targets:
+// "artist:<artistId>:profile" (profile photo), "artist:<artistId>:banner"
+// (the header banner, plain or pimp), "artist:<artistId>:tip" (the tip
+// photo), "artist:<artistId>:decal:<n>" (the nth live pimp decal, in
+// render order), "artist:<artistId>:photo:<photoId>" (a Photos-tab
+// gallery picture), and "product:<productId>" (a shop listing image).
+// Targets are validated against the real media on every read and
+// write — see resolveMediaTarget in actions.ts. Signed-in artists
+// only, same as every other comment on the site; deletes are hard
+// deletes (the row goes, like track comments).
+export const mediaComments = sqliteTable("media_comments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  targetType: text("target_type", { enum: ["reel", "photo"] }).notNull(),
+  targetKey: text("target_key").notNull(),
+  authorArtistId: integer("author_artist_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 // Reports on community messages — same founder Review queue as track
 // reports, separate table because a message is not a track. 'removed'
 // soft-deletes the message; 'dismissed' leaves it up.

@@ -1873,5 +1873,42 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "required": true,
       "maxLength": 80
     }
+  },
+  "listMediaComments": {
+    "targetType": {
+      "name": "targetType"
+    },
+    "targetKey": {
+      "name": "targetKey",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "addMediaComment": {
+    "targetType": {
+      "name": "targetType"
+    },
+    "targetKey": {
+      "name": "targetKey",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
+    }
+  },
+  "deleteMediaComment": {
+    "commentId": {
+      "name": "commentId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
   }
 } as const;
