@@ -6407,6 +6407,23 @@ function ProfileView({
                   {activeTab === t.id && <span aria-hidden="true" className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]" />}
                 </button>
               ))}
+              {/* Print Shop is an EXTERNAL door in the visitor sections
+                  row, not a profile section: it opens the Printify
+                  storefront in a new browser tab. It wears the subtab
+                  buttons' styling in their inactive color, never touches
+                  the active profile tab, and shows on every artist's
+                  profile for owners, artists and guests alike. */}
+              {gi === 0 && (
+                <a
+                  href="https://print-your-story.printify.me/"
+                  target="_blank"
+                  rel="noopener"
+                  className="relative inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-0.5 text-[13px] font-bold text-[var(--dim)]"
+                >
+                  <Shirt size={16} />
+                  {tr("Print Shop")}
+                </a>
+              )}
             </div>
           ),
         )}
