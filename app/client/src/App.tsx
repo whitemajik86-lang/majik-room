@@ -58,6 +58,7 @@ Share2,
 ShieldAlert,
 Snowflake,
 ShoppingBag,
+Shirt,
 SkipBack,
 SkipForward,
 Sparkles,
@@ -2452,13 +2453,29 @@ export function App() {
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
-          <div className="grid grid-cols-6 [grid-template-columns:repeat(6,minmax(0,1fr))] gap-0.5 p-0.5">
+          <div className="grid grid-cols-7 [grid-template-columns:repeat(7,minmax(0,1fr))] gap-0.5 p-0.5">
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile" && (profileArtistId == null || profileArtistId === viewer?.artistId)} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
             <TabButton compact active={!authView && tab === "live"} onClick={() => goTab("live")} icon={<RadioTower size={14} />} label={tr("Live")} badge={data?.stats.liveNowCount ?? 0} badgeLabel={(data?.stats.liveNowCount ?? 0) === 1 ? tr("{a} station live now", { a: 1 }) : tr("{a} stations live now", { a: data?.stats.liveNowCount ?? 0 })} />
             <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} badge={tab === "community" ? 0 : (data?.communityUnreadCount ?? 0)} badgeLabel={countLabel(data?.communityUnreadCount ?? 0, "{a} new community message", "{a} new community messages")} />
             <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={(data?.stats.activeBattleCount ?? 0) === 1 ? tr("{a} battle in progress", { a: 1 }) : tr("{a} battles in progress", { a: data?.stats.activeBattleCount ?? 0 })} />
+            {/* Print Shop is an EXTERNAL door, not an in-app tab: it opens
+                White's Printify storefront in a new browser tab. It wears
+                the compact TabButton's inactive styling so it sits in the
+                row like its neighbors, but it never touches the active tab
+                state and never renders as active. */}
+            <a
+              href="https://print-your-story.printify.me/"
+              target="_blank"
+              rel="noopener"
+              className="relative inline-flex items-center justify-center whitespace-nowrap font-semibold min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[11px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px] text-[var(--dim)]"
+            >
+              <Shirt size={14} />
+              <span className="flex min-w-0 items-center gap-0.5">
+                <span className="whitespace-nowrap">{tr("Print Shop")}</span>
+              </span>
+            </a>
           </div>
         </nav>
       </div>
