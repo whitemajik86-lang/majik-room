@@ -561,11 +561,15 @@ export const shopProducts = sqliteTable("shop_products", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),
   trackId: integer("track_id"),
-  kind: text("kind", { enum: ["track", "merch"] }).notNull().default("merch"),
+  kind: text("kind", { enum: ["track", "merch", "digital"] }).notNull().default("merch"),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   priceCents: integer("price_cents").notNull(),
   imageBlobKey: text("image_blob_key"),
+  // Digital downloads only: the file the buyer receives. The key
+  // never rides in the payload — getShopDownload hands out its URL
+  // only to a caller with a paid order for the product.
+  fileBlobKey: text("file_blob_key"),
   active: integer("active").notNull().default(1),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()

@@ -2580,7 +2580,7 @@ export function App() {
         )}
 
         {!authView && data && tab === "artists" && (
-          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} onTip={(artist, track) => setTipTarget({ artist, track })} currentId={currentId} playing={playing} />
+          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} voterKey={voterKey} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} onTip={(artist, track) => setTipTarget({ artist, track })} currentId={currentId} playing={playing} />
         )}
 
         {!authView && data && tab === "profile" && (
@@ -4627,6 +4627,7 @@ function ArtistsTab({
   tracks,
   shopProducts,
   viewerArtistId,
+  voterKey,
   onBuy,
   onSeeArtist,
   onOpenTrack,
@@ -4639,6 +4640,7 @@ function ArtistsTab({
   tracks: Track[];
   shopProducts: ShopProduct[];
   viewerArtistId: number | null;
+  voterKey: string;
   onBuy: (p: ShopProduct) => void;
   onSeeArtist: (artistId: number) => void;
   onOpenTrack: (trackId: number) => void;
@@ -4820,6 +4822,7 @@ function ArtistsTab({
             <ShopProductCard
               key={p.id}
               product={p}
+              voterKey={voterKey}
               isOwner={viewerArtistId != null && p.artistId === viewerArtistId}
               onBuy={() => onBuy(p)}
               onPlayTrack={(trackId) => { const t = tracks.find((x) => x.id === trackId); if (t) onPlay(t); }}
@@ -6550,7 +6553,7 @@ function ProfileView({
       )}
 
       {activeTab === "shop" && (
-        <ShopManagerSection artist={artist} products={data.shopProducts} orders={data.shopOrders} tracks={data.tracks} shopSplit={data.shopSplit} onBuy={onBuy} onPlayTrack={onPlayTrack} isOwner={isOwnProfile} />
+        <ShopManagerSection artist={artist} products={data.shopProducts} orders={data.shopOrders} tracks={data.tracks} shopSplit={data.shopSplit} onBuy={onBuy} onPlayTrack={onPlayTrack} isOwner={isOwnProfile} voterKey={voterKey} />
       )}
 
       {activeTab === "submit" && isOwnProfile && (
@@ -8778,7 +8781,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
 
 // The shop on a profile: visitors see the artist's products to buy,
 // the owner sees the same grid plus listing and sales management.
-function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy, onPlayTrack, isOwner }: {
+function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy, onPlayTrack, isOwner, voterKey = "" }: {
   artist: Artist;
   products: ShopProduct[];
   orders: ShopOrder[];
@@ -8787,6 +8790,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
   onBuy: (p: ShopProduct) => void;
   onPlayTrack: (trackId: number) => void;
   isOwner: boolean;
+  voterKey?: string;
 }) {
   const queryClient = useQueryClient();
   const [showSell, setShowSell] = useState(false);
@@ -8828,7 +8832,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
       {visibleProducts.length > 0 && (
         <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
           {visibleProducts.map((p) => (
-            <ShopProductCard key={p.id} product={p} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} showManage={isOwner} isOwner={isOwner} onToggleActive={() => toggleActive.mutate({ id: p.id, active: !p.active })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
+            <ShopProductCard key={p.id} product={p} voterKey={voterKey} onBuy={() => onBuy(p)} onPlayTrack={onPlayTrack} showManage={isOwner} isOwner={isOwner} onToggleActive={() => toggleActive.mutate({ id: p.id, active: !p.active })} onDelete={() => remove.mutate(p.id)} confirmDelete={confirmDeleteId === p.id} onAskDelete={() => setConfirmDeleteId(p.id)} onCancelDelete={() => setConfirmDeleteId(null)} busy={remove.isPending || toggleActive.isPending} />
           ))}
         </ul>
       )}
@@ -8845,7 +8849,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
                     <p className="text-sm"><span className="font-bold">{o.buyerName}</span> {tr("bought")} <span className="font-semibold">{o.productTitle ?? tr("a shop item")}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
                     <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? tr("Music download") : o.productKind === "merch" ? tr("Merch") : tr("Shop")} {tr("· You get")} {money(o.artistShareCents)} ({shopSplit.artistPercent}{tr("%) · Platform gets")} {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? tr("Music download") : o.productKind === "digital" ? tr("Digital download") : o.productKind === "merch" ? tr("Merch") : tr("Shop")} {tr("· You get")} {money(o.artistShareCents)} ({shopSplit.artistPercent}{tr("%) · Platform gets")} {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
                   <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
                 </li>
               ))}
@@ -12423,10 +12427,29 @@ function GoLivePanel({
   );
 }
 
-function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onToggleActive, onDelete, confirmDelete, onAskDelete, onCancelDelete, busy }: {
+// A buyer's door to a digital download they already paid for. The
+// file URL is minted by the server at tap time (getShopDownload) —
+// it never rides in the payload, so this button is the only way in.
+function ShopDownloadButton({ productId, voterKey }: { productId: number; voterKey: string }) {
+  const [error, setError] = useState("");
+  const download = useMutation({
+    mutationFn: () => api.getShopDownload({ productId, voterKey }),
+    onSuccess: (r) => { window.open(r.url, "_blank", "noopener"); },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That download didn't open.")),
+  });
+  return (
+    <>
+      <button type="button" disabled={download.isPending} onClick={() => { setError(""); download.mutate(); }} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"><Download size={15} /> {download.isPending ? tr("Opening…") : tr("Download")}</button>
+      {error && <p role="alert" className="w-full text-xs text-[var(--accent)]">{error}</p>}
+    </>
+  );
+}
+
+function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onToggleActive, onDelete, confirmDelete, onAskDelete, onCancelDelete, busy, voterKey = "" }: {
   product: ShopProduct;
   onBuy: () => void;
   onPlayTrack: (trackId: number) => void;
+  voterKey?: string;
   showManage?: boolean;
   isOwner?: boolean;
   onToggleActive?: () => void;
@@ -12459,6 +12482,8 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onT
         <div className="flex flex-wrap items-center gap-1.5">
           {product.kind === "track" ? (
             <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={10} /> {tr("MUSIC DOWNLOAD")}</span>
+          ) : product.kind === "digital" ? (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Download size={10} /> {tr("DIGITAL DOWNLOAD")}</span>
           ) : (
             <span className="inline-flex items-center gap-1 whitespace-nowrap  text-[10px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><Package size={10} /> {tr("MERCH")}</span>
           )}
@@ -12467,11 +12492,16 @@ function ShopProductCard({ product, onBuy, onPlayTrack, showManage, isOwner, onT
         </div>
         <p className="mt-1.5 line-clamp-2 text-sm font-semibold leading-tight">{product.title}</p>
         <p className="truncate text-[11px] text-[var(--dim)]">{tr("by")} {product.artistName}</p>
+        {product.kind === "digital" && (
+          <p className="mt-0.5 text-[11px] text-[var(--dim)]">{tr("Digital download — yours right after payment")}</p>
+        )}
         <div className="mt-auto pt-2">
           <p className="font-display text-lg leading-none text-white">{money(product.priceCents)}</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {isOwner ? (
               <span className="inline-flex flex-1 items-center px-2 py-2 text-sm font-semibold text-[var(--dim)]">{tr("Your listing")}</span>
+            ) : product.kind === "digital" && product.ownedByViewer ? (
+              <ShopDownloadButton productId={product.id} voterKey={voterKey} />
             ) : product.active ? (
               <button type="button" aria-label={tr("Buy {a}", { a: product.title })} onClick={onBuy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 px-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"><ShoppingBag size={15} /> {tr("Buy")}</button>
             ) : (
@@ -12509,12 +12539,14 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
 }) {
   const queryClient = useQueryClient();
   const [artistId, setArtistId] = useState<number>(artists[0]?.id ?? 0);
-  const [kind, setKind] = useState<"track" | "merch">("track");
+  const [kind, setKind] = useState<"track" | "merch" | "digital">("track");
   const [trackId, setTrackId] = useState<number>(0);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priceDollars, setPriceDollars] = useState("1.99");
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [downloadFile, setDownloadFile] = useState<File | null>(null);
+  const [downloadFileError, setDownloadFileError] = useState("");
   const [error, setError] = useState("");
 
   const ownTracks = tracks.filter((t) => t.artistId === artistId);
@@ -12535,6 +12567,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
   const create = useMutation({
     mutationFn: async () => {
       const image = imageFile ? await fileToBase64(imageFile) : undefined;
+      const file = kind === "digital" && downloadFile ? await fileToBase64(downloadFile) : undefined;
       return api.createShopProduct({
         artistId,
         trackId: kind === "track" ? trackId : null,
@@ -12543,6 +12576,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
         description: description.trim(),
         priceCents,
         image,
+        file,
       });
     },
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["platform"] }); onDone(); },
@@ -12554,6 +12588,8 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
     if (!artistId) { setError(tr("Add an artist profile first, then you can sell.")); return; }
     if (!title.trim()) { setError(tr("Give the item a name — that's what buyers see.")); return; }
     if (kind === "track" && !trackId) { setError(tr("Upload a track first — a music download has to point at one of your tracks.")); return; }
+    if (kind === "digital" && !downloadFile) { setError(tr("Pick the file buyers will download — a digital download has to carry one.")); return; }
+    if (kind === "digital" && downloadFileError) { setError(downloadFileError); return; }
     if (!priceValid) { setError(tr("Set your price between $0.50 and $500 — that's your price, you pick it per item.")); return; }
     setError("");
     create.mutate();
@@ -12574,11 +12610,21 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
         </div>)}
         <div>
           <p className="text-sm font-medium" id="shop-kind-label">{tr("What are you selling?")}</p>
-          <div className="mt-1 grid grid-cols-2 gap-2" role="group" aria-labelledby="shop-kind-label">
+          <div className="mt-1 grid grid-cols-3 gap-2" role="group" aria-labelledby="shop-kind-label">
             <button type="button" aria-pressed={kind === "track"} onClick={() => setKind("track")} className={`min-h-11 px-3 py-2.5 text-left ${kind === "track" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Download size={15} className="text-[var(--accent)]" /> {tr("Music download")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Sell one of your tracks — buyer gets the download")}</span></button>
             <button type="button" aria-pressed={kind === "merch"} onClick={() => setKind("merch")} className={`min-h-11 px-3 py-2.5 text-left ${kind === "merch" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Package size={15} className="text-[var(--accent)]" /> {tr("Merch")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Tees, hoodies, CDs — your item, your photo")}</span></button>
+            <button type="button" aria-pressed={kind === "digital"} onClick={() => setKind("digital")} className={`min-h-11 px-3 py-2.5 text-left ${kind === "digital" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}><span className="flex items-center gap-1.5 text-sm font-bold"><Download size={15} className="text-[var(--accent)]" /> {tr("Digital download")}</span><span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("One file you upload — buyer downloads it after paying")}</span></button>
           </div>
         </div>
+        {kind === "digital" && (
+          <div>
+            <label htmlFor="shop-sell-file" className="text-sm font-medium">{tr("Step 1 — pick the file buyers download")}</label>
+            <input id="shop-sell-file" type="file" accept=".zip,.pdf,.txt" onChange={(e) => { const f = e.target.files?.[0] ?? null; setDownloadFile(f); setDownloadFileError(f && !/\.(zip|pdf|txt)$/i.test(f.name) ? tr("That file isn't a ZIP, PDF or text file — upload one of those for a digital download.") : f && f.size > 25_000_000 ? tr("This file is {a} MB — the limit for a download is 25 MB. Zip it up or trim it down and upload that.", { a: (f.size / 1_000_000).toFixed(1) }) : ""); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            <p className="mt-1 text-xs text-[var(--dim)]">{tr("ZIP, PDF or TXT, up to 25 MB. It stays hidden — buyers get it only after they pay.")}</p>
+            {downloadFile && !downloadFileError && <p className="mt-1 text-xs">{downloadFile.name}</p>}
+            {downloadFileError && <p role="alert" className="mt-1 text-xs text-[var(--accent)]">{downloadFileError}</p>}
+          </div>
+        )}
         {kind === "track" && (
           <div>
             <label htmlFor="shop-sell-track" className="text-sm font-medium">{tr("Step 1 — pick your song")}</label>
@@ -12590,15 +12636,15 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
           </div>
         )}
         <div>
-          <label htmlFor="shop-sell-title" className="text-sm font-medium">{kind === "track" ? tr("Listing title") : tr("Merch name")}</label>
-          <input id="shop-sell-title" {...FIELDS.createShopProduct.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === "track" ? tr("e.g. Im The Man — Download") : tr("e.g. Majik Made Hoodie")} className={inputCls} />
+          <label htmlFor="shop-sell-title" className="text-sm font-medium">{kind === "merch" ? tr("Merch name") : tr("Listing title")}</label>
+          <input id="shop-sell-title" {...FIELDS.createShopProduct.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === "track" ? tr("e.g. Im The Man — Download") : kind === "digital" ? tr("e.g. The Clean Mix Prompt Pack") : tr("e.g. Majik Made Hoodie")} className={inputCls} />
         </div>
         <div>
           <label htmlFor="shop-sell-desc" className="text-sm font-medium">{tr("Description (optional)")}</label>
-          <textarea id="shop-sell-desc" {...FIELDS.createShopProduct.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder={kind === "track" ? tr("Full track download, yours to keep.") : tr("Sizes, colors, what it is…")} className={inputCls} />
+          <textarea id="shop-sell-desc" {...FIELDS.createShopProduct.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder={kind === "track" ? tr("Full track download, yours to keep.") : kind === "digital" ? tr("What's inside, and what it does for the buyer…") : tr("Sizes, colors, what it is…")} className={inputCls} />
         </div>
         <div>
-          <label htmlFor="shop-sell-price" className="text-sm font-medium">{kind === "track" ? tr("Step 2 — set your price ($)") : tr("Your price for this item ($)")}</label>
+          <label htmlFor="shop-sell-price" className="text-sm font-medium">{kind === "merch" ? tr("Your price for this item ($)") : tr("Step 2 — set your price ($)")}</label>
           <input id="shop-sell-price" type="text" inputMode="decimal" value={priceDollars} onChange={(e) => setPriceDollars(e.target.value)} onBlur={() => setPriceDollars((v) => normalizePriceInput(v))} className={inputCls} />
           <p className="mt-1 text-xs text-[var(--dim)]">{tr("This price is only for this item — set a different price on your next track or merch piece. $0.50 to $500.")}</p>
           {priceValid && (
@@ -12610,7 +12656,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
           )}
           {!priceValid && priceDollars.trim() !== "" && <p className="mt-1 text-xs text-[var(--accent)]">{tr("Price must be between $0.50 and $500.")}</p>}
         </div>
-        <ImagePicker id="shop-sell-image" label={kind === "track" ? tr("Listing picture (optional — track cover is used if you skip this)") : tr("Merch picture (optional)")} file={imageFile} onPick={setImageFile} />
+        <ImagePicker id="shop-sell-image" label={kind === "track" ? tr("Listing picture (optional — track cover is used if you skip this)") : kind === "digital" ? tr("Listing picture (optional)") : tr("Merch picture (optional)")} file={imageFile} onPick={setImageFile} />
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
       <div className="mt-4 flex gap-2">
@@ -12636,7 +12682,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
   const [error, setError] = useState("");
   const [bought, setBought] = useState(false);
   const checkout = useEmbeddedCheckout();
-  const qty = product.kind === "track" ? 1 : quantity;
+  const qty = product.kind === "merch" ? quantity : 1;
   const total = product.priceCents * qty;
   const fee = Math.round(total * (platformPercent / 100));
   const keeps = total - fee;
@@ -12659,7 +12705,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
         <div className="flex items-start justify-between">
           <div>
-            <h3 className="font-display text-lg">{product.kind === "track" ? tr("BUY THIS TRACK") : tr("BUY THIS MERCH")}</h3>
+            <h3 className="font-display text-lg">{product.kind === "track" ? tr("BUY THIS TRACK") : product.kind === "digital" ? tr("BUY THIS DOWNLOAD") : tr("BUY THIS MERCH")}</h3>
             <p className="text-sm text-[var(--dim)]">{product.title} {tr("· by")} {product.artistName}</p>
           </div>
           <button type="button" aria-label={tr("Close buy panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /> {tr("Close")}</button>
@@ -12673,7 +12719,15 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total")}</span><span className="font-bold">{money(total)}</span></p>
             </div>
-            {product.kind === "track" && product.audioUrl ? (
+            {product.kind === "digital" ? (
+              <>
+                <div className="mx-auto mt-3 flex max-w-xs items-center justify-center gap-2 text-sm">
+                  <span className="text-[var(--dim)]">{tr("Your download:")}</span>
+                  <ShopDownloadButton productId={product.id} voterKey={voterKey} />
+                </div>
+                <p className="mx-auto mt-2 max-w-xs text-sm text-[var(--dim)]">{tr("It's recorded in {a}'s sales — {a} keeps {b}% of every sale.", { a: product.artistName, b: artistPercent })}</p>
+              </>
+            ) : product.kind === "track" && product.audioUrl ? (
               <>
                 <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("Your download:")} <a href={product.audioUrl} download className="font-bold text-[var(--accent)]">{tr("download “")}{product.trackTitle ?? product.title}”</a>.</p>
                 <p className="mx-auto mt-2 max-w-xs text-sm text-[var(--dim)]">{tr("It's recorded in {a}'s sales — {a} keeps {b}% of every sale.", { a: product.artistName, b: artistPercent })}</p>

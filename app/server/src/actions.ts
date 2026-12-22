@@ -80,6 +80,10 @@ const BOOST_PLATFORM_PERCENT = 10;
 const SHOP_PLATFORM_PERCENT = 10;
 const SHOP_MIN_CENTS = 50; // $0.50
 const SHOP_MAX_CENTS = 50000; // $500
+// Digital downloads (White, 2026-12-21): one file per listing — a
+// ZIP, PDF or TXT the buyer downloads after paying. 25 MB covers a
+// fat prompt pack or sample bundle without eating the volume.
+const MAX_DOWNLOAD_BYTES = 25_000_000;
 // Battle of the Songs: first side to reach this many votes wins the matchup.
 // (White, 2026-12-20: the race drops from 50 to 10 — every vote visibly
 // moves the needle and crowns change hands in days, not months.)
@@ -196,6 +200,26 @@ function requireUploadFile(file: { dataBase64: string; mimeType: string }, kind:
         ? `This song file is ${mb} MB — the limit is 60 MB. Export a smaller copy and upload that.`
         : `This picture is ${mb} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.`,
     );
+  }
+}
+
+// Digital-download files: same distrust as audio/image — the declared
+// type is a claim, the opening bytes are the truth. A ZIP starts with
+// PK, a PDF with %PDF; a TXT has no signature, so it must decode as
+// plain text with no NUL bytes in its head.
+function requireDownloadFile(file: { dataBase64: string; mimeType: string }): void {
+  const head = Buffer.from(file.dataBase64.replace(/\s/g, "").slice(0, 1024), "base64");
+  const ascii = (from: number, to: number) => head.subarray(from, to).toString("latin1");
+  const isZip = ascii(0, 2) === "PK" && head.length >= 4 && ((head[2] === 0x03 && head[3] === 0x04) || (head[2] === 0x05 && head[3] === 0x06));
+  const isPdf = ascii(0, 4) === "%PDF";
+  const isTxt = !head.includes(0) && /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]*$/.test(head.toString("utf8"));
+  if (!isZip && !isPdf && !isTxt) {
+    throw new Error("That file isn't a ZIP, PDF or text file — upload one of those for a digital download.");
+  }
+  const size = decodedSizeBytes(file.dataBase64);
+  if (size > MAX_DOWNLOAD_BYTES) {
+    const mb = (size / 1_000_000).toFixed(1);
+    throw new Error(`This file is ${mb} MB — the limit for a download is 25 MB. Zip it up or trim it down and upload that.`);
   }
 }
 
@@ -968,6 +992,11 @@ const shopProductOut = z.object({
   imageUrl: z.string().nullable(),
   coverUrl: z.string().nullable(),
   audioUrl: z.string().nullable(),
+  // Digital downloads: hasFile says a file is attached (its URL/key
+  // never ride here); ownedByViewer says THIS caller already paid for
+  // it, so their tile trades the Buy button for a Download button.
+  hasFile: z.boolean(),
+  ownedByViewer: z.boolean(),
   active: z.boolean(),
   salesCount: z.number(),
   salesGrossCents: z.number(),
@@ -4057,6 +4086,17 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
           ownOrders.some((o) => ownsRow(o.ownerKey, o.buyerName)))
           ? await ctx.blobs.getUrl(linkedTrack.audioBlobKey)
           : null,
+      hasFile: p.fileBlobKey != null,
+      // A download is owned the way getShopDownload judges it: an
+      // order for this product, in this caller's name/key, that counts
+      // as paid ('paid' from Stripe's webhook, 'ledger' when money is
+      // recorded without Stripe — the same pair reel rentals settle
+      // on). Refunded orders were filtered out of allShopOrders above.
+      ownedByViewer: ownOrders.some(
+        (o) =>
+          (o.paymentStatus === "paid" || o.paymentStatus === "ledger") &&
+          ownsRow(o.ownerKey, o.buyerName),
+      ),
       active: p.active === 1,
       salesCount: ownOrders.reduce((sum, o) => sum + o.quantity, 0),
       // Per-product sales gross is the seller's money — only their own
@@ -8780,15 +8820,17 @@ export const Actions = {
   }),
 
   createShopProduct: defineAction({
-    description: "Lists something for sale in the shop — a track download or a merch item. The artist sets their own price; when it sells the platform takes 10% and the artist keeps 90%.",
+    description: "Lists something for sale in the shop — a track download, a merch item, or a digital download (one uploaded file the buyer receives after paying). The artist sets their own price; when it sells the platform takes 10% and the artist keeps 90%.",
     request: z.object({
       artistId: z.number().int().positive(),
       trackId: z.number().int().positive().nullable().default(null),
-      kind: z.enum(["track", "merch"]),
+      kind: z.enum(["track", "merch", "digital"]),
       title: z.string().trim().min(1).max(120),
       description: z.string().trim().max(600).default(""),
       priceCents: z.number().int().min(SHOP_MIN_CENTS).max(SHOP_MAX_CENTS),
       image: fileInput.optional(),
+      // Digital downloads only — required for that kind, ignored else.
+      file: fileInput.optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
@@ -8796,6 +8838,10 @@ export const Actions = {
       requireOwnArtist(ctx, args.artistId);
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      if (args.kind === "digital") {
+        if (!args.file) throw new Error("Pick the file buyers will download — a digital download has to carry one.");
+        requireDownloadFile(args.file);
+      }
       if (args.kind === "track") {
         if (args.trackId == null) throw new Error("Pick which track you're selling as a download.");
         const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
@@ -8812,8 +8858,12 @@ export const Actions = {
       }
       if (args.image) requireUploadFile(args.image, "image");
       const imageBlobKey = args.image ? `shop/${crypto.randomUUID()}` : null;
-      if (args.image && imageBlobKey) {
-        await putBlobsOrRollback(ctx, [{ key: imageBlobKey, file: args.image }]);
+      const fileBlobKey = args.kind === "digital" && args.file ? `shop-files/${crypto.randomUUID()}` : null;
+      const uploads: { key: string; file: { dataBase64: string; mimeType: string } }[] = [];
+      if (args.image && imageBlobKey) uploads.push({ key: imageBlobKey, file: args.image });
+      if (args.file && fileBlobKey) uploads.push({ key: fileBlobKey, file: args.file });
+      if (uploads.length > 0) {
+        await putBlobsOrRollback(ctx, uploads);
       }
       const [row] = await db
         .insert(schema.shopProducts)
@@ -8825,11 +8875,12 @@ export const Actions = {
           description: args.description,
           priceCents: args.priceCents,
           imageBlobKey,
+          fileBlobKey,
           active: 1,
         })
         .returning();
       if (!row) {
-        await deleteBlobsQuietly(ctx, [imageBlobKey]);
+        await deleteBlobsQuietly(ctx, [imageBlobKey, fileBlobKey]);
         throw new Error("createShopProduct: insert returned no rows");
       }
       ctx.invalidateQueries();
@@ -8838,7 +8889,7 @@ export const Actions = {
   }),
 
   deleteShopProduct: defineAction({
-    description: "Removes a product from the shop and deletes its uploaded picture. Past sales stay in the orders ledger.",
+    description: "Removes a product from the shop and deletes its uploaded picture and, for a digital download, its file. Past sales stay in the orders ledger.",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
@@ -8850,6 +8901,9 @@ export const Actions = {
         await db.delete(schema.shopProducts).where(eq(schema.shopProducts.id, args.id));
         if (product.imageBlobKey) {
           try { await ctx.blobs.delete(product.imageBlobKey); } catch { /* leftover blob is harmless */ }
+        }
+        if (product.fileBlobKey) {
+          try { await ctx.blobs.delete(product.fileBlobKey); } catch { /* leftover blob is harmless */ }
         }
       }
       ctx.invalidateQueries();
@@ -8907,6 +8961,7 @@ export const Actions = {
       if (!product) throw new Error("That product isn't in the shop anymore.");
       if (product.active !== 1) throw new Error("That product is paused right now — the artist has it off sale.");
       if (product.kind === "track" && args.quantity !== 1) throw new Error("Track downloads are one per buy — you own the download after one.");
+      if (product.kind === "digital" && args.quantity !== 1) throw new Error("Digital downloads are one per buy — you own the file after one.");
       if (ctx.user?.artistId === product.artistId) {
         throw new Error("That's your own listing — you can't buy your own product.");
       }
@@ -8961,6 +9016,40 @@ export const Actions = {
         artistPercent: 100 - SHOP_PLATFORM_PERCENT,
         checkoutUrl: null, checkoutClientSecret: null,
       };
+    },
+  }),
+
+  getShopDownload: defineAction({
+    description: "Hands a buyer the file behind a digital-download product — only when this caller owns an order for it that counts as paid. The file's URL exists nowhere else: not in the payload, not on the product. The seller gets no free pass here (they hold the original file already).",
+    request: z.object({
+      productId: z.number().int().positive(),
+      // Per-browser id (logged-out buyers only) — same owner key as tips.
+      voterKey: z.string().trim().max(80).optional(),
+    }),
+    response: z.object({
+      url: z.string(),
+      title: z.string(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, args.productId)).limit(1);
+      const product = rows[0];
+      if (!product || product.kind !== "digital" || !product.fileBlobKey) {
+        throw new Error("That download isn't in the shop anymore.");
+      }
+      // Ownership is judged exactly the way the payload judges every
+      // other listener row: the caller's owner key, or — for rows
+      // written before owner keys — the caller's account name.
+      const identity = callerIdentity(ctx, args.voterKey);
+      const legacyNames = await legacyOwnedNames(ctx);
+      const orders = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.productId, product.id));
+      const owned = orders.some(
+        (o) =>
+          (o.paymentStatus === "paid" || o.paymentStatus === "ledger") &&
+          ownsListenerRow(identity, legacyNames, o.ownerKey, o.buyerName),
+      );
+      if (!owned) throw new Error("Buy it first — your download shows up here after payment.");
+      return { url: await ctx.blobs.getUrl(product.fileBlobKey), title: product.title };
     },
   }),
 

@@ -984,6 +984,18 @@ export const FIELDS: ActionFields<typeof Actions> = {
         "minLength": 1,
         "maxLength": 100
       }
+    },
+    "file": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
     }
   },
   "deleteShopProduct": {
@@ -1025,6 +1037,19 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "step": 1,
       "min": 1,
       "max": 20
+    },
+    "voterKey": {
+      "name": "voterKey",
+      "maxLength": 80
+    }
+  },
+  "getShopDownload": {
+    "productId": {
+      "name": "productId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
     },
     "voterKey": {
       "name": "voterKey",
