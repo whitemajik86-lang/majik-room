@@ -633,6 +633,30 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "grantGift": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "kind": {
+      "name": "kind"
+    }
+  },
+  "revokeGift": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "kind": {
+      "name": "kind"
+    }
+  },
   "inviteToHost": {
     "artistId": {
       "name": "artistId",

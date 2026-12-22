@@ -812,6 +812,23 @@ const freeHostMonthOut = z.object({
   createdAt: z.string(),
 });
 
+// One founder gift: a free month of hosting or of a premium,
+// granted by the founder's hand. Same privacy as free host months —
+// the founder sees every gift, an artist sees only their own, and
+// nobody else sees any. `live` is the gift's state right now: not
+// taken back, and the month hasn't run out.
+const founderGrantOut = z.object({
+  id: z.number(),
+  artistId: z.number(),
+  artistName: z.string(),
+  kind: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  revokedAt: z.string().nullable(),
+  live: z.boolean(),
+  createdAt: z.string(),
+});
+
 // One founder invitation to become a host. The founder sees every
 // invite; an artist sees only their own; nobody else sees any.
 const hostInviteOut = z.object({
@@ -1469,6 +1486,7 @@ const platformResponse = z.object({
   reelSubscriptions: z.array(reelSubscriptionOut),
   reels: z.array(reelOut),
   freeHostMonths: z.array(freeHostMonthOut),
+  founderGrants: z.array(founderGrantOut),
   hostInvites: z.array(hostInviteOut),
   // Founder-only watchdog: submissions/boosts a host still hasn't
   // played past the threshold. Empty for everyone but the founder.
@@ -1735,7 +1753,8 @@ async function livePimpProfileSetup(db: Db, artistId: number, artistRow?: typeof
   let hasArtistPremium = artist.isFounder === 1;
   if (!hasArtistPremium) {
     const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
-    hasArtistPremium = premiumKindsFromRows(subRows, artistId).has("artist_premium");
+    const grantRows = await founderGrantsFor(db, artistId);
+    hasArtistPremium = premiumKindsFromRows(subRows, artistId, grantRows).has("artist_premium");
   }
   if (!hasArtistPremium) return null;
   const roomRows = await db.select().from(schema.pimpRooms).where(eq(schema.pimpRooms.artistId, artistId)).limit(1);
@@ -1961,6 +1980,29 @@ async function activeShelfArtistIds(
   return ids;
 }
 
+// Founder gifts (White, 2026-12-21): a free month of hosting, Artist
+// Premium, or Host Premium, granted by the founder's hand. A gift is
+// live while it hasn't been taken back and its month hasn't run out.
+// Gifts are folded into the SAME reads as paid rows — premiumKinds
+// below for the premium kinds, artistKeepsHosting for hosting — so a
+// gift reads exactly like the plan being on, everywhere, with no
+// subscription row and no Stripe anywhere near it.
+type FounderGrantRow = typeof schema.founderGrants.$inferSelect;
+type FounderGiftKind = "host" | "artist_premium" | "host_premium";
+
+function founderGrantIsLive(row: FounderGrantRow, now: Date = new Date()): boolean {
+  return row.revokedAt == null && row.endsAt > now;
+}
+
+async function founderGrantsFor(db: Db, artistId: number): Promise<FounderGrantRow[]> {
+  return db.select().from(schema.founderGrants).where(eq(schema.founderGrants.artistId, artistId));
+}
+
+async function hasLiveFounderGrant(db: Db, artistId: number, kind: FounderGiftKind): Promise<boolean> {
+  const rows = await founderGrantsFor(db, artistId);
+  return rows.some((g) => g.kind === kind && founderGrantIsLive(g));
+}
+
 // Premium state, mirroring the shelf's read rules exactly: a row
 // counts as live when it isn't cancelled — except once Stripe is on,
 // a 'pending_stripe' row is just a checkout the member walked away
@@ -1973,18 +2015,27 @@ function premiumRowIsLive(row: PremiumSubRow): boolean {
   return true;
 }
 
-/** Which premium doors are open for one artist right now. */
-function premiumKindsFromRows(rows: PremiumSubRow[], artistId: number): Set<PremiumKind> {
+/** Which premium doors are open for one artist right now. Live
+ *  founder gifts of a premium kind count exactly like paid rows —
+ *  callers that loaded the artist's gift rows pass them in. */
+function premiumKindsFromRows(rows: PremiumSubRow[], artistId: number, grants?: FounderGrantRow[]): Set<PremiumKind> {
   const kinds = new Set<PremiumKind>();
   for (const r of rows) {
     if (r.artistId !== artistId || !premiumRowIsLive(r)) continue;
     if (r.kind === "artist_premium" || r.kind === "host_premium") kinds.add(r.kind);
   }
+  if (grants) {
+    for (const g of grants) {
+      if (g.artistId !== artistId || !founderGrantIsLive(g)) continue;
+      if (g.kind === "artist_premium" || g.kind === "host_premium") kinds.add(g.kind);
+    }
+  }
   return kinds;
 }
 
-/** Every artist's open premium doors, for payload-wide reads. */
-function premiumKindsByArtist(rows: PremiumSubRow[]): Map<number, Set<PremiumKind>> {
+/** Every artist's open premium doors, for payload-wide reads. Live
+ *  founder gifts fold in the same way when the caller passes them. */
+function premiumKindsByArtist(rows: PremiumSubRow[], grants?: FounderGrantRow[]): Map<number, Set<PremiumKind>> {
   const map = new Map<number, Set<PremiumKind>>();
   for (const r of rows) {
     if (!premiumRowIsLive(r)) continue;
@@ -1992,6 +2043,15 @@ function premiumKindsByArtist(rows: PremiumSubRow[]): Map<number, Set<PremiumKin
     const set = map.get(r.artistId) ?? new Set<PremiumKind>();
     set.add(r.kind);
     map.set(r.artistId, set);
+  }
+  if (grants) {
+    for (const g of grants) {
+      if (!founderGrantIsLive(g)) continue;
+      if (g.kind !== "artist_premium" && g.kind !== "host_premium") continue;
+      const set = map.get(g.artistId) ?? new Set<PremiumKind>();
+      set.add(g.kind);
+      map.set(g.artistId, set);
+    }
   }
   return map;
 }
@@ -2006,8 +2066,9 @@ async function liveBasicHostRows(db: Db, artistId: number): Promise<HostSubRow[]
 
 /**
  * Hosting survives while ANY hosting door is open: the founder, a
- * live Basic host row, or a live Host Premium row — Host Premium is
- * a SUPERSET of Basic (White, 2026-12-20), the room rides inside it.
+ * live Basic host row, a live Host Premium row, or a live founder
+ * gift of either — Host Premium is a SUPERSET of Basic (White,
+ * 2026-12-20), the room rides inside it.
  * Every place that takes hosting away checks all three doors, so
  * the Basic → Premium upgrade swap lands in any event order without
  * the host badge ever dropping.
@@ -2016,8 +2077,12 @@ async function artistKeepsHosting(db: Db, artistId: number): Promise<boolean> {
   const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
   if (artistRows[0]?.isFounder === 1) return true;
   if ((await liveBasicHostRows(db, artistId)).length > 0) return true;
+  // A live founder gift of hosting — or of Host Premium, which
+  // carries the room — keeps the badge on exactly like a paid door.
+  const grantRows = await founderGrantsFor(db, artistId);
+  if (grantRows.some((g) => g.kind === "host" && founderGrantIsLive(g))) return true;
   const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
-  return premiumKindsFromRows(premiumRows, artistId).has("host_premium");
+  return premiumKindsFromRows(premiumRows, artistId, grantRows).has("host_premium");
 }
 
 // ---- Stations (Host Premium, 2026-12-21) ----
@@ -2073,7 +2138,8 @@ async function artistHasHostPremium(db: Db, artistId: number): Promise<boolean> 
     .select()
     .from(schema.premiumSubscriptions)
     .where(eq(schema.premiumSubscriptions.artistId, artistId));
-  return premiumKindsFromRows(premiumRows, artistId).has("host_premium");
+  const grantRows = await founderGrantsFor(db, artistId);
+  return premiumKindsFromRows(premiumRows, artistId, grantRows).has("host_premium");
 }
 
 /**
@@ -3138,8 +3204,13 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
     }
     // Host Premium already covers this artist's room (superset of
     // Basic): no pending Basic row is queued behind the free month.
+    // A live founder gift — of Host Premium, or of hosting itself —
+    // covers the room the same way: nothing rolls onto a paid plan
+    // while a gift is still running.
     const premiumRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, g.artistId));
-    if (premiumKindsFromRows(premiumRows, g.artistId).has("host_premium")) continue;
+    const giftRows = await founderGrantsFor(db, g.artistId);
+    if (premiumKindsFromRows(premiumRows, g.artistId, giftRows).has("host_premium")) continue;
+    if (giftRows.some((gr) => gr.kind === "host" && founderGrantIsLive(gr))) continue;
     const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, g.artistId)).limit(1);
     const artist = artistRows[0];
     if (!artist) continue;
@@ -3160,6 +3231,37 @@ async function settleExpiredFreeHostMonths(db: Db): Promise<FreeHostMonthRow[]> 
   return grants;
 }
 
+/**
+ * Settles founder host gifts whose month has run out. Premium gifts
+ * need no settle — their liveness is computed from endsAt at every
+ * read. A host gift is different: granting it stamped the artist's
+ * isHost flag on, so when the month ends with no other hosting door
+ * open (no paid row, no free month, no newer gift, no Host Premium),
+ * the badge comes off and any live session ends — the same landing
+ * as a revoked gift. Runs at the top of loadPlatform beside the free
+ * month settle; returns every grant row for the payload.
+ */
+async function settleExpiredFounderHostGrants(db: Db): Promise<FounderGrantRow[]> {
+  const grants = await db.select().from(schema.founderGrants).orderBy(desc(schema.founderGrants.id));
+  const now = new Date();
+  const spentHostArtists = new Set<number>();
+  for (const g of grants) {
+    if (g.kind === "host" && g.revokedAt == null && g.endsAt <= now) spentHostArtists.add(g.artistId);
+  }
+  for (const artistId of spentHostArtists) {
+    if (grants.some((g) => g.artistId === artistId && g.kind === "host" && founderGrantIsLive(g, now))) continue;
+    if (await artistKeepsHosting(db, artistId)) continue;
+    const freeMonths = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
+    if (freeMonths.some((g) => g.status === "active" && g.endsAt > now)) continue;
+    const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+    if (artistRows[0]?.isHost === 1) {
+      await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, artistId));
+      await endLiveForArtist(db, artistId);
+    }
+  }
+  return grants;
+}
+
 // Newest-N slice of a full table load, identical to ORDER BY id DESC LIMIT n:
 // ids are unique integers, so sorting by id desc and slicing reproduces the
 // capped query exactly — without a second round-trip to the store.
@@ -3175,6 +3277,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // Settle spent free months first, so host rows loaded below already
   // include the $2.99/mo plan a just-expired grant moves onto.
   const grantRows = await settleExpiredFreeHostMonths(db);
+  // Founder gifts settle alongside: a host gift whose month ran out
+  // drops the badge here (premium gifts are computed live at read).
+  const founderGrantRows = await settleExpiredFounderHostGrants(db);
   // Artist Spotlight: the current pick is the one uncleared row.
   const spotlightRows = await db
     .select()
@@ -3252,7 +3357,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // spot settle, the works.
   const founderArtistIds = artistRows.filter((a) => a.isFounder === 1).map((a) => a.id);
   await settleFounderPremiumDrops(db, founderArtistIds);
-  const premiumKinds = premiumKindsByArtist(premiumSubRows);
+  // Founder gifts of a premium kind fold into the same map — a
+  // gifted premium reads as on everywhere a paid one does.
+  const premiumKinds = premiumKindsByArtist(premiumSubRows, founderGrantRows);
   for (const founderId of founderArtistIds) {
     premiumKinds.set(founderId, new Set<PremiumKind>(["artist_premium", "host_premium"]));
   }
@@ -4985,6 +5092,27 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         startsAt: g.startsAt.toISOString(),
         endsAt: g.endsAt.toISOString(),
         status: g.status,
+        createdAt: g.createdAt.toISOString(),
+      }));
+    })(),
+    // Founder gifts get the same privacy as free host months: the
+    // founder sees every gift, an artist sees only their own, and
+    // nobody else sees any.
+    founderGrants: (() => {
+      const visibleGifts = viewerIsFounder
+        ? founderGrantRows
+        : viewerArtistId != null
+          ? founderGrantRows.filter((g) => g.artistId === viewerArtistId)
+          : [];
+      return visibleGifts.map((g) => ({
+        id: g.id,
+        artistId: g.artistId,
+        artistName: artistName.get(g.artistId) ?? "Unknown artist",
+        kind: g.kind,
+        startsAt: g.startsAt.toISOString(),
+        endsAt: g.endsAt.toISOString(),
+        revokedAt: g.revokedAt ? g.revokedAt.toISOString() : null,
+        live: founderGrantIsLive(g),
         createdAt: g.createdAt.toISOString(),
       }));
     })(),
@@ -6787,6 +6915,10 @@ export const Actions = {
       if (freeGrants.some((g) => g.status === "active" && g.endsAt > new Date())) {
         throw new Error("Your station is free this month — the Host plan starts after your free month ends.");
       }
+      // A founder gift of hosting runs the same way — free this month.
+      if (await hasLiveFounderGrant(db, args.artistId, "host")) {
+        throw new Error("Your station is free this month — a gift from the founder. The Host plan can start after the gift month ends.");
+      }
       // If there's already a live subscription for this artist, return it instead of duplicating.
       const existing = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, args.artistId));
       const live = existing.find((h) => h.status !== "cancelled");
@@ -7252,7 +7384,8 @@ export const Actions = {
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
-      if (premiumKindsFromRows(subRows, args.artistId).size === 0 && artist[0]?.isFounder !== 1) {
+      const giftRows = await founderGrantsFor(db, args.artistId);
+      if (premiumKindsFromRows(subRows, args.artistId, giftRows).size === 0 && artist[0]?.isFounder !== 1) {
         throw new Error("Spot reels ride a Premium — turn on Artist Premium or Host Premium from your Pimp My Room tab first.");
       }
       const mine = await db.select().from(schema.premiumSpotReels).where(eq(schema.premiumSpotReels.artistId, args.artistId));
@@ -7343,7 +7476,8 @@ export const Actions = {
         if (!rows[0] || rows[0].artistId !== artistId) throw new Error("That's not your reel — a spot can only crown your own reels.");
       }
       const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
-      const activeKinds = premiumKindsFromRows(subRows, artistId);
+      const giftRows = await founderGrantsFor(db, artistId);
+      const activeKinds = premiumKindsFromRows(subRows, artistId, giftRows);
       if (activeKinds.size === 0) {
         // Founder comp: no subscription rows — both doors are his.
         const me = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
@@ -7622,6 +7756,10 @@ export const Actions = {
       if (grants.some((g) => g.status === "active" && g.endsAt > now)) {
         throw new Error("That artist already has a free month running.");
       }
+      // A founder gift of hosting is a free month running, too.
+      if (await hasLiveFounderGrant(db, args.artistId, "host")) {
+        throw new Error("That artist already has a free month running.");
+      }
       const endsAt = new Date(now.getTime() + FREE_MONTH_DAYS * 24 * 60 * 60 * 1000);
       const [row] = await db
         .insert(schema.hostFreeMonths)
@@ -7661,6 +7799,108 @@ export const Actions = {
       if (!(await artistKeepsHosting(db, grant.artistId))) {
         await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, grant.artistId));
         await endLiveForArtist(db, grant.artistId);
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  grantGift: defineAction({
+    description: "Founder-only: gifts one artist one free month — hosting, Artist Premium, or Host Premium. No charge, no Stripe, no subscription row: the gift folds into the same host/premium reads as a paid plan, so the plan simply reads as on for a month. Boost drops land once per gift, like a paid activation. Only the platform owner can give one.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      kind: z.enum(["host", "artist_premium", "host_premium"]),
+    }),
+    response: z.object({ id: z.number(), endsAt: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const founder = await requireFounder(ctx);
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (artist.isFounder === 1) throw new Error("You're the founder — everything is already yours, free.");
+      const grants = await founderGrantsFor(db, args.artistId);
+      const now = new Date();
+      if (grants.some((g) => g.kind === args.kind && founderGrantIsLive(g, now))) {
+        throw new Error("They already have it — that gift is still running.");
+      }
+      if (args.kind === "host") {
+        // Any open hosting door — a paid row, a battle-prize free
+        // month, a Host Premium either way — means the gift would
+        // double up. Refuse it plainly.
+        const freeMonths = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
+        if (freeMonths.some((g) => g.status === "active" && g.endsAt > now)) {
+          throw new Error("They already have hosting — a free month is already running.");
+        }
+        if (await artistKeepsHosting(db, args.artistId)) {
+          throw new Error("They already have hosting.");
+        }
+      } else {
+        const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
+        if (premiumKindsFromRows(subRows, args.artistId, grants).has(args.kind)) {
+          throw new Error(args.kind === "artist_premium" ? "They already have Artist Premium." : "They already have Host Premium.");
+        }
+      }
+      const endsAt = new Date(now);
+      endsAt.setMonth(endsAt.getMonth() + 1);
+      const [row] = await db
+        .insert(schema.founderGrants)
+        .values({
+          artistId: args.artistId,
+          grantedByUserId: founder.id,
+          kind: args.kind,
+          startsAt: now,
+          endsAt,
+        })
+        .returning();
+      if (!row) throw new Error("grantGift: insert returned no rows");
+      if (args.kind === "host") {
+        // The same turn-on as every hosting door: badge, station,
+        // the once-ever 5 free host boosts.
+        await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, args.artistId));
+        await grantHostFreeBoosts(db, args.artistId);
+        await ensurePrimaryStationFor(db, args.artistId);
+      } else {
+        // The premium monthly drop, exactly once for this gift:
+        // 5 free boosts + 1 reel spot credit, ledgered under the
+        // gift's own key so nothing can double it. Taking the gift
+        // back later never claws the drop back.
+        await grantPremiumDrop(db, { id: 0, artistId: args.artistId, kind: args.kind }, `gift:${row.id}`);
+      }
+      ctx.invalidateQueries();
+      return { id: row.id, endsAt: row.endsAt.toISOString() };
+    },
+  }),
+
+  revokeGift: defineAction({
+    description: "Founder-only: takes back one live founder gift (a host month or a premium month) from one artist. The plan turns off unless the artist holds the same door another way; drops already granted stay granted. Only the platform owner can take one back.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      kind: z.enum(["host", "artist_premium", "host_premium"]),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      await requireFounder(ctx);
+      const grants = await founderGrantsFor(db, args.artistId);
+      const now = new Date();
+      const live = grants.find((g) => g.kind === args.kind && founderGrantIsLive(g, now));
+      if (!live) throw new Error("There's no live gift of that kind to take back.");
+      await db.update(schema.founderGrants).set({ revokedAt: now }).where(eq(schema.founderGrants.id, live.id));
+      // Whatever kind was taken back, the badge check runs the same
+      // way every hosting take-away runs it: the badge only comes
+      // off if no hosting door of their own stays open — a Host
+      // plan, a Host Premium (paid or gifted), another gift, a
+      // free month. (A Host Premium gift revoked last can strand a
+      // badge a host gift stamped on, so this is not host-kind-only.)
+      const freeMonths = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
+      const freeLive = freeMonths.some((g) => g.status === "active" && g.endsAt > now);
+      if (!freeLive && !(await artistKeepsHosting(db, args.artistId))) {
+        const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+        if (artistRows[0]?.isHost === 1) {
+          await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, args.artistId));
+          await endLiveForArtist(db, args.artistId);
+        }
       }
       ctx.invalidateQueries();
       return { ok: true };
@@ -10754,7 +10994,10 @@ export const Actions = {
       const premiumRows = artistIds.length
         ? await db.select().from(schema.premiumSubscriptions).where(inArray(schema.premiumSubscriptions.artistId, artistIds))
         : [];
-      const premiumByArtist = premiumKindsByArtist(premiumRows);
+      const giftRows = artistIds.length
+        ? await db.select().from(schema.founderGrants).where(inArray(schema.founderGrants.artistId, artistIds))
+        : [];
+      const premiumByArtist = premiumKindsByArtist(premiumRows, giftRows);
       // Reel posts: the video is the reel's own blob, served only
       // while the owner's shelf is active. A lapsed shelf (or a reel
       // that no longer exists) reads as a removed post — and comes
@@ -11237,6 +11480,7 @@ export const Actions = {
         await db.delete(schema.stations).where(eq(schema.stations.hostArtistId, artistId));
         await db.update(schema.artists).set({ coHostArtistId: null }).where(eq(schema.artists.coHostArtistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
+        await db.delete(schema.founderGrants).where(eq(schema.founderGrants.artistId, artistId));
         await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));
         await db.delete(schema.artistSpotlights).where(eq(schema.artistSpotlights.artistId, artistId));
@@ -11245,6 +11489,7 @@ export const Actions = {
         await db.delete(schema.artistPhotos).where(eq(schema.artistPhotos.artistId, artistId));
       }
       await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.grantedByUserId, user.id));
+      await db.delete(schema.founderGrants).where(eq(schema.founderGrants.grantedByUserId, user.id));
       await db.delete(schema.hostInvites).where(eq(schema.hostInvites.invitedByUserId, user.id));
 
       // Host station: sessions, queue, chat, listeners, requests.

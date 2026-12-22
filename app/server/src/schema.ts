@@ -155,6 +155,33 @@ export const hostFreeMonths = sqliteTable("host_free_months", {
     .$defaultFn(() => new Date()),
 });
 
+// Founder gifts (White, 2026-12-21): the founder taps a button on any
+// artist's profile and gifts them one free month — of hosting ('host'),
+// of Artist Premium ('artist_premium'), or of Host Premium
+// ('host_premium'). A gift is live while revokedAt is null and the
+// month hasn't run out (now < endsAt); the founder can take it back
+// anytime (revokedAt is stamped, the row stays as the record). Gifts
+// never touch Stripe and never create subscription rows — every host
+// and premium read folds a live gift in exactly like a paid row, so
+// the gift simply reads as the plan being ON for a month. Distinct
+// from host_free_months above: that table is the older battle-prize
+// free month (5 wins in a row) which rolls onto the paid Host plan at
+// expiry; a founder 'host' gift just ends.
+export const founderGrants = sqliteTable("founder_grants", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  grantedByUserId: integer("granted_by_user_id").notNull(),
+  kind: text("kind", { enum: ["host", "artist_premium", "host_premium"] })
+    .notNull()
+    .default("host"),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+  endsAt: integer("ends_at", { mode: "timestamp_ms" }).notNull(),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 // Founder invitations to become a host (White, 2026-12-20): the founder
 // taps "Invite to host" on an artist's profile and the artist sees the
 // invite on their own profile. 'pending' until the artist answers it —

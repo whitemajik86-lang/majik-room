@@ -115,6 +115,7 @@ type FrontHighlight = NonNullable<Platform["frontHighlight"]>;
 type FrontPremiumSpot = NonNullable<Platform["frontPremiumSpot"]>;
 type MyHighlight = Platform["myHighlights"][number];
 type FreeHostMonth = Platform["freeHostMonths"][number];
+type FounderGrant = Platform["founderGrants"][number];
 type HostInvite = Platform["hostInvites"][number];
 type HostWatchdogItem = Platform["hostWatchdog"][number];
 type Spotlight = NonNullable<Platform["spotlight"]>;
@@ -3145,7 +3146,7 @@ function PlatformRules() {
     {
       icon: <Swords size={20} />,
       title: tr("Battle of the Songs"),
-      body: tr("First song to 10 votes wins and stays champion — and the next battle starts right away, so a battle is always running. The day's most-voted fight runs as Battle of the Day in the Battles tab. The winner takes the Crown Board, a day in the Latest Crown line and Auto DJ priority, and the fans who called it get named. Win 5 battles in a row and you get a free host month, granted by the founder."),
+      body: tr("First song to 10 votes wins and stays champion — and the next battle starts right away, so a battle is always running. The day's most-voted fight runs as Battle of the Day in the Battles tab. The winner takes the Crown Board, a day in the Latest Crown line and Auto DJ priority, and the fans who called it get named. Win 5 battles in a row and you get a free host month, granted by the founder. The founder can gift a free host month or a premium to any artist, by hand — his call."),
     },
     {
       icon: <User size={20} />,
@@ -5715,6 +5716,74 @@ function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs, isOwner }
   );
 }
 
+// Founder gift door (White, 2026-12-21): on any artist's profile the
+// founder can hand that artist a free month — hosting, Artist
+// Premium, or Host Premium — and take it back from the same door.
+// One tap each way: giving is reversible, and taking back just
+// reverses the gift, so neither side needs a confirm. Only the
+// founder ever sees this section, and never on his own profile.
+function FounderGiftSection({ data, artist }: { data: Platform; artist: Artist }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["platform"] });
+  const give = useMutation({
+    mutationFn: (kind: "host" | "artist_premium" | "host_premium") => api.grantGift({ artistId: artist.id, kind }),
+    onSuccess: () => { setError(""); invalidate(); },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't give that gift.")),
+  });
+  const takeBack = useMutation({
+    mutationFn: (kind: "host" | "artist_premium" | "host_premium") => api.revokeGift({ artistId: artist.id, kind }),
+    onSuccess: () => { setError(""); invalidate(); },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't take that gift back.")),
+  });
+  const gifts = data.founderGrants.filter((g) => g.artistId === artist.id);
+  const rows: { kind: "host" | "artist_premium" | "host_premium"; giveLabel: string; held: boolean }[] = [
+    { kind: "host", giveLabel: tr("Give a free host month"), held: artist.isHost },
+    { kind: "artist_premium", giveLabel: tr("Give Artist Premium — free month"), held: artist.isArtistPremium },
+    { kind: "host_premium", giveLabel: tr("Give Host Premium — free month"), held: artist.isHostPremium },
+  ];
+  return (
+    <div className="mt-4 p-4">
+      <h3 className="font-display text-base">{tr("FOUNDER — GIVE A GIFT")}</h3>
+      <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("A free month, on you — no charge, no Stripe. It runs one month from the tap, and you can take it back anytime. Only you see this door.")}</p>
+      <ul className="mt-3 space-y-2">
+        {rows.map((row) => {
+          const gift = gifts.find((g) => g.kind === row.kind && g.live) ?? null;
+          return (
+            <li key={row.kind} className="flex flex-wrap items-center gap-2">
+              {gift ? (
+                <>
+                  <span className="text-sm font-semibold">{tr("Gifted until {a}", { a: new Date(gift.endsAt).toLocaleDateString(currentLocale(), { month: "long", day: "numeric", year: "numeric" }) })}</span>
+                  <button
+                    type="button"
+                    disabled={takeBack.isPending}
+                    onClick={() => takeBack.mutate(row.kind)}
+                    className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                  >
+                    {takeBack.isPending ? tr("Taking back…") : tr("Take back")}
+                  </button>
+                </>
+              ) : row.held ? (
+                <span className="inline-flex min-h-11 items-center text-sm text-[var(--dim)]">{tr("They already have it")}</span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={give.isPending}
+                  onClick={() => give.mutate(row.kind)}
+                  className="inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                >
+                  <Gift size={16} /> {give.isPending ? tr("Giving…") : row.giveLabel}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+    </div>
+  );
+}
+
 function ProfileView({
   data,
   focusArtistId,
@@ -6207,6 +6276,10 @@ function ProfileView({
         })}
       </div>
 
+      {viewerIsFounder && !isOwnProfile && (
+        <FounderGiftSection data={data} artist={artist} />
+      )}
+
       {isOwnProfile && pendingInvite && !artist.isHost && (
         <div className="mt-4 p-4">
           <h3 className="font-display text-base">{tr("{a} invited you to become a host", { a: founderName })}</h3>
@@ -6547,6 +6620,7 @@ function ProfileView({
           subscriptions={data.premiumSubscriptions}
           hostSubscriptions={data.hostSubscriptions}
           myPremium={data.myPremium}
+          founderGrants={data.founderGrants}
           myPimpRoom={data.myPimpRoom}
           shelfReels={data.reels.filter((r) => r.artistId === artist.id)}
           spotReels={data.premiumSpotReels}
@@ -7194,7 +7268,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
   );
 }
 
-function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmail, freeBoostsBalance = 0 }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null; viewerEmail?: string; freeBoostsBalance?: number }) {
+function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant, viewerEmail, freeBoostsBalance = 0 }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null; giftGrant?: FounderGrant | null; viewerEmail?: string; freeBoostsBalance?: number }) {
   const queryClient = useQueryClient();
   const [subscriberName, setSubscriberName] = useState(artist.name);
   const [email, setEmail] = useState(viewerEmail ?? "");
@@ -7262,6 +7336,18 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, viewerEmai
         ) : (
           <button type="button" disabled={cancel.isPending} onClick={() => setConfirmCancelId(liveSub.id)} className="mt-3 inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold disabled:opacity-50">{tr("Cancel host plan")}</button>
         ))}
+      </div>
+    );
+  }
+
+  if (giftGrant && !freeGrant) {
+    const giftEnds = new Date(giftGrant.endsAt).toLocaleDateString(currentLocale(), { month: "long", day: "numeric", year: "numeric" });
+    return (
+      <div className="mt-4 p-4">
+        <h3 className="font-display text-base">{tr("FREE HOST MONTH")}</h3>
+        {freeBoostsLine}
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Gifted by the founder until")} {giftEnds}{tr(" — your station is on, no charge. When the month ends, hosting turns off unless you start the")} {price}/month Host plan. {tr("There is no paid plan to cancel here — only the founder can take the gift back early.")}</p>
+        {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
       </div>
     );
   }
@@ -7571,6 +7657,7 @@ function PimpMyRoomForm({
   subscriptions,
   hostSubscriptions,
   myPremium,
+  founderGrants,
   myPimpRoom,
   shelfReels,
   spotReels,
@@ -7583,6 +7670,7 @@ function PimpMyRoomForm({
   subscriptions: PremiumSub[];
   hostSubscriptions: HostSub[];
   myPremium: Platform["myPremium"];
+  founderGrants: FounderGrant[];
   myPimpRoom: Platform["myPimpRoom"];
   shelfReels: Reel[];
   spotReels: PremiumSpotReel[];
@@ -7728,6 +7816,10 @@ function PimpMyRoomForm({
     const sub = isArtist ? artistSub : hostSub;
     const active = isArtist ? artistActive : hostActive;
     const price = money(plan.priceCents);
+    // A founder gift of this kind: the premium is on with no
+    // subscription row behind it — the card says who it's from and
+    // when it ends instead of pitching a subscribe.
+    const gift = founderGrants.find((g) => g.artistId === artist.id && g.kind === kind && g.live) ?? null;
     return (
       <div className="mt-4 p-4">
         <h4 className="font-display text-base">{isArtist ? tr("ARTIST PREMIUM") : tr("HOST PREMIUM")} — {founderComp ? tr("FOUNDER — FREE") : `${price}/MO`}</h4>
@@ -7761,6 +7853,13 @@ function PimpMyRoomForm({
             {isArtist && (
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Your setup, banked boosts and spot credits stay saved — renew and everything comes right back.")}</p>
             )}
+          </>
+        ) : gift ? (
+          <>
+            <p className="mt-2 text-sm font-semibold" role="status">
+              {tr("Gifted by the founder until {a} — on, no charge.", { a: new Date(gift.endsAt).toLocaleDateString(currentLocale(), { month: "long", day: "numeric", year: "numeric" }) })}
+            </p>
+            <p className="mt-1 text-xs text-[var(--dim)]">{tr("When the month ends it turns off unless you start it yourself — your setup, banked boosts and spot credits stay saved either way.")}</p>
           </>
         ) : (
           <>
@@ -8840,10 +8939,11 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
 function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; artist: Artist; onGoLive: () => void; viewerEmail?: string }) {
   const boosts = data.boosts.filter((b) => b.hostArtistId === artist.id);
   const freeGrant = data.freeHostMonths.find((g) => g.artistId === artist.id && g.status === "active") ?? null;
+  const giftGrant = data.founderGrants.find((g) => g.artistId === artist.id && g.kind === "host" && g.live) ?? null;
   if (!artist.isHost) {
     return (
       <>
-        <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
+        <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
       </>
     );
   }
@@ -8859,7 +8959,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
           host plan card directly below (BecomeHostForm) already
           states the balance — it was said twice in this intro. */}
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
-      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
+      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={data.artists} stations={data.stations} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
