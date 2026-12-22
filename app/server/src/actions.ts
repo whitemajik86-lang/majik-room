@@ -92,9 +92,13 @@ const BATTLE_VOTE_GOAL = 10;
 const CROWN_WINDOW_MS = 24 * 60 * 60 * 1000;
 const CROWN_BOARD_LIMIT = 20;
 const CALLED_IT_DISPLAY_LIMIT = 30;
-// Live presence: a tuned-in listener heartbeats every ~20s; a listener counts
+// Live presence: a tuned-in listener heartbeats every ~10s; a listener counts
 // as "listening now" while their last heartbeat is inside this window.
-const LIVE_LISTENER_WINDOW_MS = 90_000;
+// The window is ~30s so a listener who leaves without checking out
+// (tab closed, app killed) clears from the count within about half a
+// minute, while a present listener's 10s heartbeat lands three beats
+// inside the window — one slow beat never flickers them out.
+const LIVE_LISTENER_WINDOW_MS = 30_000;
 // Host watchdog: a submission or boost still unplayed this long after
 // it reached a host lands on the founder's watchdog list in the Live
 // tab. One place to change the threshold.
@@ -1504,7 +1508,11 @@ const platformResponse = z.object({
     .nullable(),
   // Fire / Cold weekly charts (current week, Mon-Sun Chicago) plus
   // last week's coldest song while its free 24-hour all-hosts boost
-  // is running, and last week's hottest badge holder.
+  // is running. hottestOfWeek is THIS week's leader, computed from
+  // the same ratings as the hottest chart (null while the week has
+  // no fire ratings); reigningHottest is last week's winner wearing
+  // the badge this week — a different window, kept in its own field
+  // so the two can never be labeled as the same week.
   weeklyCharts: z.object({
     weekKey: z.string(),
     hottest: z.array(weeklyRatingChartOut),
@@ -1521,6 +1529,14 @@ const platformResponse = z.object({
       })
       .nullable(),
     hottestOfWeek: z
+      .object({
+        trackId: z.number(),
+        title: z.string(),
+        artistId: z.number(),
+        artistName: z.string(),
+      })
+      .nullable(),
+    reigningHottest: z
       .object({
         trackId: z.number(),
         title: z.string(),
@@ -3582,13 +3598,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     net: t.weeklyFire - t.weeklyCold,
   });
   const weeklyRated = tracks.filter((t) => !t.profileOnly && (t.weeklyFire > 0 || t.weeklyCold > 0));
+  const hottestEntries = weeklyRated
+    .filter((t) => t.weeklyFire > 0)
+    .sort((a, b) => b.weeklyFire - a.weeklyFire || (b.weeklyFire - b.weeklyCold) - (a.weeklyFire - a.weeklyCold) || b.plays - a.plays || a.id - b.id)
+    .slice(0, 5)
+    .map(weeklyChartEntry);
   const weeklyCharts: z.infer<typeof platformResponse>["weeklyCharts"] = {
     weekKey: ratingWeekKey,
-    hottest: weeklyRated
-      .filter((t) => t.weeklyFire > 0)
-      .sort((a, b) => b.weeklyFire - a.weeklyFire || (b.weeklyFire - b.weeklyCold) - (a.weeklyFire - a.weeklyCold) || b.plays - a.plays || a.id - b.id)
-      .slice(0, 5)
-      .map(weeklyChartEntry),
+    hottest: hottestEntries,
     coldest: weeklyRated
       .filter((t) => t.weeklyCold > 0)
       .sort((a, b) => b.weeklyCold - a.weeklyCold || (a.weeklyFire - a.weeklyCold) - (b.weeklyFire - b.weeklyCold) || b.plays - a.plays || a.id - b.id)
@@ -3608,7 +3625,19 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         endsAt: activeColdestBoost.endsAt.toISOString(),
       };
     })(),
-    hottestOfWeek: (() => {
+    // This week's leader — the head of the SAME chart computed
+    // above, so the leader line and the chart can never disagree.
+    // Null while this week has no fire ratings: the section then
+    // falls back to the reigning winner, labeled as last week's.
+    hottestOfWeek: hottestEntries[0]
+      ? {
+          trackId: hottestEntries[0].trackId,
+          title: hottestEntries[0].title,
+          artistId: hottestEntries[0].artistId,
+          artistName: hottestEntries[0].artistName,
+        }
+      : null,
+    reigningHottest: (() => {
       if (!activeHottest) return null;
       const t = tracks.find((x) => x.id === activeHottest.trackId);
       if (!t) return null;

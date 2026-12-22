@@ -2441,12 +2441,6 @@ export function App() {
           />
         </div>
       )}
-      {!authView && tab === "listen" && !viewer && (data || platform.error) && (
-        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
-        </div>
-      )}
-
       {!authView && tab === "listen" && (
         <section aria-label={tr("Welcome to The Majik Room")} className="relative overflow-hidden border-b-2 ">
           <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
@@ -2469,6 +2463,15 @@ export function App() {
             )}
           </div>
         </section>
+      )}
+
+      {/* The hero speaks first; the join form sits under it
+          (White, 2026-12-21 — the form used to open the page and
+          push the hero down). */}
+      {!authView && tab === "listen" && !viewer && (data || platform.error) && (
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
+        </div>
       )}
 
       {!authView && tab === "listen" && !platform.isPending && (
@@ -2512,6 +2515,14 @@ export function App() {
           <PremiumSpotSection
             spot={data.frontPremiumSpot}
             lineCount={data.premiumSpotLineCount}
+            onSeeArtist={(artistId) => openProfile(artistId)}
+          />
+        )}
+
+        {!authView && tab === "listen" && data && (
+          <FeaturedReelShelfSection
+            reels={data.reels}
+            artists={data.artists}
             onSeeArtist={(artistId) => openProfile(artistId)}
           />
         )}
@@ -2693,14 +2704,6 @@ export function App() {
         )}
 
 
-        {!authView && tab === "listen" && (
-        <footer className="border-t pt-3 pb-2">
-          <p className="flex items-start gap-2 text-xs text-[var(--dim)]">
-            <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
-            <span><span className="font-bold text-[var(--text)]">{tr("No copyrighted music allowed.")}</span>{" "}{tr("Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.")}</span>
-          </p>
-        </footer>
-        )}
       </main>
 
       {loginOpen && (
@@ -3080,7 +3083,7 @@ function AiMusicSign() {
 }
 
 function PlatformRules() {
-  const rules: { icon: ReactNode; title: string; body: string }[] = [
+  const rules: { icon: ReactNode; title: string; body: string | string[] }[] = [
     {
       icon: <Headphones size={20} />,
       title: tr("Everyone can listen — free"),
@@ -3097,7 +3100,22 @@ function PlatformRules() {
       // grid used to stack five overlapping money rules).
       icon: <BadgeDollarSign size={20} />,
       title: tr("What things cost — every door, once"),
-      body: tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks. Access to go live is granted upon successful payment of the host subscription. Artist Premium — $2.99/month. Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations). Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings. If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe. Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled. Premium lives on your profile, in the Pimp My Room tab. Reel Shelf — $10/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge. Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line. Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
+      // One door per line (White, 2026-12-21 — this body used to be
+      // one giant paragraph). Same words, same prices, nothing
+      // added or dropped; each line renders as its own line below.
+      body: [
+        tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks."),
+        tr("Access to go live is granted upon successful payment of the host subscription."),
+        tr("Artist Premium — $2.99/month."),
+        tr("Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
+        tr("Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings."),
+        tr("If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe."),
+        tr("Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled."),
+        tr("Premium lives on your profile, in the Pimp My Room tab."),
+        tr("Reel Shelf — $10/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge."),
+        tr("Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line."),
+        tr("Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
+      ],
     },
     {
       icon: <Users size={20} />,
@@ -3146,7 +3164,15 @@ function PlatformRules() {
               {rule.icon}
               <span className="font-display text-base text-[var(--text)]">{rule.title}</span>
             </p>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#e8d9cf]">{rule.body}</p>
+            {Array.isArray(rule.body) ? (
+              <div className="mt-1.5 space-y-1.5">
+                {rule.body.map((line, i) => (
+                  <p key={i} className="text-sm leading-relaxed text-[#e8d9cf]">{line}</p>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-sm leading-relaxed text-[#e8d9cf]">{rule.body}</p>
+            )}
           </div>
         ))}
       </div>
@@ -3401,6 +3427,82 @@ function BattleOfTheDaySection({
   );
 }
 
+// Featured Reel Shelf (White, 2026-12-21): the front page carries
+// the reels that are up on live shelves right now. The payload only
+// ever sends reels whose owner's shelf is live, so this shelf is
+// exactly what's on the artists' shelves — and while no artist has
+// a reel up anywhere, it says so plainly instead of vanishing, so
+// the door is always findable.
+function FeaturedReelShelfSection({
+  reels,
+  artists,
+  onSeeArtist,
+}: {
+  reels: Reel[];
+  artists: Artist[];
+  onSeeArtist: (artistId: number) => void;
+}) {
+  const artistById = new Map(artists.map((a) => [a.id, a]));
+  const nameOf = (artistId: number) => artistById.get(artistId)?.name ?? tr("Unknown artist");
+  return (
+    <section aria-label={tr("Featured reel shelf")} className="pt-6">
+      <LiveSection
+        id="featured-reel-shelf"
+        title={tr("FEATURED REEL SHELF")}
+        icon={<Video size={20} className="shrink-0 text-[var(--accent)]" />}
+        titleClassName="font-display text-xl sm:text-2xl"
+      >
+        {reels.length === 0 ? (
+          <p className="mt-2 text-sm text-[var(--dim)]">{tr("No reels up yet — the first reel an artist puts on their Reel Shelf shows up right here.")}</p>
+        ) : (
+          <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+            {reels.map((reel, reelIndex) => (
+              <li key={reel.id} className="relative">
+                <button
+                  type="button"
+                  aria-label={tr("Watch reel by {a}, {b}", { a: nameOf(reel.artistId), b: fmtTime(reel.durationSec) })}
+                  onClick={() =>
+                    openMedia(
+                      reels.map((r) => ({
+                        kind: "video" as const,
+                        src: r.videoUrl,
+                        label: tr("Reel by {a}", { a: nameOf(r.artistId) }),
+                        targetType: "reel" as const,
+                        targetKey: String(r.id),
+                        ownerArtistId: r.artistId,
+                      })),
+                      reelIndex,
+                    )
+                  }
+                  className="block w-full cursor-pointer"
+                >
+                  <video
+                    src={reel.videoUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    aria-hidden="true"
+                    className="pointer-events-none aspect-[3/4] w-full rounded bg-black object-contain"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSeeArtist(reel.artistId)}
+                  aria-label={tr("Open {a}'s profile", { a: nameOf(reel.artistId) })}
+                  className="mt-1 block min-h-11 break-words py-1 text-left text-xs font-semibold text-[var(--accent)]"
+                >
+                  {nameOf(reel.artistId)}
+                </button>
+                <p className="text-xs text-[var(--dim)]">{fmtTime(reel.durationSec)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </LiveSection>
+    </section>
+  );
+}
+
 // Artist Spotlight Fridays: the founder's weekly pick, featured on the
 // front page under the rules. Only renders when a spotlight is live
 // (the server withholds scheduled picks from guests). Same shrinking
@@ -3429,36 +3531,44 @@ function ArtistSpotlightSection({
         titleClassName="font-display text-xl sm:text-2xl"
       >
         <p className="text-[13px] text-[var(--dim)]">{tr("Picked by White Majik — one artist, every Friday.")}</p>
+        {/* Stacked, not squeezed (White, 2026-12-21): the words used
+            to share one flex row with the avatar and both buttons,
+            so the name/track/genre crushed beside the circle and the
+            genre orphaned onto its own line. Now: avatar + name on
+            one row, featured track and genre on their own full-width
+            lines under it, buttons on their own row. */}
         <div className="mt-4 grid grid-cols-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-3 px-1 py-3">
-            <img src={spotlight.avatarUrl ?? defaultAvatar} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
-            <span className="min-w-0 flex-1">
-              <span className="flex flex-wrap items-center gap-1.5">
+          <div className="min-w-0 px-1 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <img src={spotlight.avatarUrl ?? defaultAvatar} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent)]" />
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span className="min-w-0 break-words text-lg font-bold">{spotlight.artistName}</span>
                 {spotlight.isHost && <span className="shrink-0  text-[11px] font-bold text-[var(--accent)]">{tr("HOST")}</span>}
               </span>
-              <span className="mt-0.5 block break-words text-sm text-[#e8d9cf]">
-                {tr("Featured track:")} <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
-              </span>
-              {spotlight.genre && <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">{tr(spotlight.genre)}</span>}
+            </div>
+            <span className="mt-2 block break-words text-sm text-[#e8d9cf]">
+              {tr("Featured track:")} <span className="font-semibold text-[var(--text)]">{spotlight.trackTitle}</span>
             </span>
-            {track && (
+            {spotlight.genre && <span className="mt-0.5 block break-words text-xs leading-relaxed text-[var(--dim)]">{tr(spotlight.genre)}</span>}
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              {track && (
+                <button
+                  type="button"
+                  aria-label={isCurrent && playing ? tr("Pause {a}", { a: spotlight.trackTitle }) : tr("Play {a}", { a: spotlight.trackTitle })}
+                  onClick={() => onPlay(track)}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+                >
+                  {isCurrent && playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />} {isCurrent && playing ? tr("Pause") : tr("Play")}
+                </button>
+              )}
               <button
                 type="button"
-                aria-label={isCurrent && playing ? tr("Pause {a}", { a: spotlight.trackTitle }) : tr("Play {a}", { a: spotlight.trackTitle })}
-                onClick={() => onPlay(track)}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+                onClick={() => onSeeArtist(spotlight.artistId)}
+                aria-label={tr("Open {a}'s profile", { a: spotlight.artistName })}
+                className="inline-flex min-h-11 shrink-0 items-center break-words px-2.5 py-2 text-sm font-semibold"
               >
-                {isCurrent && playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />} {isCurrent && playing ? tr("Pause") : tr("Play")}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onSeeArtist(spotlight.artistId)}
-              aria-label={tr("Open {a}'s profile", { a: spotlight.artistName })}
-              className="inline-flex min-h-11 shrink-0 items-center break-words px-2.5 py-2 text-sm font-semibold"
-            >
-              {tr("View profile")}</button>
+                {tr("View profile")}</button>
+            </div>
           </div>
         </div>
       </LiveSection>
@@ -7367,17 +7477,20 @@ function PimpAssetRow({
 // the preview repaints on the spot, or dials in their own hex below.
 // The row always says what the color PAINTS, in plain words, so
 // nobody has to guess what a picker is for.
-const PIMP_COLOR_SWATCHES: string[] = [
-  "#ff5a1f", // Majik orange
-  "#ff3b30", // red
-  "#ffcc00", // gold
-  "#34c759", // green
-  "#22d3ee", // cyan
-  "#3b82f6", // blue
-  "#a855f7", // purple
-  "#ec4899", // pink
-  "#ffffff", // white
-  "#c9c9d1", // silver
+// Every preset wears its plain color word next to its hex
+// (White, 2026-12-21) — nobody should have to read "#ff5a1f" to
+// know they're picking orange.
+const PIMP_COLOR_SWATCHES: { hex: string; name: string }[] = [
+  { hex: "#ff5a1f", name: "Majik orange" },
+  { hex: "#ff3b30", name: "Red" },
+  { hex: "#ffcc00", name: "Gold" },
+  { hex: "#34c759", name: "Green" },
+  { hex: "#22d3ee", name: "Cyan" },
+  { hex: "#3b82f6", name: "Blue" },
+  { hex: "#a855f7", name: "Purple" },
+  { hex: "#ec4899", name: "Pink" },
+  { hex: "#ffffff", name: "White" },
+  { hex: "#c9c9d1", name: "Silver" },
 ];
 
 function PimpColorRow({
@@ -7400,17 +7513,23 @@ function PimpColorRow({
       {hint && <p className="mt-0.5 text-xs text-[var(--dim)]">{hint}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={label}>
         {PIMP_COLOR_SWATCHES.map((c) => {
-          const picked = current === c;
+          const picked = current === c.hex;
           return (
             <button
-              key={c}
+              key={c.hex}
               type="button"
-              aria-label={tr("Paint it {a}", { a: c })}
+              aria-label={tr("Paint it {a} {b}", { a: tr(c.name), b: c.hex })}
               aria-pressed={picked}
-              onClick={() => onChange(c)}
-              className="h-10 w-10 shrink-0 rounded-full border border-black/50"
-              style={{ backgroundColor: c, boxShadow: picked ? `0 0 0 2px var(--bg), 0 0 0 4.5px ${c}` : undefined }}
-            />
+              onClick={() => onChange(c.hex)}
+              className="flex w-14 shrink-0 flex-col items-center gap-1 py-1"
+            >
+              <span
+                aria-hidden="true"
+                className="h-10 w-10 shrink-0 rounded-full border border-black/50"
+                style={{ backgroundColor: c.hex, boxShadow: picked ? `0 0 0 2px var(--bg), 0 0 0 4.5px ${c.hex}` : undefined }}
+              />
+              <span className={`break-words text-center text-[10px] font-semibold leading-tight ${picked ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}>{tr(c.name)}</span>
+            </button>
           );
         })}
         <button
@@ -8080,10 +8199,13 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
   if (artist.isFounder) {
     // Founder comp (White, 2026-12-21): the shelf is already his,
     // free — no subscription row, no checkout, nothing to cancel.
-    // The same state his Premiums show: held, not sold.
+    // The same state his Premiums show: held, not sold. The
+    // heading doesn't quote the price at him either — the $10/mo
+    // words belong to everyone else's shelf (and stay in THE
+    // RULES); his own tab says the shelf is his, free.
     return (
       <div className="mt-4 p-4">
-        <h3 className="font-display text-base">{tr("YOUR REEL SHELF —")} {price}/MO</h3>
+        <h3 className="font-display text-base">{tr("YOUR REEL SHELF — YOURS, FREE")}</h3>
         <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on — free for the founder, no signup and no charge, ever. Your {a} reel slots are open: post reels from the Photos tab on your profile.", { a: shelfPlan.slots })}</p>
       </div>
     );
@@ -8733,7 +8855,9 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
         <button type="button" onClick={onGoLive} className="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs font-bold text-[#ff5a6e]">
           <RadioTower size={13} />  {tr("Open the Live tab")}</button>
       </div>
-      <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: data.viewer?.freeBoostsBalance ?? 0 })}</p>
+      {/* No "Free boosts left" line here (White, 2026-12-21): the
+          host plan card directly below (BecomeHostForm) already
+          states the balance — it was said twice in this intro. */}
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={data.artists} stations={data.stations} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
@@ -11171,6 +11295,10 @@ function LiveRoom({
 
   // Presence: heartbeat while we're in the room so "listening now" is a real
   // count of people here at this moment — and check out when we leave.
+  // The beat runs every 10s against the server's ~30s presence
+  // window (White, 2026-12-21): three beats land inside the window,
+  // so a present listener never flickers out, while a listener who
+  // vanishes without checking out clears within about 30 seconds.
   useEffect(() => {
     const key = getListenerKey();
     let alive = true;
@@ -11180,7 +11308,7 @@ function LiveRoom({
         .catch(() => {});
     };
     beat();
-    const t = setInterval(beat, 20000);
+    const t = setInterval(beat, 10000);
     return () => {
       alive = false;
       clearInterval(t);
@@ -11334,7 +11462,16 @@ function LiveRoom({
         <img src={pimp.bannerUrl} alt="" className="mt-3 max-h-28 w-full rounded object-cover" />
       )}
 
-      <div className="relative mt-3">
+      {/* Stage frame (White, 2026-12-21): the frame image wraps
+          this panel, so while one is set the panel sits INSIDE the
+          frame's opening on padded ground — the frame's rails land
+          on the padding, never on panel content. Stretched flat
+          over the panel, the rails covered the header row (the
+          Pause control) and the panel's foot. Still pointer-events-
+          none and visual-only; the padding is sized for the frame
+          art family the house ships (rails ≈ 8% of width at the
+          sides, ≈ 14–16% of height head and foot). */}
+      <div className={`relative mt-3 ${pimp?.stageFrameUrl ? "px-[9%] pb-[14%] pt-[12%]" : ""}`}>
       <LiveSection
         id="room-now-playing"
         className="p-3"
@@ -12437,6 +12574,7 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             <div className="mt-3">
               <label htmlFor="buy-name" className="text-sm font-medium">{tr("Your name (optional)")}</label>
               <input id="buy-name" {...FIELDS.buyShopProduct.buyerName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Leave it blank and you'll show as a listener.")}</p>
             </div>
             <div aria-label={tr("Sale split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName} {tr("gets (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
@@ -12581,6 +12719,7 @@ function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabl
             <div className="mt-3">
               <label htmlFor="tip-name" className="text-sm font-medium">{signedIn ? tr("Your name") : tr("Your name (optional)")}</label>
               <input id="tip-name" {...FIELDS.sendTip.tipperName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
+              {!signedIn && <p className="mt-1 text-xs text-[var(--dim)]">{tr("Leave it blank and you'll show as a listener.")}</p>}
             </div>
             <div className="mt-3">
               <label htmlFor="tip-message" className="text-sm font-medium">{tr("Message (optional)")}</label>
@@ -13517,6 +13656,7 @@ function BattleMatchup({
   currentId,
   playing,
   onPlay,
+  hideHeader,
 }: {
   viewerArtistId: number | null;
   guest?: boolean;
@@ -13527,6 +13667,10 @@ function BattleMatchup({
   currentId: number | null;
   playing: boolean;
   onPlay: (t: Track) => void;
+  // Set when the matchup opens inside a slim list row: the row's
+  // own header already says genre / round / votes, so the matchup
+  // must not repeat the same line (White, 2026-12-21).
+  hideHeader?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
@@ -13586,6 +13730,7 @@ function BattleMatchup({
 
   return (
     <div className="border-t pt-4">
+      {!hideHeader && (
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display text-lg">{tr(battle.genre).toUpperCase()}</h3>
         <span className="text-[11px] font-bold text-[var(--dim)]">{tr("ROUND {a}", { a: battle.round })}</span>
@@ -13595,6 +13740,7 @@ function BattleMatchup({
           <span className="text-[11px] font-bold text-[var(--dim)]">{tr("WAITING FOR A CHALLENGER")}</span>
         )}
       </div>
+      )}
 
 
       {decidedInfo && (
@@ -13800,6 +13946,7 @@ function BattleListRow({
           currentId={currentId}
           playing={playing}
           onPlay={onPlay}
+          hideHeader
         />
       )}
     </div>
@@ -13875,6 +14022,17 @@ function BattlesTab({
   // blocks were "way too big, all in your face"); one row open at a
   // time, opening another closes the first.
   const [expandedBattleId, setExpandedBattleId] = useState<number | null>(null);
+  // ONE leader line for the Fire / Cold section, from ONE source:
+  // this week's chart leader while this week has fire ratings
+  // (weeklyCharts.hottestOfWeek is the head of that same chart).
+  // While the week is still empty, the line names last week's
+  // winner instead — labeled LAST WEEK'S, so the two windows can
+  // never collide in the same view again (White, 2026-12-21).
+  const weekLeader = weeklyCharts.hottestOfWeek
+    ? { track: weeklyCharts.hottestOfWeek, thisWeek: true }
+    : weeklyCharts.reigningHottest
+      ? { track: weeklyCharts.reigningHottest, thisWeek: false }
+      : null;
 
   return (
     <section aria-label={tr("Battle of the Songs")} className="pt-4">
@@ -13907,20 +14065,20 @@ function BattlesTab({
 
       <h3 className="font-display mt-8 flex items-center gap-2 text-base"><Flame size={18} className="text-[var(--accent)]" /> {tr("FIRE OR COLD — THIS WEEK")}</h3>
       <p className="mt-1 max-w-2xl text-sm text-[var(--dim)]">{tr("Rate FIRE or COLD while a song plays — in a live queue or anywhere you listen, no account needed. Monday to Sunday, Central time.")}</p>
-      {weeklyCharts.hottestOfWeek && (
+      {weekLeader && (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
           <Flame size={15} className="shrink-0 text-[var(--accent)]" />
-          <span className="word-gaps font-bold text-[var(--accent)]">{tr("HOTTEST OF THE WEEK")}</span>
-          <span className="font-bold">{weeklyCharts.hottestOfWeek.title}</span>
+          <span className="word-gaps font-bold text-[var(--accent)]">{weekLeader.thisWeek ? tr("HOTTEST OF THE WEEK") : tr("LAST WEEK'S HOTTEST")}</span>
+          <span className="font-bold">{weekLeader.track.title}</span>
           <span className="text-[var(--dim)]">{tr("by")}</span>
-          <button type="button" onClick={() => onOpenArtist(weeklyCharts.hottestOfWeek!.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{weeklyCharts.hottestOfWeek.artistName}</button>
+          <button type="button" onClick={() => onOpenArtist(weekLeader.track.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{weekLeader.track.artistName}</button>
         </p>
       )}
       {weeklyCharts.coldestBoost && (
         <div className="mt-3">
           <p className="flex flex-wrap items-center gap-x-2 text-sm">
             <Snowflake size={15} className="shrink-0 text-[#8fd0ff]" />
-            <span className="word-gaps font-bold text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>
+            <span className="word-gaps font-bold text-[#8fd0ff]">{tr("LAST WEEK'S COLDEST — SHOW LOVE")}</span>
             <span className="font-bold">{weeklyCharts.coldestBoost.title}</span>
             <span className="text-[var(--dim)]">{tr("by")}</span>
             <button type="button" onClick={() => onOpenArtist(weeklyCharts.coldestBoost!.artistId)} className="min-h-11 py-1 text-left font-semibold text-[var(--accent)]">{weeklyCharts.coldestBoost.artistName}</button>
@@ -14043,7 +14201,7 @@ function BattlesTab({
 
       <ThinSection title={tr("CROWN BOARD")} icon={<Crown size={18} className="text-[var(--accent)]" />}>
       {crowns.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No crowns yet — the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes takes the first crown and opens this board.")}</p>
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("No crowns won yet — this board keeps the crowns songs take in battle. The first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes in a matchup wins one and opens this board. Until a challenger takes it, each category's sitting champion wears the crown on their profile.")}</p>
       ) : (
         <ol className="mt-3 space-y-2">
           {crowns.map((c) => {
