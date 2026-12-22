@@ -829,6 +829,18 @@ const founderGrantOut = z.object({
   createdAt: z.string(),
 });
 
+// One stored notification from the recipient's own inbox. The words
+// were rendered when the thing happened (a gift's gratitude note
+// carries its until-date), so the read path is a plain list; readAt
+// is null while the bell badge still counts it.
+const notificationOut = z.object({
+  id: z.number(),
+  kind: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+  readAt: z.string().nullable(),
+});
+
 // One founder invitation to become a host. The founder sees every
 // invite; an artist sees only their own; nobody else sees any.
 const hostInviteOut = z.object({
@@ -1475,6 +1487,12 @@ const platformResponse = z.object({
   communityReports: z.array(communityReportOut),
   // Signed-in artist's unread Community Room count for the tab badge.
   communityUnreadCount: z.number(),
+  // The viewer's own stored notifications (newest first) and how many
+  // are still unread, for the bell panel and its badge. Recipient-only
+  // privacy: an artist's rows are sent to that artist alone — never to
+  // the founder, never to other artists, never to guests.
+  notifications: z.array(notificationOut),
+  notificationUnreadCount: z.number(),
   comments: z.array(commentOut),
   follows: z.array(followOut),
   shopProducts: z.array(shopProductOut),
@@ -2001,6 +2019,27 @@ async function founderGrantsFor(db: Db, artistId: number): Promise<FounderGrantR
 async function hasLiveFounderGrant(db: Db, artistId: number, kind: FounderGiftKind): Promise<boolean> {
   const rows = await founderGrantsFor(db, artistId);
   return rows.some((g) => g.kind === kind && founderGrantIsLive(g));
+}
+
+// The gratitude note a founder gift leaves in the recipient's bell
+// (White, 2026-12-21: "The artists will be sent a message showing
+// gratitude with the free month"). The words are rendered once, at
+// grant time, with the gift's until-date baked in — the note is the
+// record of the gift, so a later revoke neither edits nor removes it.
+function founderGiftNotificationBody(kind: FounderGiftKind, endsAt: Date): string {
+  const until = endsAt.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/Chicago",
+  });
+  if (kind === "host") {
+    return `Thank you for being part of The Majik Room. White Majik gifted you a free host month — it's on now, until ${until}.`;
+  }
+  if (kind === "artist_premium") {
+    return `Thank you for being part of The Majik Room. White Majik gifted you Artist Premium for a month — it's on now, until ${until}.`;
+  }
+  return `Thank you for being part of The Majik Room. White Majik gifted you Host Premium for a month — it's on now, until ${until}.`;
 }
 
 // Premium state, mirroring the shelf's read rules exactly: a row
@@ -4698,6 +4737,18 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       communityUnreadCount = unreadRows.length;
     }
   }
+  // The viewer's own notifications for the bell: their rows only,
+  // newest first, unread counted across the whole inbox (not just the
+  // slice the panel shows). Guests and artist-less accounts have none.
+  let notificationRows: (typeof schema.notifications.$inferSelect)[] = [];
+  if (viewerArtistId != null) {
+    notificationRows = await db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.artistId, viewerArtistId))
+      .orderBy(desc(schema.notifications.id));
+  }
+  const notificationUnreadCount = notificationRows.filter((n) => n.readAt == null).length;
   // Founder Review queue: the reported community messages themselves.
   const reportedCommunityMessages = new Map<number, { body: string; artistId: number }>();
   if (viewerIsFounder && communityReportRows.length > 0) {
@@ -4988,6 +5039,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         })
       : [],
     communityUnreadCount,
+    notifications: topByIdDesc(notificationRows, 50).map((n) => ({
+      id: n.id,
+      kind: n.kind,
+      body: n.body,
+      createdAt: n.createdAt.toISOString(),
+      readAt: n.readAt ? n.readAt.toISOString() : null,
+    })),
+    notificationUnreadCount,
     comments: (() => {
       // Newest 200 platform-wide, plus the viewer's own tracks' newest
       // comments so moderation never loses them to the cap.
@@ -7867,6 +7926,14 @@ export const Actions = {
         // back later never claws the drop back.
         await grantPremiumDrop(db, { id: 0, artistId: args.artistId, kind: args.kind }, `gift:${row.id}`);
       }
+      // The gratitude note lands in the recipient's bell — exactly
+      // one per gift, only ever on a successful grant (every refusal
+      // above throws before this point). A revoke never touches it.
+      await db.insert(schema.notifications).values({
+        artistId: args.artistId,
+        kind: "founder_gift",
+        body: founderGiftNotificationBody(args.kind, row.endsAt),
+      });
       ctx.invalidateQueries();
       return { id: row.id, endsAt: row.endsAt.toISOString() };
     },
@@ -11261,6 +11328,27 @@ export const Actions = {
     },
   }),
 
+  markNotificationsRead: defineAction({
+    description: "Marks the signed-in artist's own notifications read up to an id, clearing their bell unread badge. Called when the bell panel opens — the same view-marks-read shape as markCommunityRead.",
+    request: z.object({ upToId: z.number().int().nonnegative() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const myArtistId = requireOwnArtistId(ctx);
+      await db
+        .update(schema.notifications)
+        .set({ readAt: new Date() })
+        .where(
+          and(
+            eq(schema.notifications.artistId, myArtistId),
+            lte(schema.notifications.id, args.upToId),
+            isNull(schema.notifications.readAt),
+          ),
+        );
+      return { ok: true };
+    },
+  }),
+
   setCommunityPin: defineAction({
     description: "Founder-only: sets the pinned welcome at the top of the Community Room.",
     request: z.object({ body: z.string().trim().min(1).max(300) }),
@@ -11481,6 +11569,7 @@ export const Actions = {
         await db.update(schema.artists).set({ coHostArtistId: null }).where(eq(schema.artists.coHostArtistId, artistId));
         await db.delete(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, artistId));
         await db.delete(schema.founderGrants).where(eq(schema.founderGrants.artistId, artistId));
+        await db.delete(schema.notifications).where(eq(schema.notifications.artistId, artistId));
         await db.delete(schema.hostInvites).where(eq(schema.hostInvites.artistId, artistId));
         await db.delete(schema.follows).where(eq(schema.follows.artistId, artistId));
         await db.delete(schema.artistSpotlights).where(eq(schema.artistSpotlights.artistId, artistId));

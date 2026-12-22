@@ -1882,6 +1882,15 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 0
     }
   },
+  "markNotificationsRead": {
+    "upToId": {
+      "name": "upToId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0
+    }
+  },
   "setCommunityPin": {
     "body": {
       "name": "body",

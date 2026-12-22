@@ -182,6 +182,27 @@ export const founderGrants = sqliteTable("founder_grants", {
     .$defaultFn(() => new Date()),
 });
 
+// Notifications (White, 2026-12-21): the platform's one stored inbox.
+// Before this table the bell was computed only — live stations plus
+// the founder's review queue — so nothing could ever be SENT to an
+// artist. A notification is a record of something that happened, with
+// its words rendered at creation time (a gift's until-date is baked
+// in, so taking the gift back later never rewrites or removes the
+// note). read_at is null until the artist opens the bell and
+// markNotificationsRead stamps it — the same read-marker shape as
+// community_reads. Only the recipient's own rows ever leave the
+// server (see loadPlatform); there is no founder-sees-all here.
+export const notifications = sqliteTable("notifications", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  kind: text("kind").notNull().default("founder_gift"),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+});
+
 // Founder invitations to become a host (White, 2026-12-20): the founder
 // taps "Invite to host" on an artist's profile and the artist sees the
 // invite on their own profile. 'pending' until the artist answers it —

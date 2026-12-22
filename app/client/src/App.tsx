@@ -2104,6 +2104,28 @@ export function App() {
     if (!me?.isFounder) return 0;
     return data.reports.filter((r) => r.status === "pending").length + data.communityReports.filter((r) => r.status === "pending").length;
   }, [data, viewer]);
+  // The viewer's own stored notifications ride the same bell: the badge
+  // adds their unread count, the panel lists the notes (newest first),
+  // and opening the panel marks them read — view-marks-read, the same
+  // shape as the Community tab. (The founder's count is always 0 here:
+  // gifts are never granted to the founder.)
+  const myNotifications = viewer ? (data?.notifications ?? []) : [];
+  const notifUnread = viewer ? (data?.notificationUnreadCount ?? 0) : 0;
+  const bellCount = founderPending + notifUnread;
+  const markNotifsRead = useMutation({
+    mutationFn: (upToId: number) => api.markNotificationsRead({ upToId }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform"] }),
+  });
+  const notifMarkedRef = useRef(0);
+  useEffect(() => {
+    if (!bellOpen) return;
+    const newest = myNotifications[0]?.id ?? 0;
+    if (newest > notifMarkedRef.current) {
+      notifMarkedRef.current = newest;
+      markNotifsRead.mutate(newest);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bellOpen, myNotifications]);
   const viewerAvatar = viewer ? (data?.artists.find((a) => a.id === viewer.artistId)?.avatarUrl ?? defaultAvatar) : defaultAvatar;
   const liveArtists = useMemo(() => (data?.artists ?? []).filter((a) => a.isLive), [data]);
 
@@ -2356,13 +2378,27 @@ export function App() {
             <div className="relative">
               <button type="button" onClick={() => { setMenuOpen(false); if (founderPending > 0) { setBellOpen(false); openMyProfile("review"); } else setBellOpen((v) => !v); }} aria-label={founderPending > 0 ? tr("Open Review — reports waiting") : tr("Notifications")} className="relative flex h-9 items-center justify-center gap-1 px-1.5">
                 <Bell size={16} /><span className="hidden text-[11px] font-bold min-[520px]:inline">{tr("Alerts")}</span>
-                {founderPending > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]">{founderPending}</span>
+                {bellCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center px-1 text-[11px] font-bold text-[#ff5a6e]">{bellCount}</span>
                 )}
               </button>
               {bellOpen && (
                 <div className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[85vw] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-2xl">
                   <p className="font-display text-sm">{tr("NOTIFICATIONS")}</p>
+                  {myNotifications.length > 0 && (
+                    <ul className="mt-2 space-y-2">
+                      {myNotifications.map((n) => (
+                        <li key={n.id} className="flex items-start gap-2">
+                          <Gift size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-sm ${n.readAt ? "" : "font-semibold"}`}>{n.body}</span>
+                            <span className="block text-xs text-[var(--dim)]">{new Date(n.createdAt).toLocaleDateString(currentLocale(), { month: "long", day: "numeric", year: "numeric" })}</span>
+                          </span>
+                          {!n.readAt && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#ff5a6e]" />}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {liveArtists.length > 0 ? (
                     <ul className="mt-2 space-y-2">
                       {liveArtists.map((a) => {
@@ -2379,9 +2415,9 @@ export function App() {
                         );
                       })}
                     </ul>
-                  ) : (
+                  ) : myNotifications.length === 0 ? (
                     <p className="mt-2 text-sm text-[var(--dim)]">{tr("No stations live right now.")}</p>
-                  )}
+                  ) : null}
                   {founderPending > 0 && (
                     <button type="button" onClick={() => { setBellOpen(false); openMyProfile("review"); }} className="mt-3 flex min-h-11 w-full items-center px-3 py-2 text-left text-sm font-semibold">
                       <Flag size={14} className="mr-1 inline shrink-0 text-[var(--accent)]" /> {countLabel(founderPending, "{a} report waiting for review — open Review", "{a} reports waiting for review — open Review")}</button>
