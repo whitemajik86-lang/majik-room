@@ -6292,6 +6292,14 @@ function ProfileView({
                   <a href={streamHref(artist.spotifyUrl)} target="_blank" rel="noreferrer" aria-label={tr("Listen to {a} on Spotify", { a: artist.name })} className="inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold">
                     <Music2 size={16} className="text-[var(--accent)]" /> {tr("Spotify")}</a>
                 )}
+                {/* Print Shop is an EXTERNAL door in the profile header
+                    action row, not a profile section: it opens the
+                    Printify storefront in a new browser tab. It lives in
+                    this wrapping row (never in the scrolling subtab row)
+                    so it is visible on every artist's profile, for
+                    owners, artists and guests alike, with no swiping. */}
+                <a href="https://print-your-story.printify.me/" target="_blank" rel="noopener" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold">
+                  <Shirt size={16} className="text-[var(--accent)]" /> {tr("Print Shop")}</a>
                 {canClaim && (
                   <button
                     type="button"
