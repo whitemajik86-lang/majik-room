@@ -8143,7 +8143,7 @@ function PimpMyRoomForm({
           <PimpAssetRow label={tr("Live-room backdrop")} url={room.station.backgroundUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBackground", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBackground" })} />
           <PimpAssetRow label={tr("Station banner art")} url={room.station.bannerUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stationBanner", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stationBanner" })} />
           <PimpAssetRow label={tr("Tip / boost alert graphic")} url={room.station.alertGraphicUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "alertGraphic", file: f })} onRemove={() => deleteAsset.mutate({ slot: "alertGraphic" })} />
-          <PimpAssetRow label={tr("Stage frame — wraps the player area in your live room")} url={room.station.stageFrameUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stageFrame", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stageFrame" })} />
+          <PimpAssetRow label={tr("Stage frame — wraps your whole station in your live room")} url={room.station.stageFrameUrl} accept="image/*" busy={uploadAsset.isPending} onPick={(f) => uploadAsset.mutate({ slot: "stageFrame", file: f })} onRemove={() => deleteAsset.mutate({ slot: "stageFrame" })} />
 
         </div>
         <div className="divide-y divide-[var(--border)]/60">
@@ -11583,7 +11583,21 @@ function LiveRoom({
   return (
     <div
       className="mt-4 p-4"
-      style={pimp?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(pimp.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+      style={{
+        ...(pimp?.backgroundUrl ? { backgroundImage: `linear-gradient(rgba(10,6,18,0.45), rgba(10,6,18,0.72)), url(${JSON.stringify(pimp.backgroundUrl)})`, backgroundSize: "cover", backgroundPosition: "center" } : {}),
+        // Stage frame (White, 2026-12-22): the frame wraps the WHOLE
+        // station — this outer column, header to foot — as a CSS
+        // border-image, so it scales to any room height without
+        // stretching the corners or covering content: the art paints
+        // in the border area, outside the content box, and the center
+        // stays transparent (no fill) so the room shows through.
+        // Slices match the frame art family the house ships (opening
+        // ≈ x 7%→93%, y 15%→82%: top rail ≈15% of image height,
+        // bottom ≈18% — it carries the lettering — sides ≈7% of
+        // width). It used to wrap only the Now Playing panel; White
+        // ordered the whole station framed.
+        ...(pimp?.stageFrameUrl ? { borderStyle: "solid", borderWidth: "40px 24px 48px 24px", borderImageSource: `url(${JSON.stringify(pimp.stageFrameUrl)})`, borderImageSlice: "15% 7% 18% 7%", borderImageRepeat: "stretch" } : {}),
+      }}
     >
       <audio ref={audioRef} preload="auto" className="hidden" />
       {alertVisible && pimp?.alertGraphicUrl && (
@@ -11602,16 +11616,7 @@ function LiveRoom({
         <img src={pimp.bannerUrl} alt="" className="mt-3 max-h-28 w-full rounded object-cover" />
       )}
 
-      {/* Stage frame (White, 2026-12-21): the frame image wraps
-          this panel, so while one is set the panel sits INSIDE the
-          frame's opening on padded ground — the frame's rails land
-          on the padding, never on panel content. Stretched flat
-          over the panel, the rails covered the header row (the
-          Pause control) and the panel's foot. Still pointer-events-
-          none and visual-only; the padding is sized for the frame
-          art family the house ships (rails ≈ 8% of width at the
-          sides, ≈ 14–16% of height head and foot). */}
-      <div className={`relative mt-3 ${pimp?.stageFrameUrl ? "px-[9%] pb-[14%] pt-[12%]" : ""}`}>
+      <div className="mt-3">
       <LiveSection
         id="room-now-playing"
         className="p-3"
@@ -11680,9 +11685,6 @@ function LiveRoom({
         )}
         {currentTrack && <FireColdBar track={currentTrack} voterKey={voterKey} viewerArtistId={viewerArtistId} />}
       </LiveSection>
-      {pimp?.stageFrameUrl && (
-        <img src={pimp.stageFrameUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
-      )}
       </div>
 
       {/* Chat sits directly under Now Playing; queue, submissions and
