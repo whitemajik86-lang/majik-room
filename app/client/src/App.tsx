@@ -8077,6 +8077,18 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
     );
   }
 
+  if (artist.isFounder) {
+    // Founder comp (White, 2026-12-21): the shelf is already his,
+    // free — no subscription row, no checkout, nothing to cancel.
+    // The same state his Premiums show: held, not sold.
+    return (
+      <div className="mt-4 p-4">
+        <h3 className="font-display text-base">{tr("YOUR REEL SHELF —")} {price}/MO</h3>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on — free for the founder, no signup and no charge, ever. Your {a} reel slots are open: post reels from the Photos tab on your profile.", { a: shelfPlan.slots })}</p>
+      </div>
+    );
+  }
+
   if (liveSub) {
     return (
       <div className="mt-4 p-4">
@@ -8932,7 +8944,10 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
   const artistReels = data.reels.filter((r) => r.artistId === artist.id);
   const mySub = isOwner ? (data.reelSubscriptions.find((s) => s.artistId === artist.id) ?? null) : null;
   const myReelCount = mySub?.reelCount ?? artistReels.length;
-  const shelfLive = mySub != null && mySub.status !== "cancelled" && (!data.paymentsEnabled || mySub.status === "active");
+  // The server's word on the shelf (artist.hasActiveShelf) already
+  // counts the founder's free comp — he holds no subscription row,
+  // so his shelf reads live from the flag, never from a row.
+  const shelfLive = artist.hasActiveShelf || (mySub != null && mySub.status !== "cancelled" && (!data.paymentsEnabled || mySub.status === "active"));
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["platform"] });

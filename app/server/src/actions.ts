@@ -585,6 +585,11 @@ const artistOut = z.object({
   isVerified: z.boolean(),
   isArtistPremium: z.boolean(),
   isHostPremium: z.boolean(),
+  // Reel Shelf: the artist's shelf is live right now — a live paid
+  // row, or the founder's free comp (2026-12-21). The profile's
+  // shelf section reads this so the founder sees his shelf as on,
+  // never a paywall, even though he holds no subscription row.
+  hasActiveShelf: z.boolean(),
   pimpProfile: pimpProfileOut.nullable(),
   pimpStation: pimpStationOut.nullable(),
   badges: z.array(badgeOut),
@@ -1911,12 +1916,20 @@ async function artistHasActiveShelf(
   rows?: (typeof schema.reelSubscriptions.$inferSelect)[],
 ): Promise<boolean> {
   const mine = rows ?? (await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, artistId)));
-  return mine.some((r) => r.artistId === artistId && shelfRowIsLive(r));
+  if (mine.some((r) => r.artistId === artistId && shelfRowIsLive(r))) return true;
+  // Founder comp (White, 2026-12-21): the founder's shelf is always
+  // live — no subscription row, no Stripe — exactly like his
+  // premiums, whose checks start from the same isFounder flag.
+  const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  return artistRows[0]?.isFounder === 1;
 }
 
 /** Every artist whose Reel Shelf is live right now — the payload
  *  serves reels only for these artists, so a lapse hides the reels
- *  everywhere at once and a renewal brings them all back. */
+ *  everywhere at once and a renewal brings them all back. The
+ *  founder is always in the set: his shelf is a free comp, computed
+ *  here and never stored as a subscription row, mirroring how
+ *  premiumKindsByArtist's payload pass carries his premiums. */
 async function activeShelfArtistIds(
   db: Db,
   rows?: (typeof schema.reelSubscriptions.$inferSelect)[],
@@ -1924,6 +1937,11 @@ async function activeShelfArtistIds(
   const all = rows ?? (await db.select().from(schema.reelSubscriptions));
   const ids = new Set<number>();
   for (const r of all) if (shelfRowIsLive(r)) ids.add(r.artistId);
+  const founderRows = await db
+    .select({ id: schema.artists.id })
+    .from(schema.artists)
+    .where(eq(schema.artists.isFounder, 1));
+  for (const f of founderRows) ids.add(f.id);
   return ids;
 }
 
@@ -3463,6 +3481,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       isVerified: (premiumKinds.get(a.id)?.size ?? 0) > 0,
       isArtistPremium: premiumKinds.get(a.id)?.has("artist_premium") === true,
       isHostPremium: premiumKinds.get(a.id)?.has("host_premium") === true,
+      hasActiveShelf: shelfLiveArtistIds.has(a.id),
       coHostArtistId: a.coHostArtistId ?? null,
       pimpProfile: await pimpProfileFor(a.id),
       pimpStation: await pimpStationFor(a.id),
@@ -6832,6 +6851,11 @@ export const Actions = {
       requireOwnArtist(ctx, args.artistId);
       const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (!artistRows[0]) throw new Error("That artist profile doesn't exist anymore.");
+      if (artistRows[0].isFounder === 1) {
+        // Founder comp: the shelf is already his, free — no
+        // subscription, no checkout, no charge, ever.
+        throw new Error("You're the founder — your Reel Shelf is already yours, free. No signup, no charge.");
+      }
       if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
       // If there's already a live shelf for this artist, return it instead of duplicating.
       const existing = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, args.artistId));
