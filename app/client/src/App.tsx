@@ -14143,6 +14143,98 @@ function BattleListRow({
   );
 }
 
+// Enter-a-song door at the top of the Battles tab (White, 2026-12-22):
+// battles used to be reachable only from the upload form and Manage
+// Tracks, so an artist standing in the tab had no way in. Tapping the
+// door opens a plain list of the artist's own songs — one tap enters a
+// song (the same setTrackBattleOptIn the profile toggle calls); songs
+// already in are marked "In battles" and are not tappable — insert
+// only here, pulling a song out still lives on the profile. Guests and
+// listeners without an artist profile get the join door instead.
+function BattleEnterDoor({
+  viewerArtistId,
+  tracks,
+  onGoSignup,
+}: {
+  viewerArtistId: number | null;
+  tracks: Track[];
+  onGoSignup: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enter = useMutation({
+    mutationFn: (trackId: number) => api.setTrackBattleOptIn({ trackId, battleOptIn: true }),
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't enter that song in battles.")),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+  });
+  const ownTracks = viewerArtistId != null ? tracks.filter((t) => t.artistId === viewerArtistId) : [];
+
+  if (viewerArtistId == null) {
+    return (
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={onGoSignup}
+          className="inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)]"
+        >
+          <Swords size={16} className="shrink-0" /> {tr("ENTER YOUR SONG IN BATTLES")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)]"
+      >
+        <Swords size={16} className="shrink-0" /> {tr("ENTER YOUR SONG IN BATTLES")}
+        <ChevronDown size={15} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="mt-1 max-w-2xl">
+          {ownTracks.length === 0 ? (
+            <p className="py-2 text-sm text-[var(--dim)]">{tr("No songs yet — upload a song first, then come back and enter it here.")}</p>
+          ) : (
+            <ul>
+              {ownTracks.map((track) => (
+                <li key={track.id} className="border-t py-1">
+                  {track.battleOptIn ? (
+                    <span className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-sm">
+                      <span className="min-w-0 break-words font-semibold">{track.title}</span>
+                      <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(track.genre || "Other")}</span>
+                      <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--accent)]"><Swords size={13} /> {tr("In battles")}</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={enter.isPending}
+                      onClick={() => { setError(null); enter.mutate(track.id); }}
+                      aria-label={tr("Enter {a} in {b} battles", { a: track.title, b: tr(track.genre || "Other") })}
+                      className="flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-left text-sm disabled:opacity-50"
+                    >
+                      <span className="min-w-0 break-words font-semibold">{track.title}</span>
+                      <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr(track.genre || "Other")}</span>
+                      <span className="ml-auto shrink-0 text-xs font-bold text-[var(--accent)]">{tr("Tap to enter")}</span>
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <p className="py-1 text-sm font-semibold text-[#ff5a6e]">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BattlesTab({
   signedIn,
   viewerArtistId,
@@ -14232,7 +14324,8 @@ function BattlesTab({
       </div>
       <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
         <MousePointerClick size={18} className="shrink-0" /> {tr("TAP TO VOTE under the song you ride for.")}</p>
-      <HowItWorks lead={tr("Want your song in a battle? Profile → your song → Change category → battles on.")}>
+      <BattleEnterDoor viewerArtistId={viewerArtistId} tracks={tracks} onGoSignup={onGoSignup} />
+      <HowItWorks lead={tr("Want your song in a battle? Tap ENTER YOUR SONG IN BATTLES right above and pick your song.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
         {tr("Every category runs its own battle. The champion defends the crown against a challenger, listeners vote for the song they ride for — tap TAP TO VOTE under that song (the Play button on the cover just plays it) — and the first song to")} {voteGoal.toLocaleString(currentLocale())} {tr("votes wins the matchup. The winner stays champion — and the next song in the category steps up to battle it in the same moment, so a battle is always running. One vote per listener in each matchup.")} <span className="font-bold text-white">{tr("The crown sits right on the champion's artist profile")}</span> {tr("— check the trophy case on their page — and when you're logged in, every vote you cast earns toward your own listener badges.")} {tr("Winning puts the song on the Crown Board below and in the Latest Crown line, and gives it Auto DJ priority for 24 hours — and if you voted for the winner, your name goes up with it: you called it.")}</p>
       </HowItWorks>
