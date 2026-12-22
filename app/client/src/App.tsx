@@ -2461,7 +2461,9 @@ export function App() {
             <TabButton compact active={!authView && tab === "community"} onClick={() => goTab("community")} icon={<MessageCircle size={14} />} label={tr("Community")} badge={tab === "community" ? 0 : (data?.communityUnreadCount ?? 0)} badgeLabel={countLabel(data?.communityUnreadCount ?? 0, "{a} new community message", "{a} new community messages")} />
             <TabButton compact active={!authView && tab === "battles"} onClick={() => goTab("battles")} icon={<Swords size={14} />} label={tr("Battles")} badge={data?.stats.activeBattleCount ?? 0} badgeLabel={(data?.stats.activeBattleCount ?? 0) === 1 ? tr("{a} battle in progress", { a: 1 }) : tr("{a} battles in progress", { a: data?.stats.activeBattleCount ?? 0 })} />
             {/* Print Shop is an EXTERNAL door, not an in-app tab: it opens
-                White's Printify storefront in a new browser tab. It wears
+                the artist side of Printify (sign up free / log in to your
+                own Printify account and build your own store) in a new
+                browser tab — NOT the buy-side storefront. It wears
                 the compact TabButton's inactive styling so it sits in the
                 row like its neighbors, but it never touches the active tab
                 state and never renders as active. ARTISTS ONLY: it renders
@@ -2470,7 +2472,7 @@ export function App() {
                 non-artist viewers get the plain six-tab row above. */}
             {viewer?.artistId != null && (
               <a
-                href="https://print-your-story.printify.me/"
+                href="https://printify.com/app/auth/register"
                 target="_blank"
                 rel="noopener"
                 className="relative inline-flex items-center justify-center whitespace-nowrap font-semibold min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[11px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px] text-[var(--dim)]"
@@ -6299,15 +6301,17 @@ function ProfileView({
                 )}
                 {/* Print Shop is an EXTERNAL door in the profile header
                     action row, not a profile section: it opens the
-                    Printify storefront in a new browser tab. It lives in
-                    this wrapping row (never in the scrolling subtab row)
-                    so it is visible on every artist's profile with no
-                    swiping. ARTISTS ONLY: it renders solely for a
+                    artist side of Printify (sign up free / log in to your
+                    own Printify account and build your own store) in a
+                    new browser tab — NOT the buy-side storefront. It
+                    lives in this wrapping row (never in the scrolling
+                    subtab row) so it is visible on every artist's profile
+                    with no swiping. ARTISTS ONLY: it renders solely for a
                     signed-in artist viewer (viewer?.artistId != null,
                     the same signal used across this file); guests and
                     non-artist viewers never see it. */}
                 {viewer?.artistId != null && (
-                  <a href="https://print-your-story.printify.me/" target="_blank" rel="noopener" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold">
+                  <a href="https://printify.com/app/auth/register" target="_blank" rel="noopener" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold">
                     <Shirt size={16} className="text-[var(--accent)]" /> {tr("Print Shop")}</a>
                 )}
                 {canClaim && (
@@ -6426,8 +6430,10 @@ function ProfileView({
                 </button>
               ))}
               {/* Print Shop is an EXTERNAL door in the visitor sections
-                  row, not a profile section: it opens the Printify
-                  storefront in a new browser tab. It wears the subtab
+                  row, not a profile section: it opens the artist side of
+                  Printify (sign up free / log in to your own Printify
+                  account and build your own store) in a new browser
+                  tab — NOT the buy-side storefront. It wears the subtab
                   buttons' styling in their inactive color and never
                   touches the active profile tab. ARTISTS ONLY: on top of
                   the gi === 0 sections-row guard it renders solely for a
@@ -6436,7 +6442,7 @@ function ProfileView({
                   non-artist viewers never see it. */}
               {gi === 0 && viewer?.artistId != null && (
                 <a
-                  href="https://print-your-story.printify.me/"
+                  href="https://printify.com/app/auth/register"
                   target="_blank"
                   rel="noopener"
                   className="relative inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-0.5 text-[13px] font-bold text-[var(--dim)]"
