@@ -2453,7 +2453,7 @@ export function App() {
         </div>
         {/* Row 3: segmented pill tab bar */}
         <nav aria-label={tr("Platform sections")} className="mx-auto max-w-5xl px-2 py-1.5 sm:px-6">
-          <div className="grid grid-cols-7 [grid-template-columns:repeat(7,minmax(0,1fr))] gap-0.5 p-0.5">
+          <div className={viewer?.artistId != null ? "grid grid-cols-7 [grid-template-columns:repeat(7,minmax(0,1fr))] gap-0.5 p-0.5" : "grid grid-cols-6 [grid-template-columns:repeat(6,minmax(0,1fr))] gap-0.5 p-0.5"}>
             <TabButton compact active={!authView && tab === "listen"} onClick={() => goTab("listen")} icon={<ListMusic size={14} />} label={tr("Home")} />
             <TabButton compact active={!authView && tab === "artists"} onClick={() => goTab("artists")} icon={<Users size={14} />} label={tr("Artists")} />
             <TabButton compact active={!authView && tab === "profile" && (profileArtistId == null || profileArtistId === viewer?.artistId)} onClick={() => openMyProfile()} icon={<User size={14} />} label={tr("Profile")} />
@@ -2464,18 +2464,23 @@ export function App() {
                 White's Printify storefront in a new browser tab. It wears
                 the compact TabButton's inactive styling so it sits in the
                 row like its neighbors, but it never touches the active tab
-                state and never renders as active. */}
-            <a
-              href="https://print-your-story.printify.me/"
-              target="_blank"
-              rel="noopener"
-              className="relative inline-flex items-center justify-center whitespace-nowrap font-semibold min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[11px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px] text-[var(--dim)]"
-            >
-              <Shirt size={14} />
-              <span className="flex min-w-0 items-center gap-0.5">
-                <span className="whitespace-nowrap">{tr("Print Shop")}</span>
-              </span>
-            </a>
+                state and never renders as active. ARTISTS ONLY: it renders
+                solely for a signed-in artist viewer (viewer?.artistId !=
+                null, the same signal used across this file); guests and
+                non-artist viewers get the plain six-tab row above. */}
+            {viewer?.artistId != null && (
+              <a
+                href="https://print-your-story.printify.me/"
+                target="_blank"
+                rel="noopener"
+                className="relative inline-flex items-center justify-center whitespace-nowrap font-semibold min-w-0 flex-[1_1_auto] flex-col gap-0 px-0.5 py-1 text-[9px] leading-tight tracking-[-0.02em] min-[360px]:text-[10px] min-[400px]:text-[11px] min-[480px]:text-[11px] md:flex-row md:gap-1.5 md:px-3 md:py-1.5 md:text-[13px] text-[var(--dim)]"
+              >
+                <Shirt size={14} />
+                <span className="flex min-w-0 items-center gap-0.5">
+                  <span className="whitespace-nowrap">{tr("Print Shop")}</span>
+                </span>
+              </a>
+            )}
           </div>
         </nav>
       </div>
@@ -6296,10 +6301,15 @@ function ProfileView({
                     action row, not a profile section: it opens the
                     Printify storefront in a new browser tab. It lives in
                     this wrapping row (never in the scrolling subtab row)
-                    so it is visible on every artist's profile, for
-                    owners, artists and guests alike, with no swiping. */}
-                <a href="https://print-your-story.printify.me/" target="_blank" rel="noopener" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold">
-                  <Shirt size={16} className="text-[var(--accent)]" /> {tr("Print Shop")}</a>
+                    so it is visible on every artist's profile with no
+                    swiping. ARTISTS ONLY: it renders solely for a
+                    signed-in artist viewer (viewer?.artistId != null,
+                    the same signal used across this file); guests and
+                    non-artist viewers never see it. */}
+                {viewer?.artistId != null && (
+                  <a href="https://print-your-story.printify.me/" target="_blank" rel="noopener" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold">
+                    <Shirt size={16} className="text-[var(--accent)]" /> {tr("Print Shop")}</a>
+                )}
                 {canClaim && (
                   <button
                     type="button"
@@ -6418,10 +6428,13 @@ function ProfileView({
               {/* Print Shop is an EXTERNAL door in the visitor sections
                   row, not a profile section: it opens the Printify
                   storefront in a new browser tab. It wears the subtab
-                  buttons' styling in their inactive color, never touches
-                  the active profile tab, and shows on every artist's
-                  profile for owners, artists and guests alike. */}
-              {gi === 0 && (
+                  buttons' styling in their inactive color and never
+                  touches the active profile tab. ARTISTS ONLY: on top of
+                  the gi === 0 sections-row guard it renders solely for a
+                  signed-in artist viewer (viewer?.artistId != null, the
+                  same signal used across this file); guests and
+                  non-artist viewers never see it. */}
+              {gi === 0 && viewer?.artistId != null && (
                 <a
                   href="https://print-your-story.printify.me/"
                   target="_blank"
