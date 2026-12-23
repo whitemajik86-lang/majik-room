@@ -299,7 +299,7 @@ export const reels = sqliteTable("reels", {
 
 // Front-Page Highlights (White, 2026-12-20): a Reel Shelf member
 // rents the front page for 24 hours to crown one of their own reels
-// — $7 one-time, paid to the house with no split. Rentals run as a
+// — $3 one-time, paid to the house with no split. Rentals run as a
 // line: one at a time in the order paid, each a full 24 hours, the
 // next starting automatically when the current one's day ends. The
 // line is settled at read time in loadPlatform: startsAt/endsAt are
@@ -315,7 +315,7 @@ export const reelHighlights = sqliteTable("reel_highlights", {
   artistId: integer("artist_id").notNull(),
   reelId: integer("reel_id").notNull(),
   buyerName: text("buyer_name").notNull().default(""),
-  amountCents: integer("amount_cents").notNull().default(700),
+  amountCents: integer("amount_cents").notNull().default(300),
   paymentStatus: text("payment_status").notNull().default("ledger"),
   status: text("status", { enum: ["queued", "active", "done", "skipped"] })
     .notNull()

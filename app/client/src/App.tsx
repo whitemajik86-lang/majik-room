@@ -3174,7 +3174,7 @@ function PlatformRules() {
         tr("Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled."),
         tr("Premium lives on your profile, in the Pimp My Room tab."),
         tr("Reel Shelf — $5/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge."),
-        tr("Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line."),
+        tr("Front-Page Highlight — $3 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line."),
         tr("Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
       ],
     },

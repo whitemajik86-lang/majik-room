@@ -38,11 +38,12 @@ const HOST_PRICE_CENTS = 299;
 // slots of REEL_MAX_DURATION_SEC-second clips.
 const SHELF_PRICE_CENTS = 500;
 const REEL_SLOTS = 5;
-// Front-Page Highlight (White, 2026-12-20): $7 one-time rents the
-// front page for 24 hours to crown one of your own reels — paid to
-// the house, no split. Rentals run as a line: one at a time in the
-// order paid, each a full 24 hours, chained at read time.
-const HIGHLIGHT_PRICE_CENTS = 700;
+// Front-Page Highlight (White, 2026-12-20): $3 one-time rents the
+// front page for 24 hours (price cut from $7 by White, 2026-12-23)
+// to crown one of your own reels — paid to the house, no split.
+// Rentals run as a line: one at a time in the order paid, each a
+// full 24 hours, chained at read time.
+const HIGHLIGHT_PRICE_CENTS = 300;
 const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Premium (White, 2026-12-20): two more subscriptions, each its own
 // door — Artist Premium $2.99/month (profile extras) and Host Premium
@@ -6496,7 +6497,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
         stripePaymentIntentId: paymentIntentId,
       });
     } else if (kind === "highlight") {
-      // Front-Page Highlight: a one-time $7 rental of the front page,
+      // Front-Page Highlight: a one-time $3 rental of the front page,
       // paid to the house — no split, no Connect share. The row is
       // written only here, on confirmed payment, exactly like a
       // boost; it joins the rental line in payment order and the
@@ -7907,7 +7908,7 @@ export const Actions = {
   }),
 
   buyReelHighlight: defineAction({
-    description: "Rents the front page for 24 hours to highlight one of the artist's own reels — $7 one-time, paid to the house, no split. Rentals run as a line: one at a time in the order paid, each a full 24 hours, the next starting automatically when the current one's day ends. Requires an active Reel Shelf. With Stripe on, the rental joins the line only when the webhook confirms payment; in ledger mode it is recorded on the spot.",
+    description: "Rents the front page for 24 hours to highlight one of the artist's own reels — $3 one-time, paid to the house, no split. Rentals run as a line: one at a time in the order paid, each a full 24 hours, the next starting automatically when the current one's day ends. Requires an active Reel Shelf. With Stripe on, the rental joins the line only when the webhook confirms payment; in ledger mode it is recorded on the spot.",
     request: z.object({
       reelId: z.number().int().positive(),
     }),
