@@ -172,12 +172,16 @@ export const hostFreeMonths = sqliteTable("host_free_months", {
 // the gift simply reads as the plan being ON for a month. Distinct
 // from host_free_months above: that table is the older battle-prize
 // free month (5 wins in a row) which rolls onto the paid Host plan at
-// expiry; a founder 'host' gift just ends.
+// expiry; a founder 'host' gift just ends. A fourth kind, 'custom'
+// (White, 2026-12-22), blesses one artist with Custom Requests
+// access for a month — not a premium, no drops; the custom reads
+// (customAccessLive, the payload's customRequests flag) fold it in
+// the same way.
 export const founderGrants = sqliteTable("founder_grants", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),
   grantedByUserId: integer("granted_by_user_id").notNull(),
-  kind: text("kind", { enum: ["host", "artist_premium", "host_premium"] })
+  kind: text("kind", { enum: ["host", "artist_premium", "host_premium", "custom"] })
     .notNull()
     .default("host"),
   startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
@@ -210,13 +214,16 @@ export const notifications = sqliteTable("notifications", {
 });
 
 // Custom merch photos (White, 2026-12-22): a customer sends a photo
-// to ONE artist ("Your Merch, Your Photo") from that artist's
-// profile; the artist takes it into their own Printify store,
-// builds the piece as if the upload was their own, and sets their
-// own price. This table is the recipient artist's inbox — only they
-// ever read their rows (getCustomPhotos), and a row lives until the
-// artist deletes it when they're done (no status field). The photo
-// bytes live in blobs under `custom-photos/<uuid>`.
+// to the FOUNDER ("Your Merch, Your Photo") from his profile; he
+// takes it into his own Printify store, builds the piece as if the
+// upload was his own, and sets his own price. The build-for-you
+// custom service is the founder's alone on the platform, except
+// artists he blesses with a live 'custom' founder grant —
+// sendCustomPhoto refuses any other recipient. This table is the
+// recipient's inbox — only the recipient ever reads their rows
+// (getCustomPhotos), and a row lives until they delete it when
+// they're done (no status field). The photo bytes live in blobs
+// under `custom-photos/<uuid>`.
 export const customPhotoRequests = sqliteTable("custom_photo_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   artistId: integer("artist_id").notNull(),

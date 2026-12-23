@@ -85,9 +85,11 @@ const SHOP_MAX_CENTS = 50000; // $500
 // fat prompt pack or sample bundle without eating the volume.
 const MAX_DOWNLOAD_BYTES = 25_000_000;
 // Custom merch photos (White, 2026-12-22): a customer sends ONE
-// photo to an artist for custom merch. Same 25 MB ceiling as a
-// digital download — a phone photo fits easily, the volume stays
-// sane. Only the four web image types the spec names.
+// photo for custom merch — the build-for-you custom service is the
+// founder's alone on the platform, except artists he blesses with
+// a "custom" founder grant. Same 25 MB ceiling as a digital
+// download — a phone photo fits easily, the volume stays sane.
+// Only the four web image types the spec names.
 const MAX_CUSTOM_PHOTO_BYTES = 25_000_000;
 const CUSTOM_PHOTO_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 // Battle of the Songs: first side to reach this many votes wins the matchup.
@@ -676,6 +678,11 @@ const artistOut = z.object({
   // ONLY while their store is active (door live + link saved) —
   // null for everyone else, so a lapsed door hands out no link.
   storeUrl: z.string().nullable(),
+  // Custom Requests access: true for the founder and for artists
+  // holding a live "custom" founder grant — the profiles whose
+  // Custom Requests section exists. Recipient-side only; receiving
+  // a photo still needs the store active (storeUrl above).
+  customRequests: z.boolean(),
   isLive: z.boolean(),
   liveTitle: z.string(),
   liveStartedAt: z.string().nullable(),
@@ -2077,9 +2084,13 @@ async function activeShelfArtistIds(
 // Gifts are folded into the SAME reads as paid rows — premiumKinds
 // below for the premium kinds, artistKeepsHosting for hosting — so a
 // gift reads exactly like the plan being on, everywhere, with no
-// subscription row and no Stripe anywhere near it.
+// subscription row and no Stripe anywhere near it. A fourth kind,
+// "custom" (White, 2026-12-22), blesses one artist with Custom
+// Requests access for a month: it is NOT a premium — premiumKinds
+// ignores it and it never drops boosts or spot credits — it only
+// opens the custom-photo door (see customAccessLive below).
 type FounderGrantRow = typeof schema.founderGrants.$inferSelect;
-type FounderGiftKind = "host" | "artist_premium" | "host_premium";
+type FounderGiftKind = "host" | "artist_premium" | "host_premium" | "custom";
 
 function founderGrantIsLive(row: FounderGrantRow, now: Date = new Date()): boolean {
   return row.revokedAt == null && row.endsAt > now;
@@ -2111,6 +2122,9 @@ function founderGiftNotificationBody(kind: FounderGiftKind, endsAt: Date): strin
   }
   if (kind === "artist_premium") {
     return `Thank you for being part of The Majik Room. White Majik gifted you Artist Premium for a month — it's on now, until ${until}.`;
+  }
+  if (kind === "custom") {
+    return `Thank you for being part of The Majik Room. White Majik gifted you Custom Requests access — it's on now, until ${until}.`;
   }
   return `Thank you for being part of The Majik Room. White Majik gifted you Host Premium for a month — it's on now, until ${until}.`;
 }
@@ -2240,6 +2254,34 @@ function storeDoorLiveArtistIds(
   for (const h of hostRows) if (h.status !== "cancelled") ids.add(h.artistId);
   for (const g of grants) {
     if (g.kind === "host" && founderGrantIsLive(g)) ids.add(g.artistId);
+  }
+  return ids;
+}
+
+// Custom Requests access (White, 2026-12-22): the build-for-you
+// custom service belongs to the founder — and to any artist he
+// blesses with a live "custom" founder grant. While the blessing
+// runs, that artist is a custom-photo recipient like the founder;
+// when it lapses or is taken back, the door closes again. Access
+// is separate from the store door: a recipient still needs their
+// store active (storeDoorLive + a saved link) to receive photos.
+async function customAccessLive(db: Db, artistId: number): Promise<boolean> {
+  const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  if (artistRows[0]?.isFounder === 1) return true;
+  return hasLiveFounderGrant(db, artistId, "custom");
+}
+
+/** The same access for the whole platform at once — the payload
+ *  pass: the founder, plus every artist holding a live "custom"
+ *  grant among the rows loadPlatform already loaded. */
+function customAccessArtistIds(
+  artistRows: { id: number; isFounder: number }[],
+  grants: FounderGrantRow[],
+): Set<number> {
+  const ids = new Set<number>();
+  for (const a of artistRows) if (a.isFounder === 1) ids.add(a.id);
+  for (const g of grants) {
+    if (g.kind === "custom" && founderGrantIsLive(g)) ids.add(g.artistId);
   }
   return ids;
 }
@@ -3527,6 +3569,9 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // founder grants) — the artist pass below serves storeUrl only
   // for these artists, and only when they saved a link.
   const storeDoorIds = storeDoorLiveArtistIds(artistRows, premiumKinds, hostRows, founderGrantRows);
+  // Custom Requests access, from the same grant rows: the founder
+  // plus every artist he has blessed with a live "custom" gift.
+  const customAccessIds = customAccessArtistIds(artistRows, founderGrantRows);
   const pimpRoomRows = await db.select().from(schema.pimpRooms);
   const pimpRoomByArtist = new Map(pimpRoomRows.map((r) => [r.artistId, r]));
   const spotReelRows = await db.select().from(schema.premiumSpotReels).orderBy(desc(schema.premiumSpotReels.id));
@@ -3783,6 +3828,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       youtubeUrl: a.youtubeUrl ?? "",
       spotifyUrl: a.spotifyUrl ?? "",
       storeUrl: storeDoorIds.has(a.id) && a.storeUrl ? a.storeUrl : null,
+      customRequests: customAccessIds.has(a.id),
       isLive: stationOnAir(a),
       liveTitle: a.liveTitle ?? "",
       liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
@@ -8002,10 +8048,10 @@ export const Actions = {
   }),
 
   grantGift: defineAction({
-    description: "Founder-only: gifts one artist one free month — hosting, Artist Premium, or Host Premium. No charge, no Stripe, no subscription row: the gift folds into the same host/premium reads as a paid plan, so the plan simply reads as on for a month. Boost drops land once per gift, like a paid activation. Only the platform owner can give one.",
+    description: "Founder-only: gifts one artist one free month — hosting, Artist Premium, Host Premium, or Custom Requests access. No charge, no Stripe, no subscription row: the gift folds into the same host/premium reads as a paid plan, so the plan simply reads as on for a month. Boost drops land once per premium gift, like a paid activation — a Custom Requests gift is not a premium and drops nothing; it only opens the custom-photo door while it runs. Only the platform owner can give one.",
     request: z.object({
       artistId: z.number().int().positive(),
-      kind: z.enum(["host", "artist_premium", "host_premium"]),
+      kind: z.enum(["host", "artist_premium", "host_premium", "custom"]),
     }),
     response: z.object({ id: z.number(), endsAt: z.string() }),
     async handler(ctx, args) {
@@ -8031,6 +8077,10 @@ export const Actions = {
         if (await artistKeepsHosting(db, args.artistId)) {
           throw new Error("They already have hosting.");
         }
+      } else if (args.kind === "custom") {
+        // Custom Requests access has no paid door to double up —
+        // the live-gift check above is the whole refusal. Nothing
+        // else to settle: no badge, no station, no drop.
       } else {
         const subRows = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
         if (premiumKindsFromRows(subRows, args.artistId, grants).has(args.kind)) {
@@ -8056,6 +8106,11 @@ export const Actions = {
         await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1 }).where(eq(schema.artists.id, args.artistId));
         await grantHostFreeBoosts(db, args.artistId);
         await ensurePrimaryStationFor(db, args.artistId);
+      } else if (args.kind === "custom") {
+        // No turn-on at all: the blessing reads live straight from
+        // the grant row (customAccessLive / the payload flag), and
+        // a "custom" gift NEVER drops boosts or spot credits — it
+        // is not a premium.
       } else {
         // The premium monthly drop, exactly once for this gift:
         // 5 free boosts + 1 reel spot credit, ledgered under the
@@ -8077,10 +8132,10 @@ export const Actions = {
   }),
 
   revokeGift: defineAction({
-    description: "Founder-only: takes back one live founder gift (a host month or a premium month) from one artist. The plan turns off unless the artist holds the same door another way; drops already granted stay granted. Only the platform owner can take one back.",
+    description: "Founder-only: takes back one live founder gift (a host month, a premium month, or Custom Requests access) from one artist. The plan turns off unless the artist holds the same door another way; drops already granted stay granted. Taking back Custom Requests access removes only that access — it never touches hosting. Only the platform owner can take one back.",
     request: z.object({
       artistId: z.number().int().positive(),
-      kind: z.enum(["host", "artist_premium", "host_premium"]),
+      kind: z.enum(["host", "artist_premium", "host_premium", "custom"]),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
@@ -8091,15 +8146,18 @@ export const Actions = {
       const live = grants.find((g) => g.kind === args.kind && founderGrantIsLive(g, now));
       if (!live) throw new Error("There's no live gift of that kind to take back.");
       await db.update(schema.founderGrants).set({ revokedAt: now }).where(eq(schema.founderGrants.id, live.id));
-      // Whatever kind was taken back, the badge check runs the same
-      // way every hosting take-away runs it: the badge only comes
-      // off if no hosting door of their own stays open — a Host
-      // plan, a Host Premium (paid or gifted), another gift, a
-      // free month. (A Host Premium gift revoked last can strand a
-      // badge a host gift stamped on, so this is not host-kind-only.)
-      const freeMonths = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
+      // Whatever hosting/premium kind was taken back, the badge
+      // check runs the same way every hosting take-away runs it:
+      // the badge only comes off if no hosting door of their own
+      // stays open — a Host plan, a Host Premium (paid or gifted),
+      // another gift, a free month. (A Host Premium gift revoked
+      // last can strand a badge a host gift stamped on, so this is
+      // not host-kind-only.) A "custom" take-back skips it: the
+      // blessing never stamped a badge, so its revoke must never
+      // touch hosting either.
+      const freeMonths = args.kind === "custom" ? [] : await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
       const freeLive = freeMonths.some((g) => g.status === "active" && g.endsAt > now);
-      if (!freeLive && !(await artistKeepsHosting(db, args.artistId))) {
+      if (args.kind !== "custom" && !freeLive && !(await artistKeepsHosting(db, args.artistId))) {
         const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
         if (artistRows[0]?.isHost === 1) {
           await db.update(schema.artists).set({ isHost: 0 }).where(eq(schema.artists.id, args.artistId));
@@ -9173,7 +9231,7 @@ export const Actions = {
   }),
 
   sendCustomPhoto: defineAction({
-    description: "Sends one photo to an artist for custom merch — open to guests and signed-in viewers alike, like a shop buy. The artist's store must be active (Premium or host plan live, store link saved). The photo lands in the artist's own inbox on their profile; they build the piece in their own store at their own price. A bell note tells the artist it arrived.",
+    description: "Sends one photo to an artist for custom merch — open to guests and signed-in viewers alike, like a shop buy. The build-for-you custom service is the founder's alone on the platform (White, 2026-12-22), except artists he blesses with a live 'custom' founder grant: any other recipient is refused. The recipient's store must be active (store link saved, door live). The photo lands in the recipient's own inbox in their Custom Requests section; they build the piece in their own store at their own price. A bell note tells them it arrived.",
     request: z.object({
       artistId: z.number().int().positive(),
       senderName: z.string().trim().max(60).default(""),
@@ -9186,6 +9244,9 @@ export const Actions = {
       const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       const artist = artistRows[0];
       if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (!(await customAccessLive(db, args.artistId))) {
+        throw new Error("Custom photos go to the founder — that service is his alone.");
+      }
       if (!artist.storeUrl || !(await storeDoorLive(db, args.artistId))) {
         throw new Error("That artist's store isn't open right now — custom photos open while their store door is live.");
       }
@@ -9220,7 +9281,7 @@ export const Actions = {
   }),
 
   getCustomPhotos: defineAction({
-    description: "The signed-in artist's own custom-merch photo inbox: every photo a customer sent them, newest first, with the blob URL to open or download it. Only the recipient artist ever receives their rows.",
+    description: "The signed-in artist's own custom-merch photo inbox: every photo a customer sent them, newest first, with the blob URL to open or download it. Only the recipient artist ever receives their rows. Since 2026-12-22 only the founder — and artists he blesses with a live 'custom' founder grant — can receive photos (sendCustomPhoto refuses everyone else).",
     request: z.object({}),
     response: z.object({
       photos: z.array(

@@ -5669,7 +5669,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review" | "pimp" | "printstore";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "custom" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review" | "pimp" | "printstore";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -5790,6 +5790,9 @@ function ArtistChartsSection({ artist, charts, ownTracks, onOpenSongs, isOwner }
 // Founder gift door (White, 2026-12-21): on any artist's profile the
 // founder can hand that artist a free month — hosting, Artist
 // Premium, or Host Premium — and take it back from the same door.
+// A fourth gift (White, 2026-12-22) blesses the artist with Custom
+// Requests access for a month: not a premium, no drops — it only
+// opens the custom-photo door while it runs.
 // One tap each way: giving is reversible, and taking back just
 // reverses the gift, so neither side needs a confirm. Only the
 // founder ever sees this section, and never on his own profile.
@@ -5798,20 +5801,24 @@ function FounderGiftSection({ data, artist }: { data: Platform; artist: Artist }
   const [error, setError] = useState("");
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ["platform"] });
   const give = useMutation({
-    mutationFn: (kind: "host" | "artist_premium" | "host_premium") => api.grantGift({ artistId: artist.id, kind }),
+    mutationFn: (kind: "host" | "artist_premium" | "host_premium" | "custom") => api.grantGift({ artistId: artist.id, kind }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't give that gift.")),
   });
   const takeBack = useMutation({
-    mutationFn: (kind: "host" | "artist_premium" | "host_premium") => api.revokeGift({ artistId: artist.id, kind }),
+    mutationFn: (kind: "host" | "artist_premium" | "host_premium" | "custom") => api.revokeGift({ artistId: artist.id, kind }),
     onSuccess: () => { setError(""); invalidate(); },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't take that gift back.")),
   });
   const gifts = data.founderGrants.filter((g) => g.artistId === artist.id);
-  const rows: { kind: "host" | "artist_premium" | "host_premium"; giveLabel: string; held: boolean }[] = [
+  const rows: { kind: "host" | "artist_premium" | "host_premium" | "custom"; giveLabel: string; held: boolean }[] = [
     { kind: "host", giveLabel: tr("Give a free host month"), held: artist.isHost },
     { kind: "artist_premium", giveLabel: tr("Give Artist Premium — free month"), held: artist.isArtistPremium },
     { kind: "host_premium", giveLabel: tr("Give Host Premium — free month"), held: artist.isHostPremium },
+    // Custom Requests access has no paid door to already hold —
+    // "held" is only ever the live gift itself, which the row's
+    // gift lookup renders as Gifted-until / Take back.
+    { kind: "custom", giveLabel: tr("Give Custom Requests access — free month"), held: false },
   ];
   return (
     <div className="mt-4 p-4">
@@ -5857,12 +5864,38 @@ function FounderGiftSection({ data, artist }: { data: Platform; artist: Artist }
 
 // The profile's Print Shop section (White, 2026-12-22): shown only
 // while the profile owner's store is active (the payload serves
-// storeUrl only then). Visitor-facing pieces only: the artist's own
-// print store door, and YOUR MERCH, YOUR PHOTO — a customer sends
-// the artist a photo, the artist builds it on merch in their own
-// store at their own price. The owner's inbox of photos sent to
-// them lives in their own Print Store tool tab, not here.
+// storeUrl only then). It carries ONE thing: the artist's own print
+// store door. The custom-photo option is NOT here — it lives on the
+// Custom Requests section (see below), which exists only on the
+// founder's profile and on profiles he blessed with a "custom"
+// founder grant.
 function ArtistPrintShopSection({ artist }: { artist: Artist }) {
+  return (
+    <div className="mt-4">
+      <h3 className="font-display text-lg">{tr("PRINT SHOP")}</h3>
+      <p className="mt-3">
+        <a href={artist.storeUrl ?? undefined} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center gap-2 px-1 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+          <Shirt size={16} /> {tr("Visit {a}'s Print Store", { a: artist.name })}
+        </a>
+      </p>
+    </div>
+  );
+}
+
+// The Custom Requests section (White, 2026-12-22): the standing
+// service door — a public profile section that exists on the
+// founder's profile, and on any artist's profile he blessed with
+// a live "custom" founder grant (ProfileView only adds the tab
+// when artist.customRequests, and this render is gated the same
+// way). Two faces: visitors and guests get YOUR MERCH, YOUR
+// PHOTO — send the artist a photo and they build it on merch in
+// their own store at their price — while the artist's own view of
+// the section is the inbox of photos that arrived. The send form
+// only opens while the artist's store is active (door live + link
+// saved — the payload serves storeUrl only then, and
+// sendCustomPhoto enforces the same server-side); until then the
+// section says so in one plain line.
+function CustomRequestsSection({ artist, isOwner }: { artist: Artist; isOwner: boolean }) {
   const [senderName, setSenderName] = useState("");
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -5885,44 +5918,46 @@ function ArtistPrintShopSection({ artist }: { artist: Artist }) {
   const inputCls = "w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
   return (
     <div className="mt-4">
-      <h3 className="font-display text-lg">{tr("PRINT SHOP")}</h3>
-      <p className="mt-3">
-        <a href={artist.storeUrl ?? undefined} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center gap-2 px-1 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-          <Shirt size={16} /> {tr("Visit {a}'s Print Store", { a: artist.name })}
-        </a>
-      </p>
-
-      <h4 className="font-display mt-6 text-base">{tr("YOUR MERCH, YOUR PHOTO")}</h4>
-      <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Send {a} a photo and they'll build it on merch in their own store, at their price.", { a: artist.name })}</p>
-      {sent ? (
-        <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("Sent — {a} has your photo now. They'll take it from here.", { a: artist.name })}</p>
+      <h3 className="font-display text-lg">{tr("CUSTOM REQUESTS")}</h3>
+      {isOwner ? (
+        <CustomPhotoInbox artist={artist} />
+      ) : artist.storeUrl ? (
+        <>
+          <h4 className="font-display mt-6 text-base">{tr("YOUR MERCH, YOUR PHOTO")}</h4>
+          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Send {a} a photo and they'll build it on merch in their own store, at their price.", { a: artist.name })}</p>
+          {sent ? (
+            <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("Sent — {a} has your photo now. They'll take it from here.", { a: artist.name })}</p>
+          ) : (
+            <div className="mt-3 max-w-xl space-y-3">
+              <label className="inline-flex min-h-11 cursor-pointer items-center px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                {file ? tr("Photo picked: {a}", { a: file.name }) : tr("Pick a photo")}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) setFile(f);
+                  }}
+                />
+              </label>
+              <input {...FIELDS.sendCustomPhoto.senderName} value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder={tr("Your name (optional)")} className={inputCls} />
+              <input {...FIELDS.sendCustomPhoto.note} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("Short note (optional)")} className={inputCls} />
+              {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+              <button
+                type="button"
+                disabled={!file || send.isPending}
+                onClick={() => send.mutate()}
+                className="inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+              >
+                {send.isPending ? tr("Sending…") : tr("Send photo")}
+              </button>
+            </div>
+          )}
+        </>
       ) : (
-        <div className="mt-3 max-w-xl space-y-3">
-          <label className="inline-flex min-h-11 cursor-pointer items-center px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-            {file ? tr("Photo picked: {a}", { a: file.name }) : tr("Pick a photo")}
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) setFile(f);
-              }}
-            />
-          </label>
-          <input {...FIELDS.sendCustomPhoto.senderName} value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder={tr("Your name (optional)")} className={inputCls} />
-          <input {...FIELDS.sendCustomPhoto.note} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("Short note (optional)")} className={inputCls} />
-          {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-          <button
-            type="button"
-            disabled={!file || send.isPending}
-            onClick={() => send.mutate()}
-            className="inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-          >
-            {send.isPending ? tr("Sending…") : tr("Send photo")}
-          </button>
-        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">{tr("Custom requests open when {a}'s store is live.", { a: artist.name })}</p>
       )}
     </div>
   );
@@ -6168,6 +6203,18 @@ function ProfileView({
   // Submit is always on the tab row — when no station is taking
   // submissions the tab says so plainly instead of disappearing.
   profileTabs.push({ id: "submit", label: tr("Submit"), icon: <ListPlus size={16} /> });
+  // Custom Requests (White, 2026-12-22): the founder's standing
+  // service door — a public section where visitors send the artist
+  // a photo for custom merch and the artist reads the inbox of what
+  // arrived. The build-for-you custom service is the founder's
+  // alone on the platform, except artists he blesses with a
+  // "custom" founder grant: the payload's customRequests flag is
+  // true for exactly those profiles (founder, or a live blessing),
+  // and the tab shows whether or not the artist's store is active
+  // yet.
+  if (artist.customRequests) {
+    profileTabs.push({ id: "custom", label: tr("Custom Requests"), icon: <ImagePlus size={16} /> });
+  }
   // The Pimp My Room tab label is the confirm flip (White's touch):
   // "Pimped Out" only while a confirmed live setup stands, holds at
   // least one set piece, and has no unconfirmed edits waiting. An
@@ -6540,8 +6587,10 @@ function ProfileView({
                   link saved — the payload serves storeUrl only then),
                   this entry is the profile's own Print Shop SECTION
                   instead: a real tab, open to every viewer including
-                  guests, carrying the store door and the custom-photo
-                  upload. It wears the subtab buttons' own styling. */}
+                  guests, carrying the store door. (The custom-photo
+                  upload lives on the founder's own Custom Requests
+                  section, never here.) It wears the subtab buttons'
+                  own styling. */}
               {gi === 0 && artist.storeUrl && (
                 <button
                   type="button"
@@ -6638,6 +6687,10 @@ function ProfileView({
 
       {activeTab === "printshop" && artist.storeUrl && (
         <ArtistPrintShopSection artist={artist} />
+      )}
+
+      {activeTab === "custom" && artist.customRequests && (
+        <CustomRequestsSection artist={artist} isOwner={isOwnProfile} />
       )}
 
       {activeTab === "songs" && (
@@ -7919,10 +7972,13 @@ function MyPrintStoreField({ artist }: { artist: Artist }) {
   );
 }
 
-// The owner's custom-merch inbox: every photo a customer sent this
-// artist for custom merch, newest first. Owner-only by construction
-// — it renders inside the owner's Print Store tab and
-// getCustomPhotos only ever serves the signed-in artist's own rows.
+// The custom-merch inbox: every photo a customer sent the artist
+// for custom merch, newest first. Recipient-only by construction
+// — it renders only inside the artist's own view of their Custom
+// Requests profile section (a section that exists only for the
+// founder and artists he blessed with a "custom" grant, White
+// 2026-12-22) and getCustomPhotos only ever serves the signed-in
+// artist's own rows.
 function CustomPhotoInbox({ artist }: { artist: Artist }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
@@ -7970,15 +8026,15 @@ function CustomPhotoInbox({ artist }: { artist: Artist }) {
 }
 
 // The Print Store tool tab (White, 2026-12-22): the store's own
-// home on a paid profile — the store link on top, the custom-merch
-// photo inbox under it. ProfileView only renders it for an owner
-// whose store door is live.
+// home on a paid profile — the store link field, nothing else.
+// (The founder's custom-merch photo inbox is NOT here; it lives
+// in his public Custom Requests profile section.) ProfileView
+// only renders it for an owner whose store door is live.
 function PrintStoreTab({ artist }: { artist: Artist }) {
   return (
     <div className="mt-4">
       <h3 className="font-display text-lg">{tr("PRINT STORE")}</h3>
       <MyPrintStoreField artist={artist} />
-      <CustomPhotoInbox artist={artist} />
     </div>
   );
 }
