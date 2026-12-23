@@ -5669,7 +5669,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review" | "pimp";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review" | "pimp";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -5851,6 +5851,122 @@ function FounderGiftSection({ data, artist }: { data: Platform; artist: Artist }
         })}
       </ul>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+    </div>
+  );
+}
+
+// The profile's Print Shop section (White, 2026-12-22): shown only
+// while the profile owner's store is active (the payload serves
+// storeUrl only then). Two doors: the artist's own print store, and
+// YOUR MERCH, YOUR PHOTO — a customer sends the artist a photo, the
+// artist builds it on merch in their own store at their own price.
+// The owner alone also sees the inbox of photos sent to them.
+function ArtistPrintShopSection({ artist, isOwner }: { artist: Artist; isOwner: boolean }) {
+  const queryClient = useQueryClient();
+  const [senderName, setSenderName] = useState("");
+  const [note, setNote] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const inbox = useQuery({
+    queryKey: ["customPhotos", artist.id],
+    queryFn: () => api.getCustomPhotos({}),
+    enabled: isOwner,
+  });
+  const send = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error(tr("Pick a photo first."));
+      const encoded = await fileToBase64(file);
+      return api.sendCustomPhoto({ artistId: artist.id, senderName: senderName.trim(), note: note.trim(), file: encoded });
+    },
+    onSuccess: () => {
+      setSent(true);
+      setError("");
+      setFile(null);
+      setNote("");
+      if (isOwner) void queryClient.invalidateQueries({ queryKey: ["customPhotos", artist.id] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That photo didn't send — try again.")),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteCustomPhoto({ id }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["customPhotos", artist.id] }),
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't delete that photo.")),
+  });
+  const inputCls = "w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]";
+  return (
+    <div className="mt-4">
+      <h3 className="font-display text-lg">{tr("PRINT SHOP")}</h3>
+      <p className="mt-3">
+        <a href={artist.storeUrl ?? undefined} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center gap-2 px-1 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+          <Shirt size={16} /> {tr("Visit {a}'s Print Store", { a: artist.name })}
+        </a>
+      </p>
+
+      <h4 className="font-display mt-6 text-base">{tr("YOUR MERCH, YOUR PHOTO")}</h4>
+      <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Send {a} a photo and they'll build it on merch in their own store, at their price.", { a: artist.name })}</p>
+      {sent ? (
+        <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{tr("Sent — {a} has your photo now. They'll take it from here.", { a: artist.name })}</p>
+      ) : (
+        <div className="mt-3 max-w-xl space-y-3">
+          <label className="inline-flex min-h-11 cursor-pointer items-center px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+            {file ? tr("Photo picked: {a}", { a: file.name }) : tr("Pick a photo")}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) setFile(f);
+              }}
+            />
+          </label>
+          <input {...FIELDS.sendCustomPhoto.senderName} value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder={tr("Your name (optional)")} className={inputCls} />
+          <input {...FIELDS.sendCustomPhoto.note} value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr("Short note (optional)")} className={inputCls} />
+          {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+          <button
+            type="button"
+            disabled={!file || send.isPending}
+            onClick={() => send.mutate()}
+            className="inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+          >
+            {send.isPending ? tr("Sending…") : tr("Send photo")}
+          </button>
+        </div>
+      )}
+
+      {isOwner && (
+        <div className="mt-8">
+          <h4 className="font-display text-base">{tr("PHOTOS SENT TO YOU")}</h4>
+          {inbox.isLoading ? (
+            <p className="mt-2 text-sm text-[var(--dim)]">{tr("Loading…")}</p>
+          ) : inbox.data && inbox.data.photos.length > 0 ? (
+            <ul className="mt-3 space-y-4">
+              {inbox.data.photos.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-start gap-3">
+                  <img src={p.photoUrl} alt="" className="h-20 w-20 shrink-0 rounded object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold">{p.senderName || tr("No name given")}</p>
+                    {p.note && <p className="mt-0.5 break-words text-sm text-[#cfcfd4]">{p.note}</p>}
+                    <p className="mt-0.5 text-xs text-[var(--dim)]">{new Date(p.createdAt).toLocaleString()}</p>
+                    <span className="mt-1 flex flex-wrap gap-2">
+                      <a href={p.photoUrl} target="_blank" rel="noopener" download className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
+                        {tr("Open / Download")}
+                      </a>
+                      <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(p.id)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-[#ff5a6e] disabled:opacity-50">
+                        {tr("Delete")}
+                      </button>
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--dim)]">{tr("No photos yet — when a customer sends you one for custom merch, it lands here.")}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -6448,7 +6564,25 @@ function ProfileView({
                   signed-in artist viewer (viewer?.artistId != null, the
                   same signal used across this file); guests and
                   non-artist viewers never see it. */}
-              {gi === 0 && viewer?.artistId != null && (
+              {/* When the PROFILE OWNER's store is active (door live +
+                  link saved — the payload serves storeUrl only then),
+                  this entry is the profile's own Print Shop SECTION
+                  instead: a real tab, open to every viewer including
+                  guests, carrying the store door and the custom-photo
+                  upload. It wears the subtab buttons' own styling. */}
+              {gi === 0 && artist.storeUrl && (
+                <button
+                  type="button"
+                  aria-pressed={activeTab === "printshop"}
+                  onClick={() => openProfileTab("printshop")}
+                  className={`relative inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap px-0.5 text-[13px] font-bold ${activeTab === "printshop" ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}
+                >
+                  <Shirt size={16} />
+                  {tr("Print Shop")}
+                  {activeTab === "printshop" && <span aria-hidden="true" className="absolute inset-x-0 -bottom-0.5 h-0.5 bg-[var(--accent)]" />}
+                </button>
+              )}
+              {gi === 0 && !artist.storeUrl && viewer?.artistId != null && (
                 <a
                   href="https://printify.com/app/auth/register"
                   target="_blank"
@@ -6528,6 +6662,10 @@ function ProfileView({
 
       {activeTab === "charts" && (
         <ArtistChartsSection artist={artist} charts={data.charts} ownTracks={ownTracks} onOpenSongs={() => setActiveTab("songs")} isOwner={isOwnProfile} />
+      )}
+
+      {activeTab === "printshop" && artist.storeUrl && (
+        <ArtistPrintShopSection artist={artist} isOwner={isOwnProfile} />
       )}
 
       {activeTab === "songs" && (
@@ -7753,6 +7891,56 @@ const PIMP_SECTION_LABELS: { id: string; label: string }[] = [
   { id: "charts", label: "Charts" },
 ];
 
+// My Print Store (White, 2026-12-22): the artist's own storefront
+// link, set here in the Pimp My Room tab like every other piece of
+// their setup. The field only renders while the artist's store door
+// is live (see storeDoorLive in PimpMyRoomForm) — the server gate
+// in setStoreLink is the real lock. Clearing the field clears the
+// link; the profile's Print Shop section follows the saved link.
+function MyPrintStoreField({ artist }: { artist: Artist }) {
+  const queryClient = useQueryClient();
+  const [url, setUrl] = useState(artist.storeUrl ?? "");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    setUrl(artist.storeUrl ?? "");
+  }, [artist.storeUrl]);
+  const save = useMutation({
+    mutationFn: () => api.setStoreLink({ url: url.trim() }),
+    onSuccess: () => {
+      setError("");
+      setNotice(tr("Saved."));
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't save that link.")),
+  });
+  return (
+    <div className="mt-4 p-4">
+      <h4 className="font-display text-base">{tr("MY PRINT STORE")}</h4>
+      <label htmlFor="my-store-link" className="mt-2 block text-sm font-semibold">{tr("Your store link")}</label>
+      <input
+        id="my-store-link"
+        {...FIELDS.setStoreLink.url}
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        placeholder="https://your-store.printify.me"
+        className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+      />
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your store shows on your profile while your Premium or host plan is live.")}</p>
+      {notice && <p role="status" className="mt-2 text-sm font-semibold text-[#e8d9cf]">{notice}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+      <button
+        type="button"
+        disabled={save.isPending}
+        onClick={() => save.mutate()}
+        className="mt-2 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+      >
+        {save.isPending ? tr("Saving…") : tr("Save store link")}
+      </button>
+    </div>
+  );
+}
+
 // Pimp My Room (White, 2026-12-20): the member's own profile tab
 // holding both Premium subscriptions AND the customization workshop.
 // The house provides the empty room and the hooks — every asset is
@@ -7824,6 +8012,18 @@ function PimpMyRoomForm({
   // premiums free — his tab shows them as founder-held, never a
   // price, a subscribe prompt or a cancel.
   const founderComp = myPremium?.founderComp === true;
+  // Custom merch store door (White, 2026-12-22): the "My Print
+  // Store" field exists only while the door is live for this artist
+  // — the same legs the server gate reads: either premium, a Basic
+  // host plan, a live founder host gift, or the founder himself.
+  // Free artists never see the field; the server refuses the save
+  // for anyone else regardless.
+  const storeDoorLive =
+    founderComp ||
+    artistActive ||
+    hostActive ||
+    basicLive != null ||
+    founderGrants.some((g) => g.artistId === artist.id && g.kind === "host" && g.live);
 
   const subscribe = useMutation({
     mutationFn: (kind: "artist_premium" | "host_premium") =>
@@ -8051,6 +8251,8 @@ function PimpMyRoomForm({
 
       {notice && <p role="status" className="mt-3 text-sm font-semibold text-[#e8d9cf]">{notice}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
+
+      {storeDoorLive && <MyPrintStoreField artist={artist} />}
 
       {/* Profile workshop — Artist Premium's surface. The preview
           heads the half and renders the working draft, so every

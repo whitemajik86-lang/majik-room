@@ -1056,6 +1056,53 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "maxLength": 80
     }
   },
+  "setStoreLink": {
+    "url": {
+      "name": "url",
+      "maxLength": 500
+    }
+  },
+  "sendCustomPhoto": {
+    "artistId": {
+      "name": "artistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "senderName": {
+      "name": "senderName",
+      "maxLength": 60
+    },
+    "note": {
+      "name": "note",
+      "maxLength": 500
+    },
+    "file": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 100
+      }
+    }
+  },
+  "getCustomPhotos": {},
+  "deleteCustomPhoto": {
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
   "unfollowArtist": {
     "artistId": {
       "name": "artistId",

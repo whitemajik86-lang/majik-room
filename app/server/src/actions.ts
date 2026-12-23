@@ -84,6 +84,12 @@ const SHOP_MAX_CENTS = 50000; // $500
 // ZIP, PDF or TXT the buyer downloads after paying. 25 MB covers a
 // fat prompt pack or sample bundle without eating the volume.
 const MAX_DOWNLOAD_BYTES = 25_000_000;
+// Custom merch photos (White, 2026-12-22): a customer sends ONE
+// photo to an artist for custom merch. Same 25 MB ceiling as a
+// digital download — a phone photo fits easily, the volume stays
+// sane. Only the four web image types the spec names.
+const MAX_CUSTOM_PHOTO_BYTES = 25_000_000;
+const CUSTOM_PHOTO_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 // Battle of the Songs: first side to reach this many votes wins the matchup.
 // (White, 2026-12-20: the race drops from 50 to 10 — every vote visibly
 // moves the needle and crowns change hands in days, not months.)
@@ -221,6 +227,40 @@ function requireDownloadFile(file: { dataBase64: string; mimeType: string }): vo
     const mb = (size / 1_000_000).toFixed(1);
     throw new Error(`This file is ${mb} MB — the limit for a download is 25 MB. Zip it up or trim it down and upload that.`);
   }
+}
+
+// Custom merch photos: the declared type must be one of the four
+// named image types AND the opening bytes must be a real image
+// (same signature check as every other image upload).
+function requireCustomPhotoFile(file: { dataBase64: string; mimeType: string }): void {
+  const mime = file.mimeType.trim().toLowerCase();
+  if (!CUSTOM_PHOTO_MIMES.has(mime) || !hasKnownSignature(file.dataBase64, "image")) {
+    throw new Error("That file isn't a photo — send a PNG, JPG, WebP or GIF.");
+  }
+  const size = decodedSizeBytes(file.dataBase64);
+  if (size > MAX_CUSTOM_PHOTO_BYTES) {
+    const mb = (size / 1_000_000).toFixed(1);
+    throw new Error(`This photo is ${mb} MB — the limit is 25 MB. Send a smaller copy.`);
+  }
+}
+
+// A store link is the artist's own storefront address, pasted whole:
+// it must parse as an https URL with no credentials riding in it.
+// Anything else is refused plainly instead of saved broken. (No host
+// allow-list — the artist's store can live wherever their store is.)
+function cleanStoreUrl(raw: string): string {
+  const v = raw.trim();
+  if (!v) return "";
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    throw new Error("That doesn't look like a store link — paste the full link to your store, starting with https://");
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+    throw new Error("That doesn't look like a store link — paste the full link to your store, starting with https://");
+  }
+  return url.toString();
 }
 
 // Reel video: the declared type can't be trusted either — check the
@@ -632,6 +672,10 @@ const artistOut = z.object({
   tiktokUrl: z.string(),
   youtubeUrl: z.string(),
   spotifyUrl: z.string(),
+  // Custom merch store door: the artist's own store link, served
+  // ONLY while their store is active (door live + link saved) —
+  // null for everyone else, so a lapsed door hands out no link.
+  storeUrl: z.string().nullable(),
   isLive: z.boolean(),
   liveTitle: z.string(),
   liveStartedAt: z.string().nullable(),
@@ -2153,6 +2197,53 @@ async function artistKeepsHosting(db: Db, artistId: number): Promise<boolean> {
   return premiumKindsFromRows(premiumRows, artistId, grantRows).has("host_premium");
 }
 
+// ---- Custom merch store door (White, 2026-12-22) ----
+// The store door is a PAID door — "They need to pay for the door":
+// it is live while ANY of these is live for the artist, read through
+// the same liveness paths as every other surface (paid rows plus
+// founder grants): Artist Premium, Host Premium, or a Basic host
+// plan (a live founder "host" gift carries hosting, so it carries
+// the door too). The founder holds everything, so his door is live.
+// "Store active" = the door is live AND the artist saved a store
+// link (artists.store_url) — a lapse hides the door everywhere and
+// a renewal brings it back, link intact.
+
+async function storeDoorLive(db: Db, artistId: number): Promise<boolean> {
+  const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  if (artistRows[0]?.isFounder === 1) return true;
+  const grantRows = await founderGrantsFor(db, artistId);
+  const premiumRows = await db
+    .select()
+    .from(schema.premiumSubscriptions)
+    .where(eq(schema.premiumSubscriptions.artistId, artistId));
+  const kinds = premiumKindsFromRows(premiumRows, artistId, grantRows);
+  if (kinds.has("artist_premium") || kinds.has("host_premium")) return true;
+  if (grantRows.some((g) => g.kind === "host" && founderGrantIsLive(g))) return true;
+  return (await liveBasicHostRows(db, artistId)).length > 0;
+}
+
+/** The same gate for the whole platform at once — the payload pass.
+ *  premiumKinds already folds in live founder premium gifts and the
+ *  founder comp; host rows and founder "host" gifts fold in here the
+ *  same way liveBasicHostRows / founderGrantIsLive judge them. */
+function storeDoorLiveArtistIds(
+  artistRows: { id: number; isFounder: number }[],
+  premiumKinds: Map<number, Set<PremiumKind>>,
+  hostRows: HostSubRow[],
+  grants: FounderGrantRow[],
+): Set<number> {
+  const ids = new Set<number>();
+  for (const a of artistRows) if (a.isFounder === 1) ids.add(a.id);
+  for (const [artistId, kinds] of premiumKinds) {
+    if (kinds.has("artist_premium") || kinds.has("host_premium")) ids.add(artistId);
+  }
+  for (const h of hostRows) if (h.status !== "cancelled") ids.add(h.artistId);
+  for (const g of grants) {
+    if (g.kind === "host" && founderGrantIsLive(g)) ids.add(g.artistId);
+  }
+  return ids;
+}
+
 // ---- Stations (Host Premium, 2026-12-21) ----
 // A host's rooms: the primary station that always existed (its row
 // was backfilled by migration 0052, and is created lazily here for
@@ -3431,6 +3522,11 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   for (const founderId of founderArtistIds) {
     premiumKinds.set(founderId, new Set<PremiumKind>(["artist_premium", "host_premium"]));
   }
+  // Custom merch store door: which artists' doors are live right
+  // now, from the rows already loaded (premium kinds, host rows,
+  // founder grants) — the artist pass below serves storeUrl only
+  // for these artists, and only when they saved a link.
+  const storeDoorIds = storeDoorLiveArtistIds(artistRows, premiumKinds, hostRows, founderGrantRows);
   const pimpRoomRows = await db.select().from(schema.pimpRooms);
   const pimpRoomByArtist = new Map(pimpRoomRows.map((r) => [r.artistId, r]));
   const spotReelRows = await db.select().from(schema.premiumSpotReels).orderBy(desc(schema.premiumSpotReels.id));
@@ -3686,6 +3782,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       tiktokUrl: a.tiktokUrl ?? "",
       youtubeUrl: a.youtubeUrl ?? "",
       spotifyUrl: a.spotifyUrl ?? "",
+      storeUrl: storeDoorIds.has(a.id) && a.storeUrl ? a.storeUrl : null,
       isLive: stationOnAir(a),
       liveTitle: a.liveTitle ?? "",
       liveStartedAt: a.liveStartedAt ? a.liveStartedAt.toISOString() : null,
@@ -9050,6 +9147,136 @@ export const Actions = {
       );
       if (!owned) throw new Error("Buy it first — your download shows up here after payment.");
       return { url: await ctx.blobs.getUrl(product.fileBlobKey), title: product.title };
+    },
+  }),
+
+  setStoreLink: defineAction({
+    description: "Saves the signed-in artist's own Printify storefront link. The store door only exists while Artist Premium, Host Premium or a host plan is live for them (founder gifts count, the founder always) — anyone else is refused. An empty link clears it; the saved link hides with a lapse and returns with a renewal.",
+    request: z.object({
+      url: z.string().trim().max(500).default(""),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const artistId = requireOwnArtistId(ctx);
+      if (!(await storeDoorLive(db, artistId))) {
+        throw new Error("The store door comes with Artist Premium or a host plan.");
+      }
+      const url = cleanStoreUrl(args.url);
+      await db
+        .update(schema.artists)
+        .set({ storeUrl: url === "" ? null : url })
+        .where(eq(schema.artists.id, artistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  sendCustomPhoto: defineAction({
+    description: "Sends one photo to an artist for custom merch — open to guests and signed-in viewers alike, like a shop buy. The artist's store must be active (Premium or host plan live, store link saved). The photo lands in the artist's own inbox on their profile; they build the piece in their own store at their own price. A bell note tells the artist it arrived.",
+    request: z.object({
+      artistId: z.number().int().positive(),
+      senderName: z.string().trim().max(60).default(""),
+      note: z.string().trim().max(500).default(""),
+      file: fileInput,
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
+      const artist = artistRows[0];
+      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
+      if (!artist.storeUrl || !(await storeDoorLive(db, args.artistId))) {
+        throw new Error("That artist's store isn't open right now — custom photos open while their store door is live.");
+      }
+      requireCustomPhotoFile(args.file);
+      const blobKey = `custom-photos/${crypto.randomUUID()}`;
+      await ctx.blobs.put(blobKey, decodeBase64(args.file.dataBase64), { contentType: args.file.mimeType });
+      const [row] = await db
+        .insert(schema.customPhotoRequests)
+        .values({
+          artistId: args.artistId,
+          senderName: args.senderName,
+          note: args.note,
+          blobKey,
+          mimeType: args.file.mimeType,
+        })
+        .returning();
+      if (!row) {
+        await ctx.blobs.delete(blobKey).catch(() => {});
+        throw new Error("sendCustomPhoto: insert returned no rows");
+      }
+      // The bell note — the same stored inbox the founder gifts use.
+      await db.insert(schema.notifications).values({
+        artistId: args.artistId,
+        kind: "custom_photo",
+        body: args.senderName
+          ? `${args.senderName} sent you a photo for custom merch.`
+          : "Someone sent you a photo for custom merch.",
+      });
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  getCustomPhotos: defineAction({
+    description: "The signed-in artist's own custom-merch photo inbox: every photo a customer sent them, newest first, with the blob URL to open or download it. Only the recipient artist ever receives their rows.",
+    request: z.object({}),
+    response: z.object({
+      photos: z.array(
+        z.object({
+          id: z.number(),
+          senderName: z.string(),
+          note: z.string(),
+          photoUrl: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const artistId = requireOwnArtistId(ctx);
+      const rows = await db
+        .select()
+        .from(schema.customPhotoRequests)
+        .where(eq(schema.customPhotoRequests.artistId, artistId))
+        .orderBy(desc(schema.customPhotoRequests.id));
+      const photos: { id: number; senderName: string; note: string; photoUrl: string; createdAt: string }[] = [];
+      for (const r of rows) {
+        photos.push({
+          id: r.id,
+          senderName: r.senderName,
+          note: r.note,
+          photoUrl: (await ctx.blobs.getUrl(r.blobKey)) ?? "",
+          createdAt: r.createdAt.toISOString(),
+        });
+      }
+      return { photos };
+    },
+  }),
+
+  deleteCustomPhoto: defineAction({
+    description: "Deletes one photo from the signed-in artist's own custom-merch inbox — the row and its blob go together. Only the artist the photo was sent to can delete it.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const artistId = requireOwnArtistId(ctx);
+      const rows = await db.select().from(schema.customPhotoRequests).where(eq(schema.customPhotoRequests.id, args.id)).limit(1);
+      const photo = rows[0];
+      if (photo && photo.artistId !== artistId) {
+        throw new Error("That photo was sent to another artist — it's theirs to handle.");
+      }
+      if (photo) {
+        await db.delete(schema.customPhotoRequests).where(eq(schema.customPhotoRequests.id, args.id));
+        try {
+          await ctx.blobs.delete(photo.blobKey);
+        } catch {
+          /* leftover blob is harmless */
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 

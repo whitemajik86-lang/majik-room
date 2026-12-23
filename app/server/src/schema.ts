@@ -17,6 +17,12 @@ export const artists = sqliteTable("artists", {
   tiktokUrl: text("tiktok_url").notNull().default(""),
   youtubeUrl: text("youtube_url").notNull().default(""),
   spotifyUrl: text("spotify_url").notNull().default(""),
+  // Custom merch store door (White, 2026-12-22): the artist's own
+  // Printify storefront link. The link itself is just saved text —
+  // the door only SHOWS (payload storeUrl) while Artist Premium,
+  // Host Premium or a host plan is live for the artist, so a lapse
+  // hides the door and a renewal brings it back, link intact.
+  storeUrl: text("store_url"),
   isLive: integer("is_live").notNull().default(0),
   liveTitle: text("live_title").notNull().default(""),
   liveStartedAt: integer("live_started_at", { mode: "timestamp_ms" }),
@@ -201,6 +207,26 @@ export const notifications = sqliteTable("notifications", {
     .notNull()
     .$defaultFn(() => new Date()),
   readAt: integer("read_at", { mode: "timestamp_ms" }),
+});
+
+// Custom merch photos (White, 2026-12-22): a customer sends a photo
+// to ONE artist ("Your Merch, Your Photo") from that artist's
+// profile; the artist takes it into their own Printify store,
+// builds the piece as if the upload was their own, and sets their
+// own price. This table is the recipient artist's inbox — only they
+// ever read their rows (getCustomPhotos), and a row lives until the
+// artist deletes it when they're done (no status field). The photo
+// bytes live in blobs under `custom-photos/<uuid>`.
+export const customPhotoRequests = sqliteTable("custom_photo_requests", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artistId: integer("artist_id").notNull(),
+  senderName: text("sender_name").notNull().default(""),
+  note: text("note").notNull().default(""),
+  blobKey: text("blob_key").notNull(),
+  mimeType: text("mime_type").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
 });
 
 // Founder invitations to become a host (White, 2026-12-20): the founder
