@@ -3179,6 +3179,14 @@ function PlatformRules() {
       ],
     },
     {
+      // White's order, 2026-12-22: the Room is only the gateway
+      // door to the print store — no store support questions are
+      // answered here.
+      icon: <Shirt size={20} />,
+      title: tr("Print Shop — we're just the door"),
+      body: tr("The Majik Room is only the gateway to the print store. The store on the other side runs itself, and its pages are easy to follow — once you go through, you're on your own, and we don't answer questions about the store here."),
+    },
+    {
       icon: <Users size={20} />,
       title: tr("Submitted songs get played"),
       body: tr("A song submitted to a host must be played. Hosts who don't play submissions may lose their host spot. Everyone gets treated fairly."),
