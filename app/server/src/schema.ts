@@ -255,7 +255,7 @@ export const hostInvites = sqliteTable("host_invites", {
     .$defaultFn(() => new Date()),
 });
 
-// Reel Shelf subscriptions (White, 2026-12-20): a SEPARATE $10/month
+// Reel Shelf subscriptions (White, 2026-12-20): a SEPARATE $5/month
 // Stripe subscription, independent of the $2.99 Host plan — an artist
 // can hold either, both, or neither, and one lapsing never touches
 // the other. Same row shape and lifecycle as host_subscriptions
@@ -266,7 +266,7 @@ export const reelSubscriptions = sqliteTable("reel_subscriptions", {
   subscriberName: text("subscriber_name").notNull().default(""),
   email: text("email").notNull().default(""),
   planName: text("plan_name").notNull().default("Reel Shelf"),
-  priceCents: integer("price_cents").notNull().default(1000),
+  priceCents: integer("price_cents").notNull().default(500),
   status: text("status", { enum: ["pending_stripe", "active", "cancelled"] })
     .notNull()
     .default("pending_stripe"),
@@ -332,7 +332,7 @@ export const reelHighlights = sqliteTable("reel_highlights", {
 // Premium subscriptions (White, 2026-12-20): two more subscriptions,
 // each its own door — Artist Premium ($2.99/mo, profile extras) and Host
 // Premium ($6.99/mo, station extras) — independent of the $2.99 Host
-// plan (a BASIC room, no extras) and the $10 Reel Shelf. Same row
+// plan (a BASIC room, no extras) and the $5 Reel Shelf. Same row
 // shape and lifecycle as the other subscription tables
 // (pending_stripe until the webhook confirms, active, cancelled).
 // `kind` says which door: 'artist_premium' | 'host_premium'.

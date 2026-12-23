@@ -8,7 +8,7 @@
 // to hosted Checkout exactly as before), STRIPE_HOST_PRICE_ID (a
 // recurring Price for the $2.99/mo Host plan;
 // without it the price is built inline), STRIPE_SHELF_PRICE_ID (same
-// for the $10/mo Reel Shelf), APP_BASE_URL (return URLs).
+// for the $5/mo Reel Shelf), APP_BASE_URL (return URLs).
 //
 // Until both keys exist, paymentsEnabled() is false and every money
 // action keeps today's ledger behavior exactly: recorded, never

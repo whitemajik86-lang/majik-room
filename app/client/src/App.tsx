@@ -3173,7 +3173,7 @@ function PlatformRules() {
         tr("If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe."),
         tr("Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled."),
         tr("Premium lives on your profile, in the Pimp My Room tab."),
-        tr("Reel Shelf — $10/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge."),
+        tr("Reel Shelf — $5/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge."),
         tr("Front-Page Highlight — $7 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line."),
         tr("Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
       ],
@@ -8642,7 +8642,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
   const checkout = useEmbeddedCheckout();
 
-  const price = money(shelfPlan.priceCents); // $10.00
+  const price = money(shelfPlan.priceCents); // $5.00
   const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
 
   const subscribe = useMutation({
@@ -8693,7 +8693,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
     // Founder comp (White, 2026-12-21): the shelf is already his,
     // free — no subscription row, no checkout, nothing to cancel.
     // The same state his Premiums show: held, not sold. The
-    // heading doesn't quote the price at him either — the $10/mo
+    // heading doesn't quote the price at him either — the $5/mo
     // words belong to everyone else's shelf (and stay in THE
     // RULES); his own tab says the shelf is his, free.
     return (

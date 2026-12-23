@@ -32,10 +32,11 @@ const videoFileInput = z.object({
 });
 
 const HOST_PRICE_CENTS = 299;
-// Reel Shelf (White, 2026-12-20): a separate $10/month benefit,
-// independent of the Host plan. Zero free reels — an active shelf
-// opens REEL_SLOTS slots of REEL_MAX_DURATION_SEC-second clips.
-const SHELF_PRICE_CENTS = 1000;
+// Reel Shelf (White, 2026-12-20): a separate $5/month benefit
+// (price cut from $10 by White, 2026-12-23), independent of the
+// Host plan. Zero free reels — an active shelf opens REEL_SLOTS
+// slots of REEL_MAX_DURATION_SEC-second clips.
+const SHELF_PRICE_CENTS = 500;
 const REEL_SLOTS = 5;
 // Front-Page Highlight (White, 2026-12-20): $7 one-time rents the
 // front page for 24 hours to crown one of your own reels — paid to
@@ -7242,7 +7243,7 @@ export const Actions = {
   }),
 
   subscribeReelShelf: defineAction({
-    description: "Signs an artist up for the Reel Shelf at $10/month — a separate subscription from the Host plan (either, both, or neither). Records the shelf as pending until Stripe billing is connected; with Stripe on, the shelf turns on only when the webhook confirms the subscription.",
+    description: "Signs an artist up for the Reel Shelf at $5/month — a separate subscription from the Host plan (either, both, or neither). Records the shelf as pending until Stripe billing is connected; with Stripe on, the shelf turns on only when the webhook confirms the subscription.",
     request: z.object({
       artistId: z.number().int().positive(),
       subscriberName: z.string().trim().min(1).max(80),
@@ -7771,7 +7772,7 @@ export const Actions = {
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
       if (!(await artistHasActiveShelf(db, args.artistId))) {
-        throw new Error("Reels live on the Reel Shelf — turn on the $10/month shelf from your profile first, then post your reel.");
+        throw new Error("Reels live on the Reel Shelf — turn on the $5/month shelf from your profile first, then post your reel.");
       }
       const mine = await db.select().from(schema.reels).where(eq(schema.reels.artistId, args.artistId));
       if (mine.length >= REEL_SLOTS) {
@@ -7930,7 +7931,7 @@ export const Actions = {
         throw new Error("That's not your reel — you can only highlight your own reels.");
       }
       if (!(await artistHasActiveShelf(db, artistId))) {
-        throw new Error("Highlights crown a reel from your Reel Shelf — turn on the $10/month shelf first, then highlight a reel.");
+        throw new Error("Highlights crown a reel from your Reel Shelf — turn on the $5/month shelf first, then highlight a reel.");
       }
       const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
       const artist = artistRows[0];
