@@ -2564,6 +2564,17 @@ export function App() {
           </div>
         )}
 
+        {!authView && tab === "listen" && data?.spotlight && (
+          <ArtistSpotlightSection
+            spotlight={data.spotlight}
+            track={tracks.find((t) => t.id === data.spotlight!.trackId) ?? null}
+            isCurrent={currentId === data.spotlight.trackId}
+            playing={playing}
+            onPlay={playTrack}
+            onSeeArtist={(artistId) => openProfile(artistId)}
+          />
+        )}
+
         {!authView && tab === "listen" && data?.frontHighlight && (
           <FrontHighlightSection
             highlight={data.frontHighlight}
@@ -2591,17 +2602,6 @@ export function App() {
         {!authView && tab === "listen" && <AiMusicSign />}
 
         {!authView && tab === "listen" && <PlatformRules />}
-
-        {!authView && tab === "listen" && data?.spotlight && (
-          <ArtistSpotlightSection
-            spotlight={data.spotlight}
-            track={tracks.find((t) => t.id === data.spotlight!.trackId) ?? null}
-            isCurrent={currentId === data.spotlight.trackId}
-            playing={playing}
-            onPlay={playTrack}
-            onSeeArtist={(artistId) => openProfile(artistId)}
-          />
-        )}
 
         {!authView && data && tab === "artists" && (
           <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} voterKey={voterKey} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} onTip={(artist, track) => setTipTarget({ artist, track })} currentId={currentId} playing={playing} />
@@ -3144,6 +3144,16 @@ function AiMusicSign() {
 }
 
 function PlatformRules() {
+  // Shrink toggle (White, 2026-12-24): the rules take the whole front
+  // page, so the heading carries a word-labeled shrink/show control.
+  // Open by default; the choice rides the same session map the live
+  // console sections use, so it stays how the viewer left it.
+  const [rulesOpen, setRulesOpen] = useState(() => liveSectionOpenState.get("platform-rules") ?? true);
+  const toggleRules = () =>
+    setRulesOpen((v) => {
+      liveSectionOpenState.set("platform-rules", !v);
+      return !v;
+    });
   const rules: { icon: ReactNode; title: string; body: string | string[] }[] = [
     {
       icon: <Headphones size={20} />,
@@ -3226,7 +3236,18 @@ function PlatformRules() {
     <section aria-label={tr("The rules of the platform")} className="pt-8">
       <h2 className="font-display text-center text-xl sm:text-2xl">{tr("THE RULES OF THE PLATFORM")}</h2>
       <p className="mx-auto mt-1 max-w-md text-center text-[13px] text-[var(--dim)]">{tr("Simple n sweet. This is how The Majik Room runs.")}</p>
-      <div className="mx-auto mt-8 grid max-w-3xl gap-x-10 gap-y-8 sm:grid-cols-2">
+      <div className="mt-2 text-center">
+        <button
+          type="button"
+          aria-expanded={rulesOpen}
+          onClick={toggleRules}
+          className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2"
+        >
+          {rulesOpen ? tr("Shrink the rules") : tr("Show the rules")}
+          <ChevronDown size={16} className={`shrink-0 transition-transform ${rulesOpen ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+      <div className={rulesOpen ? "mx-auto mt-8 grid max-w-3xl gap-x-10 gap-y-8 sm:grid-cols-2" : "hidden"}>
         {rules.map((rule) => (
           <div key={rule.title}>
             <p className="flex items-center gap-2 text-[var(--accent)]">
@@ -3572,8 +3593,8 @@ function FeaturedReelShelfSection({
   );
 }
 
-// Artist Spotlight Fridays: the founder's weekly pick, featured on the
-// front page under the rules. Only renders when a spotlight is live
+// Artist Spotlight Fridays: the founder's weekly pick, featured at
+// the very top of the front page (White, 2026-12-24). Only renders when a spotlight is live
 // (the server withholds scheduled picks from guests). Same shrinking
 // chevron header as the live console — consistency everywhere.
 function ArtistSpotlightSection({
