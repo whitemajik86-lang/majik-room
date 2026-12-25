@@ -2488,6 +2488,12 @@ export function App() {
       </div>
 
 
+      {!authView && tab === "listen" && (
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+          <FrontPageReelSection />
+        </div>
+      )}
+
       {!authView && tab === "listen" && viewer && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
           <HomeWelcomeStrip
@@ -3589,6 +3595,36 @@ function FeaturedReelShelfSection({
           </ul>
         )}
       </LiveSection>
+    </section>
+  );
+}
+
+// Front-page reel (White, 2026-12-25): the "how it works" video sits at
+// the very top of the front page, permanently — first thing you see.
+// The file lives in client/public/ and is served at /how-it-works-reel.mp4.
+// It registers with the audio bus like every other player on the site,
+// so the reel and a song never play over each other.
+function FrontPageReelSection() {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    registerAudio(el);
+    return () => unregisterAudio(el);
+  }, []);
+  return (
+    <section aria-label={tr("How The Majik Room works")} className="pt-6">
+      <div className="mx-auto max-w-sm">
+        <video
+          ref={videoRef}
+          src="/how-it-works-reel.mp4"
+          controls
+          playsInline
+          preload="metadata"
+          onPlay={(e) => claimAudio(e.currentTarget)}
+          className="aspect-[9/16] w-full rounded-[var(--radius)] bg-black"
+        />
+      </div>
     </section>
   );
 }
