@@ -3184,6 +3184,7 @@ function PlatformRules() {
         tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks."),
         tr("Access to go live is granted upon successful payment of the host subscription."),
         tr("Artist Premium — $2.99/month."),
+        tr("Artist Premium for the year — $40: one payment, runs all year long."),
         tr("Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
         tr("Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings."),
         tr("If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe."),
@@ -8330,16 +8331,14 @@ function PimpMyRoomForm({
                   ? tr("Upgrade to Host Premium — {a} first month, then {b}/month", { a: money(plans.hostPremiumUpgradePriceCents), b: price })
                   : tr("Turn on {a} — {b}/month", { a: plan.name, b: price })}
             </button>
-            {!isArtist && (
-              <button
-                type="button"
-                disabled={subscribe.isPending}
-                onClick={() => startSubscribe(kind, "year")}
-                className="mt-1 flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-              >
-                {tr("Or take the year — {a}/year, one payment, runs all year", { a: money(plans.hostPremiumYearly.priceCents) })}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={subscribe.isPending}
+              onClick={() => startSubscribe(kind, "year")}
+              className="mt-1 flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+            >
+              {tr("Or take the year — {a}/year, one payment, runs all year", { a: money(isArtist ? plans.artistPremiumYearly.priceCents : plans.hostPremiumYearly.priceCents) })}
+            </button>
           </>
         )}
       </div>

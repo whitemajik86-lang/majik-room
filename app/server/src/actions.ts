@@ -55,10 +55,17 @@ const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
 const ARTIST_PREMIUM_PRICE_CENTS = 299;
 const HOST_PREMIUM_PRICE_CENTS = 699;
 // Host Premium yearly (White, 2026-12-26): one $85 payment, runs a
-// full year — Host Premium only, no yearly Artist Premium. No
-// upgrade credit on the yearly: the $2.99 Basic credit is a monthly
-// deal; a paid Basic plan is still replaced, never doubled.
+// full year. No upgrade credit on the yearly: the $2.99 Basic credit
+// is a monthly deal; a paid Basic plan is still replaced, never
+// doubled.
 const HOST_PREMIUM_YEARLY_PRICE_CENTS = 8500;
+// Artist Premium yearly (White, 2026-12-26, same day): one $40
+// payment, runs a full year — so an artist can keep their music up
+// all year on one payment.
+const ARTIST_PREMIUM_YEARLY_PRICE_CENTS = 4000;
+function premiumYearlyPriceCents(kind: PremiumKind): number {
+  return kind === "artist_premium" ? ARTIST_PREMIUM_YEARLY_PRICE_CENTS : HOST_PREMIUM_YEARLY_PRICE_CENTS;
+}
 const PREMIUM_MONTHLY_BOOSTS = 5;
 const PREMIUM_SPOT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Pimp My Room asset caps: decals per surface ride the image cap;
@@ -1703,6 +1710,7 @@ const platformResponse = z.object({
     artistPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
     hostPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
     hostPremiumYearly: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
+    artistPremiumYearly: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
     // The upgrade deal, stated wherever the ladder is stated: a
     // Basic host's $2.99 is credited toward Host Premium, so the
     // first premium period costs priceCents − basicHostPriceCents.
@@ -5474,6 +5482,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       artistPremium: { name: "Artist Premium", priceCents: ARTIST_PREMIUM_PRICE_CENTS, interval: "month" },
       hostPremium: { name: "Host Premium", priceCents: HOST_PREMIUM_PRICE_CENTS, interval: "month" },
       hostPremiumYearly: { name: "Host Premium", priceCents: HOST_PREMIUM_YEARLY_PRICE_CENTS, interval: "year" },
+      artistPremiumYearly: { name: "Artist Premium", priceCents: ARTIST_PREMIUM_YEARLY_PRICE_CENTS, interval: "year" },
       basicHostPriceCents: HOST_PRICE_CENTS,
       hostPremiumUpgradePriceCents: HOST_PREMIUM_PRICE_CENTS - HOST_PRICE_CENTS,
     },
@@ -6586,7 +6595,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       const customerId = str(obj.customer) || null;
       const subscriptionId = str(obj.subscription) || null;
       const plan = premiumPlanFor(kind);
-      const yearlySub = kind === "host_premium" && meta.billing === "year";
+      const yearlySub = meta.billing === "year";
       const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
       const live = existing.find((s) => s.kind === kind && s.status !== "cancelled");
       let subRow: PremiumSubRow;
@@ -6604,8 +6613,8 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
             kind,
             subscriberName: meta.subscriberName ?? "",
             email: meta.email ?? "",
-            planName: yearlySub ? "Host Premium (Yearly)" : plan.name,
-            priceCents: yearlySub ? HOST_PREMIUM_YEARLY_PRICE_CENTS : plan.priceCents,
+            planName: yearlySub ? `${plan.name} (Yearly)` : plan.name,
+            priceCents: yearlySub ? premiumYearlyPriceCents(kind) : plan.priceCents,
             status: "active",
             stripeCustomerId: customerId,
             stripeSubscriptionId: subscriptionId,
@@ -7334,7 +7343,7 @@ export const Actions = {
   }),
 
   subscribePremium: defineAction({
-    description: "Signs an artist up for a Premium subscription — Artist Premium ($2.99/month, profile extras) or Host Premium ($6.99/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Host Premium also offers a yearly price (White, 2026-12-26): $85 for a full year, one payment, Host Premium only — billing: \"year\"; the yearly carries no upgrade credit, though a paid Basic plan is still replaced, never doubled. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($4.00 to upgrade, then $6.99/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
+    description: "Signs an artist up for a Premium subscription — Artist Premium ($2.99/month, profile extras) or Host Premium ($6.99/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Both premiums also offer a yearly price (White, 2026-12-26): Host Premium $85/year, Artist Premium $40/year, one payment running a full year — billing: \"year\"; a yearly carries no upgrade credit, though a paid Basic plan is still replaced by a Host Premium yearly, never doubled. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($4.00 to upgrade, then $6.99/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
     request: z.object({
       artistId: z.number().int().positive(),
       kind: z.enum(["artist_premium", "host_premium"]),
@@ -7354,10 +7363,9 @@ export const Actions = {
         throw new Error("You're the founder — both Premiums are already yours, free. No signup, no charge.");
       }
       if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
-      if (args.billing === "year" && args.kind !== "host_premium") throw new Error("The yearly price is Host Premium only.");
       const yearly = args.billing === "year";
       const plan = premiumPlanFor(args.kind);
-      const priceCents = yearly ? HOST_PREMIUM_YEARLY_PRICE_CENTS : plan.priceCents;
+      const priceCents = yearly ? premiumYearlyPriceCents(args.kind) : plan.priceCents;
       // If there's already a live premium of this kind, return it instead of duplicating.
       const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
       const live = existing.find((s) => s.kind === args.kind && s.status !== "cancelled");
@@ -7384,7 +7392,7 @@ export const Actions = {
           amountCents: priceCents,
           interval: yearly ? "year" : "month",
           upgradeCreditCents,
-          productName: yearly ? "The Majik Room — Host Premium (Yearly)" : `The Majik Room — ${plan.name}`,
+          productName: yearly ? `The Majik Room — ${plan.name} (Yearly)` : `The Majik Room — ${plan.name}`,
           customerEmail: args.email,
           metadata: {
             kind: args.kind,
@@ -7407,7 +7415,7 @@ export const Actions = {
           kind: args.kind,
           subscriberName: args.subscriberName,
           email: args.email,
-          planName: yearly ? "Host Premium (Yearly)" : plan.name,
+          planName: yearly ? `${plan.name} (Yearly)` : plan.name,
           priceCents,
           status: "pending_stripe",
         })
