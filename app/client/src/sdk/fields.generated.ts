@@ -388,6 +388,9 @@ export const FIELDS: ActionFields<typeof Actions> = {
     "kind": {
       "name": "kind"
     },
+    "billing": {
+      "name": "billing"
+    },
     "subscriberName": {
       "name": "subscriberName",
       "minLength": 1,

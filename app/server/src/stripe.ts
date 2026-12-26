@@ -88,8 +88,11 @@ async function stripeRequest(
 
 export interface CheckoutArgs {
   kind: "tip" | "boost" | "shop" | "host" | "shelf" | "highlight" | "artist_premium" | "host_premium";
-  /** One-time amount, or the monthly subscription price. */
+  /** One-time amount, or the subscription price for the interval. */
   amountCents: number;
+  /** Billing interval for subscription kinds. Defaults to "month";
+   *  "year" is the Host Premium yearly price. */
+  interval?: "month" | "year";
   /**
    * One-time credit toward the FIRST invoice of a subscription —
    * the Host Premium upgrade credit: a Basic host's $2.99 is
@@ -172,7 +175,7 @@ export async function createCheckoutSession(args: CheckoutArgs): Promise<Checkou
     params["line_items[0][price_data][currency]"] = "usd";
     params["line_items[0][price_data][unit_amount]"] = args.amountCents;
     params["line_items[0][price_data][product_data][name]"] = args.productName.slice(0, 200);
-    if (recurring) params["line_items[0][price_data][recurring][interval]"] = "month";
+    if (recurring) params["line_items[0][price_data][recurring][interval]"] = args.interval ?? "month";
   }
   for (const [key, value] of Object.entries(args.metadata)) {
     params[`metadata[${key}]`] = value.slice(0, 490);

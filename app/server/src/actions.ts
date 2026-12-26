@@ -54,6 +54,11 @@ const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
 // credit, and the spot runs its own 24-hour front-page line.
 const ARTIST_PREMIUM_PRICE_CENTS = 299;
 const HOST_PREMIUM_PRICE_CENTS = 699;
+// Host Premium yearly (White, 2026-12-26): one $85 payment, runs a
+// full year — Host Premium only, no yearly Artist Premium. No
+// upgrade credit on the yearly: the $2.99 Basic credit is a monthly
+// deal; a paid Basic plan is still replaced, never doubled.
+const HOST_PREMIUM_YEARLY_PRICE_CENTS = 8500;
 const PREMIUM_MONTHLY_BOOSTS = 5;
 const PREMIUM_SPOT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Pimp My Room asset caps: decals per surface ride the image cap;
@@ -1697,6 +1702,7 @@ const platformResponse = z.object({
   premiumPlans: z.object({
     artistPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
     hostPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
+    hostPremiumYearly: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
     // The upgrade deal, stated wherever the ladder is stated: a
     // Basic host's $2.99 is credited toward Host Premium, so the
     // first premium period costs priceCents − basicHostPriceCents.
@@ -5467,6 +5473,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     premiumPlans: {
       artistPremium: { name: "Artist Premium", priceCents: ARTIST_PREMIUM_PRICE_CENTS, interval: "month" },
       hostPremium: { name: "Host Premium", priceCents: HOST_PREMIUM_PRICE_CENTS, interval: "month" },
+      hostPremiumYearly: { name: "Host Premium", priceCents: HOST_PREMIUM_YEARLY_PRICE_CENTS, interval: "year" },
       basicHostPriceCents: HOST_PRICE_CENTS,
       hostPremiumUpgradePriceCents: HOST_PREMIUM_PRICE_CENTS - HOST_PRICE_CENTS,
     },
@@ -6579,6 +6586,7 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       const customerId = str(obj.customer) || null;
       const subscriptionId = str(obj.subscription) || null;
       const plan = premiumPlanFor(kind);
+      const yearlySub = kind === "host_premium" && meta.billing === "year";
       const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
       const live = existing.find((s) => s.kind === kind && s.status !== "cancelled");
       let subRow: PremiumSubRow;
@@ -6596,8 +6604,8 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
             kind,
             subscriberName: meta.subscriberName ?? "",
             email: meta.email ?? "",
-            planName: plan.name,
-            priceCents: plan.priceCents,
+            planName: yearlySub ? "Host Premium (Yearly)" : plan.name,
+            priceCents: yearlySub ? HOST_PREMIUM_YEARLY_PRICE_CENTS : plan.priceCents,
             status: "active",
             stripeCustomerId: customerId,
             stripeSubscriptionId: subscriptionId,
@@ -6617,9 +6625,10 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       const invoiceId = str(obj.invoice);
       if (invoiceId) await grantPremiumDrop(db, subRow, invoiceId);
       if (kind === "host_premium" && meta.upgradeFromBasic === "1") {
-        // The upgrade swap, in the same pass: this session's first
-        // invoice already carried the $2.99 credit (a one-time
-        // coupon minted at checkout), and now the Basic subscription
+        // The upgrade swap, in the same pass: on the monthly this
+        // session's first invoice already carried the $2.99 credit
+        // (a one-time coupon minted at checkout); on the yearly
+        // there is no credit, and either way the Basic subscription
         // is replaced — cancelled at Stripe and in the ledger —
         // while hosting stays on through the premium. Replay-safe:
         // a redelivery finds no live Basic rows left to cancel.
@@ -7325,10 +7334,11 @@ export const Actions = {
   }),
 
   subscribePremium: defineAction({
-    description: "Signs an artist up for a Premium subscription — Artist Premium ($2.99/month, profile extras) or Host Premium ($6.99/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($4.00 to upgrade, then $6.99/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
+    description: "Signs an artist up for a Premium subscription — Artist Premium ($2.99/month, profile extras) or Host Premium ($6.99/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Host Premium also offers a yearly price (White, 2026-12-26): $85 for a full year, one payment, Host Premium only — billing: \"year\"; the yearly carries no upgrade credit, though a paid Basic plan is still replaced, never doubled. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($4.00 to upgrade, then $6.99/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
     request: z.object({
       artistId: z.number().int().positive(),
       kind: z.enum(["artist_premium", "host_premium"]),
+      billing: z.enum(["month", "year"]).default("month"),
       subscriberName: z.string().trim().min(1).max(80),
       email: z.string().trim().min(3).max(120),
     }),
@@ -7344,7 +7354,10 @@ export const Actions = {
         throw new Error("You're the founder — both Premiums are already yours, free. No signup, no charge.");
       }
       if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
+      if (args.billing === "year" && args.kind !== "host_premium") throw new Error("The yearly price is Host Premium only.");
+      const yearly = args.billing === "year";
       const plan = premiumPlanFor(args.kind);
+      const priceCents = yearly ? HOST_PREMIUM_YEARLY_PRICE_CENTS : plan.priceCents;
       // If there's already a live premium of this kind, return it instead of duplicating.
       const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
       const live = existing.find((s) => s.kind === args.kind && s.status !== "cancelled");
@@ -7355,7 +7368,11 @@ export const Actions = {
       // nothing is charged anywhere, so the swap is local only.
       const basicRows = args.kind === "host_premium" ? await liveBasicHostRows(db, args.artistId) : [];
       const paidBasic = basicRows.find((h) => h.status === "active" && !!h.stripeSubscriptionId);
-      const upgradeCreditCents = paymentsEnabled() && paidBasic ? HOST_PRICE_CENTS : 0;
+      // The $2.99 credit is a monthly deal only; the yearly still
+      // replaces a paid Basic plan (flag rides the metadata) so the
+      // member never carries two subscriptions.
+      const upgradeCreditCents = paymentsEnabled() && paidBasic && !yearly ? HOST_PRICE_CENTS : 0;
+      const replacingBasic = !!paidBasic;
       if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
         // Real billing: the premium turns on only when the webhook
         // confirms the subscription — never on an unpaid checkout.
@@ -7364,19 +7381,21 @@ export const Actions = {
         // pass that activates the premium.
         const checkout = await createCheckoutSession({
           kind: args.kind,
-          amountCents: plan.priceCents,
+          amountCents: priceCents,
+          interval: yearly ? "year" : "month",
           upgradeCreditCents,
-          productName: `The Majik Room — ${plan.name}`,
+          productName: yearly ? "The Majik Room — Host Premium (Yearly)" : `The Majik Room — ${plan.name}`,
           customerEmail: args.email,
           metadata: {
             kind: args.kind,
+            billing: yearly ? "year" : "month",
             artistId: String(args.artistId),
             subscriberName: args.subscriberName,
             email: args.email,
-            upgradeFromBasic: upgradeCreditCents > 0 ? "1" : "0",
+            upgradeFromBasic: replacingBasic ? "1" : "0",
           },
         });
-        return { id: live?.id ?? 0, status: "checkout", priceCents: plan.priceCents, upgradeCreditCents, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
+        return { id: live?.id ?? 0, status: "checkout", priceCents, upgradeCreditCents, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
       }
       if (live) {
         return { id: live.id, status: live.status, priceCents: live.priceCents, upgradeCreditCents: 0, checkoutUrl: null, checkoutClientSecret: null };
@@ -7388,8 +7407,8 @@ export const Actions = {
           kind: args.kind,
           subscriberName: args.subscriberName,
           email: args.email,
-          planName: plan.name,
-          priceCents: plan.priceCents,
+          planName: yearly ? "Host Premium (Yearly)" : plan.name,
+          priceCents,
           status: "pending_stripe",
         })
         .returning();

@@ -3188,6 +3188,7 @@ function PlatformRules() {
         tr("Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings."),
         tr("If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe."),
         tr("Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled."),
+        tr("Host Premium for the year — $85: one payment, runs all year long."),
         tr("Premium lives on your profile, in the Pimp My Room tab."),
         tr("Reel Shelf — $5/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge."),
         tr("Front-Page Highlight — $3 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line."),
@@ -8169,8 +8170,8 @@ function PimpMyRoomForm({
   const founderComp = myPremium?.founderComp === true;
 
   const subscribe = useMutation({
-    mutationFn: (kind: "artist_premium" | "host_premium") =>
-      api.subscribePremium({ artistId: artist.id, kind, subscriberName: subscriberName.trim(), email: email.trim() }),
+    mutationFn: ({ kind, billing }: { kind: "artist_premium" | "host_premium"; billing: "month" | "year" }) =>
+      api.subscribePremium({ artistId: artist.id, kind, billing, subscriberName: subscriberName.trim(), email: email.trim() }),
     onSuccess: (result) => {
       if (checkout.startCheckout(result)) return;
       setNotice(tr("You're in — your Premium is recorded. It turns all the way on the moment billing confirms."));
@@ -8241,12 +8242,12 @@ function PimpMyRoomForm({
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't claim that spot.")),
   });
 
-  const startSubscribe = (kind: "artist_premium" | "host_premium") => {
+  const startSubscribe = (kind: "artist_premium" | "host_premium", billing: "month" | "year" = "month") => {
     if (!subscriberName.trim()) { setError(tr("Put the name that goes on the account.")); return; }
     if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email — that's where billing goes.")); return; }
     setError("");
     setNotice("");
-    subscribe.mutate(kind);
+    subscribe.mutate({ kind, billing });
   };
 
   const moveSection = (idx: number, dir: -1 | 1) => {
@@ -8329,6 +8330,16 @@ function PimpMyRoomForm({
                   ? tr("Upgrade to Host Premium — {a} first month, then {b}/month", { a: money(plans.hostPremiumUpgradePriceCents), b: price })
                   : tr("Turn on {a} — {b}/month", { a: plan.name, b: price })}
             </button>
+            {!isArtist && (
+              <button
+                type="button"
+                disabled={subscribe.isPending}
+                onClick={() => startSubscribe(kind, "year")}
+                className="mt-1 flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+              >
+                {tr("Or take the year — {a}/year, one payment, runs all year", { a: money(plans.hostPremiumYearly.priceCents) })}
+              </button>
+            )}
           </>
         )}
       </div>
