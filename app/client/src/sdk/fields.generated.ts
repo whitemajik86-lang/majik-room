@@ -270,6 +270,18 @@ export const FIELDS: ActionFields<typeof Actions> = {
     },
     "explicit": {
       "name": "explicit"
+    },
+    "cover": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
     }
   },
   "setTrackVisibility": {

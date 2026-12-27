@@ -7068,23 +7068,41 @@ export const Actions = {
   }),
 
   updateTrack: defineAction({
-    description: "Edits a track's title, genre, description, and explicit flag.",
+    description: "Edits a track's title, genre, description, and explicit flag. An optional cover replaces the track's cover picture; leaving it out keeps the current cover.",
     request: z.object({
       id: z.number().int().positive(),
       title: z.string().trim().min(1).max(120),
       genre: z.string().trim().min(1).max(40),
       description: z.string().trim().max(600),
       explicit: z.boolean(),
+      cover: fileInput.optional(),
     }),
     response: z.object({ ok: z.boolean() }),
     async handler(ctx, args): Promise<{ ok: boolean }> {
       const db = ctx.db<typeof schema>();
       await requireOwnTrack(ctx, args.id);
       requireGenre(args.genre);
-      await db
-        .update(schema.tracks)
-        .set({ title: args.title, genre: args.genre, description: args.description, explicit: args.explicit ? 1 : 0 })
-        .where(eq(schema.tracks.id, args.id));
+      let coverBlobKey: string | undefined;
+      let oldCoverBlobKey: string | null = null;
+      if (args.cover) {
+        requireUploadFile(args.cover, "image");
+        const rows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.id)).limit(1);
+        oldCoverBlobKey = rows[0]?.coverBlobKey ?? null;
+        coverBlobKey = `tracks/${crypto.randomUUID()}/cover`;
+        await putBlobsOrRollback(ctx, [{ key: coverBlobKey, file: args.cover }]);
+      }
+      try {
+        await db
+          .update(schema.tracks)
+          .set({ title: args.title, genre: args.genre, description: args.description, explicit: args.explicit ? 1 : 0, ...(coverBlobKey ? { coverBlobKey } : {}) })
+          .where(eq(schema.tracks.id, args.id));
+      } catch (err) {
+        if (coverBlobKey) await deleteBlobsQuietly(ctx, [coverBlobKey]);
+        throw err;
+      }
+      if (coverBlobKey && oldCoverBlobKey && oldCoverBlobKey !== coverBlobKey) {
+        await deleteBlobsQuietly(ctx, [oldCoverBlobKey]);
+      }
       ctx.invalidateQueries();
       return { ok: true };
     },

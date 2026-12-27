@@ -5728,7 +5728,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "custom" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "review" | "pimp" | "printstore";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "custom" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "editsongs" | "review" | "pimp" | "printstore";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -6303,6 +6303,7 @@ function ProfileView({
   if (isOwnProfile) {
     profileTabs.push(
       { id: "studio", label: tr("Studio"), icon: <Upload size={16} />, owner: true },
+      { id: "editsongs", label: tr("Edit Songs"), icon: <Pencil size={16} />, owner: true },
       { id: "tips", label: tr("Tips"), icon: <BadgeDollarSign size={16} />, owner: true },
       { id: "stats", label: tr("Stats"), icon: <BarChart3 size={16} />, owner: true },
       { id: "shelf", label: tr("Reel Shelf"), icon: <Video size={16} />, owner: true },
@@ -6895,6 +6896,10 @@ function ProfileView({
 
       {activeTab === "studio" && isOwnProfile && (
         <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} onPlay={onPlay} currentId={currentId} playing={playing} onViewSongs={() => setActiveTab("songs")} initialEditingTrackId={studioEditTrackId} onEditConsumed={() => setStudioEditTrackId(null)} />
+      )}
+
+      {activeTab === "editsongs" && isOwnProfile && (
+        <EditSongsSection tracks={ownTracks} />
       )}
 
       {activeTab === "tips" && isOwnProfile && (
@@ -10154,6 +10159,37 @@ function ArtistEditForm({ artist, onDone }: { artist: Artist; onDone: () => void
   );
 }
 
+function EditSongsSection({ tracks }: { tracks: Track[] }) {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  return (
+    <div className="mt-8">
+      <h3 className="font-display text-lg">{tr("EDIT SONGS")}</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Every song you uploaded. Tap Edit to change its title, category, description or cover picture — nothing else moves.")}</p>
+      {tracks.length === 0 ? (
+        <p className="mt-4 text-sm text-[var(--dim)]">{tr("No songs yet — upload your first song in the Studio tab.")}</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-[var(--border)]">
+          {tracks.map((track) => (
+            <li key={track.id} className="py-3">
+              <div className="flex items-start gap-3">
+                <img src={track.coverUrl ?? defaultCover} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-semibold leading-snug">{track.title}</p>
+                  <p className="break-words text-xs leading-snug text-[var(--dim)]">{tr("Category:")} <span className="font-bold text-[var(--accent)]">{tr(track.genre || "Other")}</span> · {track.plays.toLocaleString(currentLocale())} {pluralNoun(track.plays, "play", "plays")}</p>
+                </div>
+                <button type="button" aria-expanded={editingId === track.id} onClick={() => setEditingId(editingId === track.id ? null : track.id)} className="inline-flex min-h-11 shrink-0 items-center gap-1 py-2 text-xs font-bold text-[var(--accent)]">
+                  <Pencil size={14} /> {tr("Edit")}
+                </button>
+              </div>
+              {editingId === track.id && <TrackEditForm track={track} onDone={() => setEditingId(null)} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(track.title);
@@ -10161,11 +10197,14 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
   const [description, setDescription] = useState(track.description);
   const [explicit, setExplicit] = useState(track.explicit);
   const [battleOptIn, setBattleOptIn] = useState(track.battleOptIn);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverError, setCoverError] = useState("");
   const [error, setError] = useState("");
 
   const update = useMutation({
     mutationFn: async () => {
-      const result = await api.updateTrack({ id: track.id, title: title.trim(), genre, description: description.trim(), explicit });
+      const cover = coverFile ? await fileToBase64(coverFile) : undefined;
+      const result = await api.updateTrack({ id: track.id, title: title.trim(), genre, description: description.trim(), explicit, cover });
       if (battleOptIn !== track.battleOptIn) await api.setTrackBattleOptIn({ trackId: track.id, battleOptIn });
       return result;
     },
@@ -10180,6 +10219,10 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
     event.preventDefault();
     if (!title.trim()) {
       setError(tr("The title can't be empty."));
+      return;
+    }
+    if (coverError) {
+      setError(coverError);
       return;
     }
     update.mutate();
@@ -10200,6 +10243,17 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
         <div>
           <label htmlFor={`track-desc-${track.id}`} className="text-sm font-medium">{tr("Description")}</label>
           <textarea id={`track-desc-${track.id}`} {...FIELDS.updateTrack.description} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
+        </div>
+        <div>
+          <label htmlFor={`track-cover-${track.id}`} className="text-sm font-medium">{tr("Cover picture")}</label>
+          <div className="mt-1 flex items-center gap-3">
+            <img src={track.coverUrl ?? defaultCover} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
+            <div className="min-w-0">
+              <input id={`track-cover-${track.id}`} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] ?? null; setCoverFile(f); setCoverError(f && !isImageFile(f) ? tr("That file isn't a picture — upload an image file (JPG, PNG…).") : f && f.size > 8_000_000 ? tr("This picture is {a} MB — the limit is 8 MB. Export a smaller JPG or PNG copy and upload that.", { a: (f.size / 1_000_000).toFixed(1) }) : ""); }} className="block w-full text-sm text-[var(--dim)]" />
+              <p className="mt-0.5 text-xs text-[var(--dim)]">{coverFile ? `${coverFile.name} · ${(coverFile.size / 1_000_000).toFixed(1)} ${tr("MB")}` : tr("Pick a new picture to change the cover — JPG, PNG and other images, up to 8 MB.")}</p>
+            </div>
+          </div>
+          {coverError && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{coverError}</p>}
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
