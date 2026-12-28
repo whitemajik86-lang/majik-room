@@ -3274,6 +3274,14 @@ function PlatformRules() {
           </div>
         ))}
       </div>
+      <div className={rulesOpen ? "mt-8 text-center" : "hidden"}>
+        <a
+          href="/privacy.html"
+          className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold text-[var(--accent)] underline underline-offset-4 decoration-2"
+        >
+          {tr("Privacy Policy")}
+        </a>
+      </div>
     </section>
   );
 }
