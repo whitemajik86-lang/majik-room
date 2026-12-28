@@ -957,6 +957,20 @@ const hostWatchdogOut = z.object({
   waitingSince: z.string(),
 });
 
+// One row on the founder's Battle Watchdog list (White, 2026-12-28):
+// a caught repeat-vote attempt, a vote that arrived with no human box
+// ticked, or a burst of votes landing faster than a room votes. Founder-
+// only — every other viewer gets an empty list. A row is a heads-up,
+// never a punishment: the founder decides what it means.
+const battleWatchdogOut = z.object({
+  id: z.string(),
+  kind: z.enum(["repeat_vote", "no_human_box", "burst"]),
+  genre: z.string(),
+  round: z.number(),
+  detail: z.string(),
+  at: z.string(),
+});
+
 // Artist Spotlight: the founder's weekly front-page feature. Public
 // fields only — the same discipline as the Artists directory, no money
 // or private data. Guests receive it only once startsAt has passed;
@@ -1603,6 +1617,7 @@ const platformResponse = z.object({
   // Founder-only watchdog: submissions/boosts a host still hasn't
   // played past the threshold. Empty for everyone but the founder.
   hostWatchdog: z.array(hostWatchdogOut),
+  battleWatchdog: z.array(battleWatchdogOut),
   // The live Artist Spotlight (startsAt passed) — null when none is
   // live, including while one is merely scheduled.
   spotlight: spotlightOut.nullable(),
@@ -3114,6 +3129,32 @@ function callerIdentity(ctx: Ctx, voterKey?: string | null): string | null {
   return key ? `anon:${key}` : null;
 }
 
+// Battle watchdog (White, 2026-12-28): voteBattle reports a caught
+// attempt here — a repeat vote in a matchup, or a vote with no human
+// box ticked. One flag per browser + matchup + kind per 6 hours, so a
+// stubborn repeater leaves one row, not a flood. The founder reads the
+// flags in the Battle Watchdog list on the Battles tab.
+const BATTLE_WATCHDOG_FLAG_WINDOW_MS = 6 * 60 * 60 * 1000;
+async function flagBattleWatchdog(
+  db: Db,
+  flag: { battleId: number; round: number; kind: string; voterKey: string; browserKey: string },
+): Promise<void> {
+  const since = new Date(Date.now() - BATTLE_WATCHDOG_FLAG_WINDOW_MS);
+  const existing = await db
+    .select()
+    .from(schema.battleWatchdogFlags)
+    .where(
+      and(
+        eq(schema.battleWatchdogFlags.battleId, flag.battleId),
+        eq(schema.battleWatchdogFlags.round, flag.round),
+        eq(schema.battleWatchdogFlags.kind, flag.kind),
+        eq(schema.battleWatchdogFlags.browserKey, flag.browserKey),
+      ),
+    );
+  if (existing.some((f) => f.createdAt >= since)) return;
+  await db.insert(schema.battleWatchdogFlags).values(flag);
+}
+
 // ---- Fire / Cold weekly ratings (White, 2026-12-16) ----
 // While a song plays, listeners tap FIRE or COLD — in a live station
 // queue or in their own player anywhere a song plays (White,
@@ -3718,6 +3759,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // binds the caller's saved songs, queue and spend below.
   const identity = callerIdentity(ctx, voterKey);
   const myBattleIdentity = identity;
+  // The same browser-key the vote action records (White, 2026-12-28):
+  // a matchup this browser already voted in reads as "your vote" even
+  // if the vote was cast signed out and the viewer has since signed in.
+  const myBrowserKey = voterKey && voterKey.trim() ? `anon:${voterKey.trim()}` : null;
   // Names this caller owns on legacy rows (written before owner keys).
   const legacyNames = await legacyOwnedNames(ctx);
   // Does a listener row belong to this caller — by owner key, or by
@@ -4033,11 +4078,71 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       totalVotes: b.championVotes + b.challengerVotes,
       votes: roundVotes.map((v) => ({
         trackId: v.trackId,
-        mine: myBattleIdentity != null && v.voterKey === myBattleIdentity,
+        mine: (myBattleIdentity != null && v.voterKey === myBattleIdentity) || (myBrowserKey != null && v.browserKey !== "" && v.browserKey === myBrowserKey),
       })),
       createdAt: b.createdAt.toISOString(),
     };
   });
+  // Battle watchdog (founder-only, White, 2026-12-28): the flags
+  // voteBattle wrote when it caught a repeat attempt or an unticked
+  // human box, plus bursts derived from the vote rows themselves —
+  // 8 or more votes on one matchup inside a single minute is faster
+  // than a room votes. Every other viewer gets an empty list. Rows
+  // are heads-ups only; nothing here punishes anyone by itself.
+  const battleWatchdogRows: z.infer<typeof battleWatchdogOut>[] = await (async () => {
+    if (!viewerIsFounder) return [];
+    const genreOfBattle = new Map(battleRows.map((b) => [b.id, b.genre]));
+    const rows: (z.infer<typeof battleWatchdogOut> & { atMs: number })[] = [];
+    const flagRows = await db
+      .select()
+      .from(schema.battleWatchdogFlags)
+      .orderBy(desc(schema.battleWatchdogFlags.id))
+      .limit(60);
+    for (const f of flagRows) {
+      rows.push({
+        id: `flag-${f.id}`,
+        kind: f.kind === "no_human_box" ? "no_human_box" : "repeat_vote",
+        genre: genreOfBattle.get(f.battleId) ?? "Battle",
+        round: f.round,
+        detail: f.kind === "no_human_box" ? "A vote arrived with no human box ticked — it was refused." : "Someone who already voted tried to vote again — refused.",
+        at: f.createdAt.toISOString(),
+        atMs: f.createdAt.getTime(),
+      });
+    }
+    const votesByMatchup = new Map<string, { battleId: number; round: number; times: number[] }>();
+    for (const v of allBattleVotes) {
+      const key = `${v.battleId}|${v.round}`;
+      const entry = votesByMatchup.get(key) ?? { battleId: v.battleId, round: v.round, times: [] };
+      entry.times.push(v.createdAt.getTime());
+      votesByMatchup.set(key, entry);
+    }
+    const burstWindowStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    for (const entry of votesByMatchup.values()) {
+      const times = entry.times.sort((a, b) => a - b);
+      let best = 0;
+      let bestAt = 0;
+      for (let i = 0; i < times.length; i++) {
+        let count = 0;
+        for (let j = i; j < times.length && times[j]! - times[i]! < 60_000; j++) count++;
+        if (count > best) { best = count; bestAt = times[i]!; }
+      }
+      if (best >= 8 && bestAt >= burstWindowStart) {
+        rows.push({
+          id: `burst-${entry.battleId}-${entry.round}`,
+          kind: "burst",
+          genre: genreOfBattle.get(entry.battleId) ?? "Battle",
+          round: entry.round,
+          detail: `${best} votes landed inside one minute on this matchup.`,
+          at: new Date(bestAt).toISOString(),
+          atMs: bestAt,
+        });
+      }
+    }
+    return rows
+      .sort((a, b) => b.atMs - a.atMs)
+      .slice(0, 30)
+      .map(({ atMs: _atMs, ...row }) => row);
+  })();
   const calledItByResultId = new Map<number, string[]>();
   for (const c of crownRows) {
     if (c.battleResultId != null) calledItByResultId.set(c.battleResultId, parseCalledItNames(c.calledItNames));
@@ -5394,6 +5499,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     // Host watchdog rows were computed founder-only above; every
     // other viewer already holds an empty list.
     hostWatchdog: hostWatchdogRows,
+    battleWatchdog: battleWatchdogRows,
     spotlight: spotlightIsLive ? spotlightPayload : null,
     founderSpotlight: viewerIsFounder && !spotlightEnded ? spotlightPayload : null,
     playlists,
@@ -10814,13 +10920,17 @@ export const Actions = {
   }),
 
   voteBattle: defineAction({
-    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. One vote per listener per matchup: the vote is tied to the account when logged in, or to the browser when not. First side to 10 votes wins: the result and the crown are recorded (with the signed-in winner-backers named as Called It), the winner stays champion, and the next song in that category steps up as challenger in the same pass — a battle always runs.",
+    description: "Casts a listener's vote in a Battle of the Songs matchup — tap the champion or the challenger, no name needed. Every voter — host, artist, listener or guest — must tick the human box first, and gets exactly ONE vote per matchup: the vote is tied to the account when logged in AND to the browser either way, so signing out or in can't buy a second vote. First side to 10 votes wins: the result and the crown are recorded (with the signed-in winner-backers named as Called It), the winner stays champion, and the next song in that category steps up as challenger in the same pass — a battle always runs.",
     request: z.object({
       battleId: z.number().int().positive(),
       trackId: z.number().int().positive(),
       // Per-browser id the client keeps in localStorage (logged-out voters
       // only — logged-in voters are tied to their account instead).
       voterKey: z.string().trim().min(1).max(80),
+      // The human box (White, 2026-12-28): the client only sends the
+      // vote after the voter ticks "I'm human"; the server refuses any
+      // vote that arrives without it, from anyone.
+      humanCheck: z.boolean(),
     }),
     response: z.object({
       ok: z.boolean(),
@@ -10852,12 +10962,24 @@ export const Actions = {
       const challengerTrack = trackRows.find((t) => t.id === battle.challengerTrackId);
       if (!championTrack || !challengerTrack) throw new Error("One of these songs was removed — reload to see the new matchup.");
 
-      // One vote per listener per matchup — tied to the account when logged
-      // in, or to the browser when not. No name is asked for. The display
-      // name is only recorded for logged-in voters, so their votes still
-      // count toward their listener badges; anonymous votes carry none.
+      // One vote per person per matchup — host, artist, listener or
+      // guest (White, 2026-12-28). The vote is tied to the account when
+      // logged in, and to the browser either way — the browser key is
+      // recorded on every vote so signing out (or in) on the same
+      // browser can't buy a second vote. No name is asked for. The
+      // display name is only recorded for logged-in voters, so their
+      // votes still count toward their listener badges; anonymous
+      // votes carry none.
       const identity = callerIdentity(ctx, args.voterKey);
       if (!identity) throw new Error("Vote again — your browser didn't send an id with it.");
+      const browserKey = `anon:${args.voterKey.trim()}`;
+      // The human box: no tick, no vote, whoever you are. A vote that
+      // arrives unticked never came through the page — the watchdog
+      // hears about it before the vote is refused.
+      if (!args.humanCheck) {
+        await flagBattleWatchdog(db, { battleId: battle.id, round: battle.round, kind: "no_human_box", voterKey: identity, browserKey });
+        throw new Error("Tick the box that proves you're human, then vote.");
+      }
       // White's rule: nobody votes on their own song. Signed-in identity is
       // authoritative — a guest voterKey can't bypass it. (A truly signed-out
       // browser carries no artist identity to check against.)
@@ -10870,6 +10992,9 @@ export const Actions = {
       const dupe = roundVotes.find((v) => {
         if (v.round !== battle.round) return false;
         if (v.voterKey === identity) return true;
+        // Same browser, any sign-in state: the vote this browser already
+        // cast counts, whichever identity it carried.
+        if (v.browserKey !== "" && v.browserKey === browserKey) return true;
         // Votes cast before names came off still count: a logged-in voter
         // can't vote twice in a round they already voted in under their name.
         return (
@@ -10878,6 +11003,10 @@ export const Actions = {
         );
       });
       if (dupe) {
+        // The vote itself is refused quietly, as always — but the
+        // watchdog hears about the attempt (once per browser per
+        // matchup per stretch, never a flood of rows).
+        await flagBattleWatchdog(db, { battleId: battle.id, round: battle.round, kind: "repeat_vote", voterKey: identity, browserKey });
         return {
           ok: true,
           alreadyVoted: true,
@@ -10895,6 +11024,7 @@ export const Actions = {
         trackId: args.trackId,
         voterName: displayName,
         voterKey: identity,
+        browserKey,
       });
       const championVotes = battle.championVotes + (isChampion ? 1 : 0);
       const challengerVotes = battle.challengerVotes + (isChallenger ? 1 : 0);

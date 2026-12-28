@@ -407,6 +407,27 @@
       "when": 1798953600000,
       "tag": "0058_remove_unpaid_host_crypyo",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1799040000000,
+      "tag": "0059_battle_vote_browser_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1799126400000,
+      "tag": "0060_battle_watchdog",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1799212800000,
+      "tag": "0061_erase_jestyr_battle_win",
+      "breakpoints": true
     }
   ]
 }

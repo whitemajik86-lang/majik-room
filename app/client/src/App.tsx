@@ -119,6 +119,7 @@ type FreeHostMonth = Platform["freeHostMonths"][number];
 type FounderGrant = Platform["founderGrants"][number];
 type HostInvite = Platform["hostInvites"][number];
 type HostWatchdogItem = Platform["hostWatchdog"][number];
+type BattleWatchdogItem = Platform["battleWatchdog"][number];
 type Spotlight = NonNullable<Platform["spotlight"]>;
 type TrackComment = Platform["comments"][number];
 type Follow = Platform["follows"][number];
@@ -2019,6 +2020,7 @@ export function App() {
             freeHostMonths: [],
             hostInvites: [],
             hostWatchdog: [],
+            battleWatchdog: [],
             founderSpotlight: null,
             artists: old.artists.map((a) => ({
               ...a,
@@ -2653,6 +2655,8 @@ export function App() {
           <BattlesTab
             signedIn={viewer != null}
             viewerArtistId={viewer?.artistId ?? null}
+            viewerIsFounder={viewer?.artistId != null && data.artists.some((a) => a.id === viewer.artistId && a.isFounder)}
+            battleWatchdog={data.battleWatchdog}
             battles={data.battles}
             battleOfTheDay={data.battleOfTheDay}
             latestCrown={data.latestCrown}
@@ -14241,6 +14245,7 @@ function BattleSideCard({
   voting,
   ownSong = false,
   battleLive = true,
+  voteLocked = false,
   isCurrent,
   isPlaying,
   onPlay,
@@ -14257,6 +14262,9 @@ function BattleSideCard({
   voting: boolean;
   ownSong?: boolean;
   battleLive?: boolean;
+  // The human box hasn't been ticked yet (White, 2026-12-28): the vote
+  // button stays locked until the voter proves they're human.
+  voteLocked?: boolean;
   isCurrent: boolean;
   isPlaying: boolean;
   onPlay: () => void;
@@ -14301,12 +14309,12 @@ function BattleSideCard({
       </div>
       <button
         type="button"
-        disabled={voting || votedAny || !battleLive || ownSong}
+        disabled={voting || votedAny || !battleLive || ownSong || voteLocked}
         onClick={onVote}
         aria-label={tr("Vote for {a} by {b}", { a: side.trackTitle, b: side.trackArtistName })}
         className="mt-2 min-h-11 w-full px-2 py-2.5 text-left font-display text-sm text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:no-underline disabled:opacity-40"
       >
-        {ownSong ? tr("Your song — votes come from the room.") : !battleLive ? tr("WAITING FOR A CHALLENGER") : myVote ? tr("VOTED") : votedAny ? tr("VOTE CAST") : tr("TAP TO VOTE — {a}", { a: side.trackTitle.toUpperCase() })}
+        {ownSong ? tr("Your song — votes come from the room.") : !battleLive ? tr("WAITING FOR A CHALLENGER") : myVote ? tr("VOTED") : votedAny ? tr("VOTE CAST") : voteLocked ? tr("PROVE YOU'RE HUMAN TO VOTE") : tr("TAP TO VOTE — {a}", { a: side.trackTitle.toUpperCase() })}
       </button>
       {onRemove && (
         <button
@@ -14351,10 +14359,15 @@ function BattleMatchup({
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // The human box (White, 2026-12-28): nobody votes — host, artist,
+  // listener or guest — until they tick it. It resets every new
+  // matchup, so every battle asks again.
+  const [human, setHuman] = useState(false);
+  useEffect(() => { setHuman(false); }, [battle.id, battle.round]);
   const [decidedInfo, setDecidedInfo] = useState<{ winnerTitle: string; winnerVotes: number; loserVotes: number } | null>(null);
 
   const vote = useMutation({
-    mutationFn: (trackId: number) => api.voteBattle({ battleId: battle.id, trackId, voterKey }),
+    mutationFn: (trackId: number) => api.voteBattle({ battleId: battle.id, trackId, voterKey, humanCheck: true }),
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That vote didn't go through — try again.")),
     onSuccess: (res) => {
       setError("");
@@ -14394,6 +14407,11 @@ function BattleMatchup({
     side != null && viewerArtistId != null && tracks.some((t) => t.id === side.trackId && t.artistId === viewerArtistId);
 
   const castVote = (trackId: number) => {
+    if (!human) {
+      setNotice("");
+      setError(tr("Tick the box that proves you're human, then vote."));
+      return;
+    }
     setError("");
     setNotice("");
     vote.mutate(trackId);
@@ -14432,6 +14450,18 @@ function BattleMatchup({
       {notice && <p role="status" className="mt-3 text-sm text-[#cfcfd4]">{notice}</p>}
 
       {champ && chall ? (
+        <>
+        {!myVote && (
+          <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-white">
+            <input
+              type="checkbox"
+              checked={human}
+              onChange={(e) => setHuman(e.target.checked)}
+              className="h-5 w-5 shrink-0 accent-[var(--accent)]"
+            />
+            {tr("I'm human")}
+          </label>
+        )}
         <div className="mt-4 grid items-stretch gap-3 sm:grid-cols-[1fr_auto_1fr]">
           <BattleSideCard
             side={champ}
@@ -14441,6 +14471,7 @@ function BattleMatchup({
             myVote={myVote?.trackId === champ.trackId}
             votedAny={!!myVote}
             voting={vote.isPending}
+            voteLocked={!human}
             ownSong={ownsSide(champ)}
             isCurrent={currentId === champ.trackId}
             isPlaying={playing}
@@ -14460,6 +14491,7 @@ function BattleMatchup({
             myVote={myVote?.trackId === chall.trackId}
             votedAny={!!myVote}
             voting={vote.isPending}
+            voteLocked={!human}
             ownSong={ownsSide(chall)}
             isCurrent={currentId === chall.trackId}
             isPlaying={playing}
@@ -14469,6 +14501,7 @@ function BattleMatchup({
             removing={removeFromBattle.isPending}
           />
         </div>
+        </>
       ) : champ ? (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <BattleSideCard
@@ -14724,6 +14757,8 @@ function BattleEnterDoor({
 function BattlesTab({
   signedIn,
   viewerArtistId,
+  viewerIsFounder = false,
+  battleWatchdog = [],
   battles,
   battleOfTheDay,
   latestCrown,
@@ -14748,6 +14783,8 @@ function BattlesTab({
 }: {
   signedIn: boolean;
   viewerArtistId: number | null;
+  viewerIsFounder?: boolean;
+  battleWatchdog?: BattleWatchdogItem[];
   battles: Battle[];
   battleOfTheDay: Battle | null;
   latestCrown: LatestCrown | null;
@@ -14817,6 +14854,24 @@ function BattlesTab({
       </HowItWorks>
 
       <p className="mt-3 text-sm text-[var(--dim)]">{countLabel(stats.activeBattleCount, "{a} battle live", "{a} battles live")} · {countLabel(stats.battleVoteCount, "{a} vote cast", "{a} votes cast", { a: stats.battleVoteCount.toLocaleString(currentLocale()) })} · {tr("{a} decided", { a: stats.battlesDecidedCount })}</p>
+
+      {viewerIsFounder && battleWatchdog.length > 0 && (
+        <div className="mt-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Battle watchdog")}</p>
+          <ul className="mt-1 space-y-1">
+            {battleWatchdog.map((w) => (
+              <li key={w.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-0 break-words"><span className="font-semibold">{tr(w.genre)}</span>
+                  <span className="text-[var(--dim)]"> · {tr("Round {a}", { a: w.round })}</span></span>
+                <span className="max-w-full break-words text-[11px] font-bold leading-snug text-[var(--accent)]">
+                  {w.kind === "repeat_vote" ? tr("REPEAT VOTE — REFUSED") : w.kind === "no_human_box" ? tr("NO HUMAN BOX — REFUSED") : tr("VOTE BURST")} · {watchdogWaitLabel(w.at)} {tr("ago")}
+                </span>
+                <span className="w-full text-xs text-[var(--dim)]">{tr(w.detail)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {battleOfTheDay && (
         <BattleOfTheDaySection

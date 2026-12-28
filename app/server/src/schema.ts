@@ -872,6 +872,31 @@ export const battleVotes = sqliteTable("battle_votes", {
   // the voter is logged in, `anon:<per-browser id>` when not. Old rows were
   // backfilled as `name:<lower name>`.
   voterKey: text("voter_key").notNull().default(""),
+  // Per-browser id captured on EVERY vote, signed in or not (White,
+  // 2026-12-28: one vote per person, period). The one-vote rule matches
+  // on this too, so signing out — or in — on the same browser can't buy
+  // a second vote in a matchup. Rows from before this column carry ''.
+  browserKey: text("browser_key").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Battle watchdog flags (White, 2026-12-28: "a watch dog to watch the
+// battles"). voteBattle writes a row when it catches someone working
+// around the rules — a repeat vote attempt in a matchup, or a vote that
+// arrives with no human box ticked (only possible by hitting the action
+// directly, never through the page). The founder reads them in the
+// Battle Watchdog list on the Battles tab; the list also derives
+// vote-burst rows from battle_votes itself. Flags never punish anyone
+// on their own — they are the founder's eyes, his call what happens.
+export const battleWatchdogFlags = sqliteTable("battle_watchdog_flags", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  battleId: integer("battle_id").notNull(),
+  round: integer("round").notNull().default(1),
+  kind: text("kind").notNull().default(""),
+  voterKey: text("voter_key").notNull().default(""),
+  browserKey: text("browser_key").notNull().default(""),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),

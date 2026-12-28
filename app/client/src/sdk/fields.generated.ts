@@ -1831,6 +1831,9 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "minLength": 1,
       "required": true,
       "maxLength": 80
+    },
+    "humanCheck": {
+      "name": "humanCheck"
     }
   },
   "removeFromBattle": {
