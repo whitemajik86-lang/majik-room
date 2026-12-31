@@ -147,7 +147,7 @@ const dict: Record<string, string> = {
  "Artist spotlight": "Artista destacado",
  "Artist — Free": "Artista — Gratis",
  "Artists": "Artistas",
- "Artists keep 90%": "Los artistas se quedan con el 90%",
+ "Artists keep 100%": "Los artistas se quedan con el 100%",
  "Artists may only upload music they own or have the rights to. Hosts may only play music on their stations that they own or have the rights to play.": "Los artistas solo pueden subir música que les pertenece o sobre la que tienen derechos. Los anfitriones solo pueden reproducir en sus estaciones música que les pertenece o que tienen derecho a reproducir.",
  "Artists upload their music for free. Always. Build your page and put your songs up.": "Los artistas suben su música gratis. Siempre. Crea tu página y sube tus canciones.",
  "At least 8 characters": "Al menos 8 caracteres",

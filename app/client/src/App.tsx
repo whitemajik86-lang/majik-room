@@ -2594,6 +2594,14 @@ export function App() {
         </div>
       )}
 
+      {!authView && tab === "listen" && (
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+          <p className="mt-6 text-center text-sm font-bold uppercase leading-relaxed tracking-wide">
+            {"THE PLATFORM DOESN'T MAKE YOUR MONEY. YOU PUT THE WORK IN. INVEST IN YOURSELF. BUILD YOUR EMPIRE. WE ARE THE HOUSE. WE ARE THE DOORWAY. WANT TO MAKE MONEY? MAKE YOUR OWN MAGIC."}
+          </p>
+        </div>
+      )}
+
       {/* The hero speaks first; the join form sits under it
           (White, 2026-12-21 — the form used to open the page and
           push the hero down). */}
