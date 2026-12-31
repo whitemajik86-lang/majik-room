@@ -3258,6 +3258,7 @@ function PlatformRules() {
         tr("Premiums are monthly only."),
         tr("Premium lives on your profile, in the Pimp My Room tab."),
         tr("Tips, boosts, highlights and shop run through each artist's own link — the site is just the door."),
+        tr("Spotlight runs through White Majik's own link — the site is just the door."),
         tr("Listeners tap in free, no account needed."),
       ],
     },
@@ -4112,6 +4113,7 @@ function TrackRow({
   isQueued,
   onPlay,
   tipPayUrl,
+  spotlightPayUrl,
   onBoost,
   onReport,
   onOpenPlaylists,
@@ -4138,6 +4140,12 @@ function TrackRow({
   isQueued?: boolean;
   onPlay: () => void;
   tipPayUrl?: string | null;
+  // Spotlight door (White, 2026-12-30): anyone can buy a spotlight
+  // for any song, and that money goes to the FOUNDER through his own
+  // money link — so this door takes the founder's payUrl, never the
+  // song artist's. White puts the song up top by hand afterward; the
+  // site applies nothing and takes no payment.
+  spotlightPayUrl?: string | null;
   onBoost: () => void;
   onReport: () => void;
   onOpenPlaylists: () => void;
@@ -4270,6 +4278,7 @@ function TrackRow({
             <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={() => { setPendingNameAction(null); onBoost(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
               <Zap size={16} /> {tr("Boost")}
             </button>
+            <PayDoor payUrl={spotlightPayUrl} label={<><Star size={16} /> {tr("Spotlight")}</>} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]" />
             <button type="button" aria-label={tr("Report {a}", { a: track.title })} onClick={onReport} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--text)]">
               <Flag size={16} className="text-[var(--accent)]" /> {tr("Report")}
             </button>
@@ -6843,6 +6852,7 @@ function ProfileView({
                   isQueued={queuedTrackIds.has(featuredTrack.id)}
                   onPlay={() => onPlay(featuredTrack)}
                   tipPayUrl={artist.payUrl}
+                  spotlightPayUrl={data.artists.find((a) => a.isFounder)?.payUrl ?? null}
                   onBoost={() => onBoost(featuredTrack)}
                   onReport={() => onReport(featuredTrack)}
                   onOpenPlaylists={() => onOpenPlaylists(featuredTrack)}
@@ -6884,6 +6894,7 @@ function ProfileView({
                   isQueued={queuedTrackIds.has(track.id)}
                   onPlay={() => onPlay(track)}
                   tipPayUrl={artist.payUrl}
+                  spotlightPayUrl={data.artists.find((a) => a.isFounder)?.payUrl ?? null}
                   onBoost={() => onBoost(track)}
                   onReport={() => onReport(track)}
                   onOpenPlaylists={() => onOpenPlaylists(track)}
