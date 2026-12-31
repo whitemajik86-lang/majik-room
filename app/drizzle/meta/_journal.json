@@ -442,6 +442,13 @@
       "when": 1799385600000,
       "tag": "0063_two_week_artist_trial",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "6",
+      "when": 1799472000000,
+      "tag": "0064_host_premium_free_pass",
+      "breakpoints": true
     }
   ]
 }
