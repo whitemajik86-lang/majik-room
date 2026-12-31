@@ -3677,7 +3677,10 @@ function FeaturedReelShelfSection({
 
 // Front-page reel (White, 2026-12-25): the "how it works" video sits at
 // the very top of the front page, permanently — first thing you see.
-// The file lives in client/public/ and is served at /how-it-works-reel.mp4.
+// The file lives in client/public/ and is served at /how-it-works-reel-v3.mp4.
+// (Versioned name on purpose: phones cache the video hard under its URL, so a
+// re-voiced reel must ship under a NEW name or returning phones keep playing
+// the old one — White's phone did exactly that on 2026-12-30.)
 // It registers with the audio bus like every other player on the site,
 // so the reel and a song never play over each other.
 function FrontPageReelSection() {
@@ -3693,7 +3696,7 @@ function FrontPageReelSection() {
       <div className="mx-auto max-w-sm">
         <video
           ref={videoRef}
-          src="/how-it-works-reel.mp4"
+          src="/how-it-works-reel-v3.mp4"
           controls
           playsInline
           preload="metadata"
