@@ -83,9 +83,9 @@ const MAX_VIDEO_BYTES = 100_000_000;
 // Host blessing (White, 2026-12-16): 5 free boosts on host signup.
 const HOST_FREE_BOOSTS = 5;
 const FREE_MONTH_DAYS = 30;
-const TIP_PLATFORM_PERCENT = 10;
-const BOOST_PLATFORM_PERCENT = 10;
-const SHOP_PLATFORM_PERCENT = 10;
+const TIP_PLATFORM_PERCENT = 0;
+const BOOST_PLATFORM_PERCENT = 0;
+const SHOP_PLATFORM_PERCENT = 0;
 const SHOP_MIN_CENTS = 50; // $0.50
 const SHOP_MAX_CENTS = 50000; // $500
 // Digital downloads (White, 2026-12-21): one file per listing — a

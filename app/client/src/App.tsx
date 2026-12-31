@@ -9080,7 +9080,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
   return (
     <div className="mt-8">
       <h3 className="font-display text-lg">{tr("TIPS YOU'VE RECEIVED")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("You keep")} {tipSplit.artistPercent}{tr("% of every tip — the platform takes")} {tipSplit.platformPercent}{tr("%. Only you see this.")}</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("You keep")} {tipSplit.artistPercent}{tr("% of every tip. Only you see this.")}</p>
       {artist.pimpProfile?.tipPhotoUrl && (
         <button
           type="button"
@@ -9106,7 +9106,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
                 <p className="text-sm"><span className="font-bold">{tip.tipperName}</span> {tr("tipped you")}{tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}</p>
                 <span className="font-display text-[var(--accent)]">{money(tip.amountCents)}</span>
               </div>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("You get")} {money(tip.artistShareCents)} ({tipSplit.artistPercent}{tr("%) · Platform gets")} {money(tip.platformFeeCents)} ({tipSplit.platformPercent}%)</p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("You get")} {money(tip.artistShareCents)}</p>
               {tip.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{tip.message}”</p>}
               <p className="mt-1 text-xs text-[var(--dim)]">{new Date(tip.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
             </li>
@@ -9160,9 +9160,9 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
         )}
       </div>
       {isOwner ? (
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep")} {shopSplit.artistPercent}{tr("%, platform takes")} {shopSplit.platformPercent}%.</p>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("You set your own price on every item — each track and each merch item carries its own price that you pick. When it sells you keep")} {shopSplit.artistPercent}%.</p>
       ) : (
-        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%, platform takes {c}%.", { a: artist.name, b: shopSplit.artistPercent, c: shopSplit.platformPercent })}</p>
+        <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Tracks and merch from {a} — every item carries a price they picked. The artist keeps {b}%.", { a: artist.name, b: shopSplit.artistPercent })}</p>
       )}
       {showSell && <ShopSellForm artists={[artist]} tracks={ownTracks} artistPercent={shopSplit.artistPercent} platformPercent={shopSplit.platformPercent} onDone={() => setShowSell(false)} />}
       {manageError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{manageError}</p>}
@@ -9187,7 +9187,7 @@ function ShopManagerSection({ artist, products, orders, tracks, shopSplit, onBuy
                     <p className="text-sm"><span className="font-bold">{o.buyerName}</span> {tr("bought")} <span className="font-semibold">{o.productTitle ?? tr("a shop item")}</span>{o.quantity > 1 ? <span className="text-[var(--dim)]"> × {o.quantity}</span> : null}</p>
                     <span className="font-display shrink-0 text-[var(--accent)]">{money(o.amountCents)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? tr("Music download") : o.productKind === "digital" ? tr("Digital download") : o.productKind === "merch" ? tr("Merch") : tr("Shop")} {tr("· You get")} {money(o.artistShareCents)} ({shopSplit.artistPercent}{tr("%) · Platform gets")} {money(o.platformFeeCents)} ({shopSplit.platformPercent}%)</p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{o.productKind === "track" ? tr("Music download") : o.productKind === "digital" ? tr("Digital download") : o.productKind === "merch" ? tr("Merch") : tr("Shop")} {tr("· You get")} {money(o.artistShareCents)}</p>
                   <p className="mt-1 text-xs text-[var(--dim)]">{new Date(o.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
                 </li>
               ))}
@@ -9351,7 +9351,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
                   <p className="text-sm"><span className="font-bold">{boost.boosterName}</span> {tr("boosted")} <span className="font-semibold">{boost.trackTitle ?? tr("a track")}</span></p>
                   <span className="font-display shrink-0 text-[var(--accent)]">{boost.paymentStatus === "free" ? tr("FREE") : money(boost.amountCents)}</span>
                 </div>
-                <p className="mt-1 text-xs text-[var(--dim)]">{boost.paymentStatus === "free" ? <>{boost.tierName} {tr("tier · Free host boost · Featured on the station")}</> : <>{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Featured on the station")}</>}</p>
+                <p className="mt-1 text-xs text-[var(--dim)]">{boost.paymentStatus === "free" ? <>{boost.tierName} {tr("tier · Free host boost · Featured on the station")}</> : <>{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} {tr("· Featured on the station")}</>}</p>
                 {boost.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{boost.message}”</p>}
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(boost.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
               </li>
@@ -10310,7 +10310,7 @@ function HostBoostPricingManager({
         )}
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("This is your call as a host. Set what a boost costs on")} <span className="font-bold text-white">{tr("your")}</span> {tr("station — name your tiers, set your prices from")} <span className="font-bold text-white">{tr("$1 to $200")}</span>{tr(", up to 8 tiers. You still keep")} <span className="font-bold text-white">{hostPercent}%</span> {tr("of every boost, platform takes")} {platformPercent}{tr("%. Change them anytime; new prices apply to the next boost.")}</p>
+        {tr("This is your call as a host. Set what a boost costs on")} <span className="font-bold text-white">{tr("your")}</span> {tr("station — name your tiers, set your prices from")} <span className="font-bold text-white">{tr("$1 to $200")}</span>{tr(", up to 8 tiers. You still keep")} <span className="font-bold text-white">{hostPercent}%</span> {tr("of every boost. Change them anytime; new prices apply to the next boost.")}</p>
 
       <form onSubmit={submit} className="mt-4">
         {lockHostId == null && (
@@ -10381,7 +10381,7 @@ function HostBoostPricingManager({
                       onBlur={() => setDraft((prev) => prev.map((t, i) => (i === idx ? { ...t, priceDollars: normalizePriceInput(t.priceDollars) } : t)))}
                       className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
                     />
-                    {valid && <p className="mt-1 text-xs text-[var(--dim)]">{tr("You keep")} {money(hostGets)} {tr("· Platform")} {money(cents - hostGets)}</p>}
+                    {valid && <p className="mt-1 text-xs text-[var(--dim)]">{tr("You keep")} {money(hostGets)}</p>}
                     {!valid && tier.priceDollars.trim() !== "" && <p className="mt-1 text-xs text-[var(--accent)]">{tr("$1–$200 only")}</p>}
                   </div>
                   <div>
@@ -12960,7 +12960,7 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
   return (
     <form onSubmit={submit} className="mt-4 p-4">
       <h3 className="font-display text-base">{tr("PRICE A SONG — SET YOUR OWN PRICE")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("You price every item yourself —")} <span className="font-semibold text-[var(--text)]">{tr("each track and each merch item carries its own price that you set")}</span>{tr(". Want a track at $0.99 and a hoodie at $35? That's your call, item by item. When it sells you keep")} {artistPercent}{tr("%, platform takes")} {platformPercent}%.</p>
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("You price every item yourself —")} <span className="font-semibold text-[var(--text)]">{tr("each track and each merch item carries its own price that you set")}</span>{tr(". Want a track at $0.99 and a hoodie at $35? That's your call, item by item. When it sells you keep")} {artistPercent}%.</p>
       <div className="mt-3 space-y-3">
         {artists.length > 1 && (<div>
           <label htmlFor="shop-sell-artist" className="text-sm font-medium">{tr("Selling as")}</label>
@@ -13011,7 +13011,6 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
           {priceValid && (
             <div aria-label={tr("Your price split")} className="mt-2 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{tr("You keep (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
               <p className="mt-1 flex justify-between border-t pt-1.5"><span>{tr("Buyer pays")}</span><span className="font-bold">{money(priceCents)}</span></p>
             </div>
           )}
@@ -13093,7 +13092,6 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             <p className="mt-3 font-semibold">{tr("It's yours —")} {money(total)} {tr("for “")}{product.title}”.</p>
             <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName} {tr("keeps (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total")}</span><span className="font-bold">{money(total)}</span></p>
             </div>
             {product.kind === "digital" ? (
@@ -13145,7 +13143,6 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
             </div>
             <div aria-label={tr("Sale split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{product.artistName} {tr("gets (")}{artistPercent}%)</span><span className="font-bold">{money(keeps)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(fee)}</span></p>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
             <button type="submit" disabled={buy.isPending} className="mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"><ShoppingBag size={17} /> {buy.isPending ? tr("Buying…") : tr("Buy — {a}", { a: money(total) })}</button>
@@ -13305,7 +13302,6 @@ function BoostPanel({
             {sentFreeLeft == null && (
             <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total boost")}</span><span className="font-bold">{money(amount)}</span></p>
             </div>
             )}
@@ -13391,12 +13387,11 @@ function BoostPanel({
                 {/* The split still gets said on a free boost — with no
                     charge there are no dollars to split, so it is stated
                     plain, the same split a paid boost uses. */}
-                <p className="px-3 text-xs text-[var(--dim)]">{tr("Paid boosts: {a} keeps ({b}%), platform takes ({c}%).", { a: host?.name ?? "", b: hostPercent, c: platformPercent })}</p>
+                <p className="px-3 text-xs text-[var(--dim)]">{tr("Paid boosts: {a} keeps ({b}%).", { a: host?.name ?? "", b: hostPercent })}</p>
               </>
             ) : (
             <div aria-label={tr("Boost split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Featured on the station.")}</p>
             </div>
             )}
