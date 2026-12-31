@@ -46,26 +46,20 @@ const REEL_SLOTS = 5;
 const HIGHLIGHT_PRICE_CENTS = 300;
 const HIGHLIGHT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Premium (White, 2026-12-20): two more subscriptions, each its own
-// door — Artist Premium $2.99/month (profile extras) and Host Premium
-// $6.99/month (station extras) — independent of the $2.99 Host plan
-// (a BASIC room, no extras) and the Reel Shelf. Either premium puts
-// a verified badge by the member's name; every paid cycle drops
-// PREMIUM_MONTHLY_BOOSTS free boosts + 1 front-page reel spot
-// credit, and the spot runs its own 24-hour front-page line.
-const ARTIST_PREMIUM_PRICE_CENTS = 299;
-const HOST_PREMIUM_PRICE_CENTS = 699;
-// Host Premium yearly (White, 2026-12-26): one $85 payment, runs a
-// full year. No upgrade credit on the yearly: the $2.99 Basic credit
-// is a monthly deal; a paid Basic plan is still replaced, never
-// doubled.
-const HOST_PREMIUM_YEARLY_PRICE_CENTS = 8500;
-// Artist Premium yearly (White, 2026-12-26, same day): one $40
-// payment, runs a full year — so an artist can keep their music up
-// all year on one payment.
-const ARTIST_PREMIUM_YEARLY_PRICE_CENTS = 4000;
-function premiumYearlyPriceCents(kind: PremiumKind): number {
-  return kind === "artist_premium" ? ARTIST_PREMIUM_YEARLY_PRICE_CENTS : HOST_PREMIUM_YEARLY_PRICE_CENTS;
-}
+// door — Artist Premium (profile extras) and Host Premium (station
+// extras). Either premium puts a verified badge by the member's
+// name; every paid cycle drops PREMIUM_MONTHLY_BOOSTS free boosts
+// + 1 front-page reel spot credit, and the spot runs its own
+// 24-hour front-page line.
+// Price overhaul (White, 2026-12-30): premiums are the ONLY plans
+// left — Artist Premium $10.00/month, Host Premium $20.00/month,
+// MONTHLY ONLY (the yearly prices are gone), and hosting itself
+// runs through Host Premium. The old $2.99 Basic→Host Premium
+// upgrade credit is retired with the Basic plan: an upgrade pays
+// the full premium price, and a live paid Basic row is still
+// REPLACED by Host Premium — never two subscriptions, no host gap.
+const ARTIST_PREMIUM_PRICE_CENTS = 1000;
+const HOST_PREMIUM_PRICE_CENTS = 2000;
 const PREMIUM_MONTHLY_BOOSTS = 5;
 const PREMIUM_SPOT_DURATION_MS = 24 * 60 * 60 * 1000;
 // Pimp My Room asset caps: decals per surface ride the image cap;
@@ -692,6 +686,11 @@ const artistOut = z.object({
   // ONLY while their store is active (door live + link saved) —
   // null for everyone else, so a lapsed door hands out no link.
   storeUrl: z.string().nullable(),
+  // Pay link (White, 2026-12-30): the artist's own money link,
+  // served UNGATED — every artist can save one and everyone can
+  // see it, because tips/boosts/highlights/shop sales run through
+  // it now. Null until the artist saves one.
+  payUrl: z.string().nullable(),
   // Custom Requests access: true for the founder and for artists
   // holding a live "custom" founder grant — the profiles whose
   // Custom Requests section exists. Recipient-side only; receiving
@@ -1624,6 +1623,9 @@ const platformResponse = z.object({
   // Founder-only: the current pick whether scheduled or live, so the
   // founder can verify what's set. Null for everyone else.
   founderSpotlight: spotlightOut.nullable(),
+  // Founder-only: the total tap-ins ever recorded (one row per
+  // listener per Chicago day). Null for everyone else.
+  tapInTotal: z.number().nullable(),
   playlists: z.array(playlistOut),
   librarySaves: z.array(librarySaveOut),
   queueItems: z.array(queueItemOut),
@@ -1724,11 +1726,12 @@ const platformResponse = z.object({
   premiumPlans: z.object({
     artistPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
     hostPremium: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
-    hostPremiumYearly: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
-    artistPremiumYearly: z.object({ name: z.string(), priceCents: z.number(), interval: z.string() }),
-    // The upgrade deal, stated wherever the ladder is stated: a
-    // Basic host's $2.99 is credited toward Host Premium, so the
-    // first premium period costs priceCents − basicHostPriceCents.
+    // Monthly only (White, 2026-12-30): the yearly plans are gone.
+    // The upgrade deal, stated wherever the ladder is stated: the
+    // old $2.99 Basic credit is retired, so upgrading to Host
+    // Premium costs the full premium price — hostPremiumUpgradePriceCents
+    // IS the Host Premium price; basicHostPriceCents stays only as
+    // the record of what the retired Basic plan cost.
     basicHostPriceCents: z.number(),
     hostPremiumUpgradePriceCents: z.number(),
   }),
@@ -3550,6 +3553,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const viewerArtistId = ctx.user?.artistId ?? null;
   const viewerIsFounder =
     viewerArtistId != null && artistRows.some((a) => a.id === viewerArtistId && a.isFounder === 1);
+  // Tap-ins (White, 2026-12-30): the founder alone sees the running
+  // total — for everyone else the payload carries null and the
+  // table is never even counted.
+  const tapInTotal = viewerIsFounder ? (await db.select().from(schema.tapIns)).length : null;
   // Host invites settle here, the same way free months do above: a
   // pending invite whose artist has become a host (paid plan confirmed
   // or free month granted — the invite itself never grants it) flips
@@ -3889,6 +3896,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       youtubeUrl: a.youtubeUrl ?? "",
       spotifyUrl: a.spotifyUrl ?? "",
       storeUrl: storeDoorIds.has(a.id) && a.storeUrl ? a.storeUrl : null,
+      payUrl: a.payUrl ?? null,
       customRequests: customAccessIds.has(a.id),
       isLive: stationOnAir(a),
       liveTitle: a.liveTitle ?? "",
@@ -5502,6 +5510,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     battleWatchdog: battleWatchdogRows,
     spotlight: spotlightIsLive ? spotlightPayload : null,
     founderSpotlight: viewerIsFounder && !spotlightEnded ? spotlightPayload : null,
+    tapInTotal,
     playlists,
     librarySaves,
     queueItems,
@@ -5587,10 +5596,10 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     premiumPlans: {
       artistPremium: { name: "Artist Premium", priceCents: ARTIST_PREMIUM_PRICE_CENTS, interval: "month" },
       hostPremium: { name: "Host Premium", priceCents: HOST_PREMIUM_PRICE_CENTS, interval: "month" },
-      hostPremiumYearly: { name: "Host Premium", priceCents: HOST_PREMIUM_YEARLY_PRICE_CENTS, interval: "year" },
-      artistPremiumYearly: { name: "Artist Premium", priceCents: ARTIST_PREMIUM_YEARLY_PRICE_CENTS, interval: "year" },
       basicHostPriceCents: HOST_PRICE_CENTS,
-      hostPremiumUpgradePriceCents: HOST_PREMIUM_PRICE_CENTS - HOST_PRICE_CENTS,
+      // No upgrade credit anymore (White, 2026-12-30): upgrading
+      // from Basic costs the full Host Premium price.
+      hostPremiumUpgradePriceCents: HOST_PREMIUM_PRICE_CENTS,
     },
     myPremium:
       viewerArtistId == null
@@ -6701,7 +6710,6 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       const customerId = str(obj.customer) || null;
       const subscriptionId = str(obj.subscription) || null;
       const plan = premiumPlanFor(kind);
-      const yearlySub = meta.billing === "year";
       const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, artistId));
       const live = existing.find((s) => s.kind === kind && s.status !== "cancelled");
       let subRow: PremiumSubRow;
@@ -6719,8 +6727,8 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
             kind,
             subscriberName: meta.subscriberName ?? "",
             email: meta.email ?? "",
-            planName: yearlySub ? `${plan.name} (Yearly)` : plan.name,
-            priceCents: yearlySub ? premiumYearlyPriceCents(kind) : plan.priceCents,
+            planName: plan.name,
+            priceCents: plan.priceCents,
             status: "active",
             stripeCustomerId: customerId,
             stripeSubscriptionId: subscriptionId,
@@ -6740,13 +6748,12 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
       const invoiceId = str(obj.invoice);
       if (invoiceId) await grantPremiumDrop(db, subRow, invoiceId);
       if (kind === "host_premium" && meta.upgradeFromBasic === "1") {
-        // The upgrade swap, in the same pass: on the monthly this
-        // session's first invoice already carried the $2.99 credit
-        // (a one-time coupon minted at checkout); on the yearly
-        // there is no credit, and either way the Basic subscription
+        // The upgrade swap, in the same pass: the Basic subscription
         // is replaced — cancelled at Stripe and in the ledger —
-        // while hosting stays on through the premium. Replay-safe:
-        // a redelivery finds no live Basic rows left to cancel.
+        // while hosting stays on through the premium. (The old
+        // $2.99 first-invoice credit is retired, White 2026-12-30;
+        // the swap itself is unchanged.) Replay-safe: a redelivery
+        // finds no live Basic rows left to cancel.
         await cancelBasicHostRowsForUpgrade(db, artistId);
       }
     }
@@ -7281,7 +7288,7 @@ export const Actions = {
   }),
 
   becomeHost: defineAction({
-    description: "Signs an artist up for the Host plan at $2.99/month — records the subscription as pending until Stripe billing is connected, turns on the host badge and station name, and grants 5 free boosts (once ever).",
+    description: "REMOVED (White, 2026-12-30): the $2.99 Basic Host signup is gone — hosting runs through Host Premium now ($20/month, one plan with everything in it). The action stays defined so older clients get the plain refusal.",
     request: z.object({
       artistId: z.number().int().positive(),
       subscriberName: z.string().trim().min(1).max(80),
@@ -7289,68 +7296,8 @@ export const Actions = {
       stationName: z.string().trim().min(1).max(80),
     }),
     response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null), checkoutClientSecret: z.string().nullable().default(null) }),
-    async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.artistId);
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
-      const artist = artistRows[0];
-      if (!artist) throw new Error("That artist profile doesn't exist anymore.");
-      if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
-      // A free month runs instead of the paid plan — no $2.99 charge while it's live.
-      const freeGrants = await db.select().from(schema.hostFreeMonths).where(eq(schema.hostFreeMonths.artistId, args.artistId));
-      if (freeGrants.some((g) => g.status === "active" && g.endsAt > new Date())) {
-        throw new Error("Your station is free this month — the Host plan starts after your free month ends.");
-      }
-      // A founder gift of hosting runs the same way — free this month.
-      if (await hasLiveFounderGrant(db, args.artistId, "host")) {
-        throw new Error("Your station is free this month — a gift from the founder. The Host plan can start after the gift month ends.");
-      }
-      // If there's already a live subscription for this artist, return it instead of duplicating.
-      const existing = await db.select().from(schema.hostSubscriptions).where(eq(schema.hostSubscriptions.artistId, args.artistId));
-      const live = existing.find((h) => h.status !== "cancelled");
-      if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
-        // Real billing: host badge turns on only when the webhook
-        // confirms the subscription — never on an unpaid checkout.
-        const checkout = await createCheckoutSession({
-          kind: "host",
-          amountCents: HOST_PRICE_CENTS,
-          productName: "The Majik Room — Host plan",
-          customerEmail: args.email,
-          metadata: {
-            kind: "host",
-            artistId: String(args.artistId),
-            subscriberName: args.subscriberName,
-            email: args.email,
-            stationName: args.stationName,
-          },
-        });
-        return { id: live?.id ?? 0, status: "checkout", priceCents: HOST_PRICE_CENTS, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
-      }
-      if (live) {
-        await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
-        await grantHostFreeBoosts(db, args.artistId);
-        await ensurePrimaryStationFor(db, args.artistId);
-        ctx.invalidateQueries();
-        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null, checkoutClientSecret: null };
-      }
-      const [row] = await db
-        .insert(schema.hostSubscriptions)
-        .values({
-          artistId: args.artistId,
-          subscriberName: args.subscriberName,
-          email: args.email,
-          stationName: args.stationName,
-          planName: "Host",
-          priceCents: HOST_PRICE_CENTS,
-          status: "pending_stripe",
-        })
-        .returning();
-      if (!row) throw new Error("becomeHost: insert returned no rows");
-      await db.update(schema.artists).set({ isHost: 1, acceptOfflineSubmissions: 1, stationName: args.stationName }).where(eq(schema.artists.id, args.artistId));
-      await grantHostFreeBoosts(db, args.artistId);
-      await ensurePrimaryStationFor(db, args.artistId);
-      ctx.invalidateQueries();
-      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null, checkoutClientSecret: null };
+    async handler(_ctx, _args) {
+      throw new Error("Hosting runs through Host Premium now — $20 a month, one plan with everything in it.");
     },
   }),
 
@@ -7386,61 +7333,15 @@ export const Actions = {
   }),
 
   subscribeReelShelf: defineAction({
-    description: "Signs an artist up for the Reel Shelf at $5/month — a separate subscription from the Host plan (either, both, or neither). Records the shelf as pending until Stripe billing is connected; with Stripe on, the shelf turns on only when the webhook confirms the subscription.",
+    description: "CLOSED (White, 2026-12-30): the Reel Shelf is not sold anymore — new purchases are refused. Existing shelf rows and their expiry keep governing which reels show, exactly as before.",
     request: z.object({
       artistId: z.number().int().positive(),
       subscriberName: z.string().trim().min(1).max(80),
       email: z.string().trim().min(3).max(120),
     }),
     response: z.object({ id: z.number(), status: z.string(), priceCents: z.number(), checkoutUrl: z.string().nullable().default(null), checkoutClientSecret: z.string().nullable().default(null) }),
-    async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      requireOwnArtist(ctx, args.artistId);
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
-      if (!artistRows[0]) throw new Error("That artist profile doesn't exist anymore.");
-      if (artistRows[0].isFounder === 1) {
-        // Founder comp: the shelf is already his, free — no
-        // subscription, no checkout, no charge, ever.
-        throw new Error("You're the founder — your Reel Shelf is already yours, free. No signup, no charge.");
-      }
-      if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
-      // If there's already a live shelf for this artist, return it instead of duplicating.
-      const existing = await db.select().from(schema.reelSubscriptions).where(eq(schema.reelSubscriptions.artistId, args.artistId));
-      const live = existing.find((s) => s.status !== "cancelled");
-      if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
-        // Real billing: the shelf turns on only when the webhook
-        // confirms the subscription — never on an unpaid checkout.
-        const checkout = await createCheckoutSession({
-          kind: "shelf",
-          amountCents: SHELF_PRICE_CENTS,
-          productName: "The Majik Room — Reel Shelf",
-          customerEmail: args.email,
-          metadata: {
-            kind: "shelf",
-            artistId: String(args.artistId),
-            subscriberName: args.subscriberName,
-            email: args.email,
-          },
-        });
-        return { id: live?.id ?? 0, status: "checkout", priceCents: SHELF_PRICE_CENTS, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
-      }
-      if (live) {
-        return { id: live.id, status: live.status, priceCents: live.priceCents, checkoutUrl: null, checkoutClientSecret: null };
-      }
-      const [row] = await db
-        .insert(schema.reelSubscriptions)
-        .values({
-          artistId: args.artistId,
-          subscriberName: args.subscriberName,
-          email: args.email,
-          planName: "Reel Shelf",
-          priceCents: SHELF_PRICE_CENTS,
-          status: "pending_stripe",
-        })
-        .returning();
-      if (!row) throw new Error("subscribeReelShelf: insert returned no rows");
-      ctx.invalidateQueries();
-      return { id: row.id, status: row.status, priceCents: row.priceCents, checkoutUrl: null, checkoutClientSecret: null };
+    async handler(_ctx, _args) {
+      throw new Error("The Reel Shelf isn't sold anymore — the reels already up stay up.");
     },
   }),
 
@@ -7467,7 +7368,7 @@ export const Actions = {
   }),
 
   subscribePremium: defineAction({
-    description: "Signs an artist up for a Premium subscription — Artist Premium ($2.99/month, profile extras) or Host Premium ($6.99/month, station extras), each its own door, independent of the Host plan and the Reel Shelf. Both premiums also offer a yearly price (White, 2026-12-26): Host Premium $85/year, Artist Premium $40/year, one payment running a full year — billing: \"year\"; a yearly carries no upgrade credit, though a paid Basic plan is still replaced by a Host Premium yearly, never doubled. Host Premium is a superset of the $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading gets the $2.99 credited toward the first premium period ($4.00 to upgrade, then $6.99/month) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
+    description: "Signs an artist up for a Premium subscription — Artist Premium ($10.00/month, profile extras) or Host Premium ($20.00/month, station extras and the room itself — hosting runs through Host Premium now). Premiums are monthly only (White, 2026-12-30): billing: \"year\" is refused. Host Premium is a superset of the old $2.99 Basic host plan: it includes the room itself, and a Basic host upgrading pays the full premium price (the old $2.99 upgrade credit is retired) while the upgrade REPLACES the Basic subscription — never two subs, never a gap in host status. Records the subscription as pending until Stripe billing is connected; with Stripe on, the premium turns on only when the webhook confirms the subscription. The first month's drop (5 free boosts + 1 reel spot credit) lands with the first paid invoice.",
     request: z.object({
       artistId: z.number().int().positive(),
       kind: z.enum(["artist_premium", "host_premium"]),
@@ -7479,6 +7380,10 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       requireOwnArtist(ctx, args.artistId);
+      // Monthly only now (White, 2026-12-30): the yearly prices are
+      // gone. The billing field stays in the schema so older clients
+      // get this plain refusal instead of a validation dump.
+      if (args.billing === "year") throw new Error("Premiums are monthly only now.");
       const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (!artistRows[0]) throw new Error("That artist profile doesn't exist anymore.");
       if (artistRows[0].isFounder === 1) {
@@ -7487,23 +7392,21 @@ export const Actions = {
         throw new Error("You're the founder — both Premiums are already yours, free. No signup, no charge.");
       }
       if (!args.email.includes("@")) throw new Error("Enter a valid email for billing.");
-      const yearly = args.billing === "year";
       const plan = premiumPlanFor(args.kind);
-      const priceCents = yearly ? premiumYearlyPriceCents(args.kind) : plan.priceCents;
+      const priceCents = plan.priceCents;
       // If there's already a live premium of this kind, return it instead of duplicating.
       const existing = await db.select().from(schema.premiumSubscriptions).where(eq(schema.premiumSubscriptions.artistId, args.artistId));
       const live = existing.find((s) => s.kind === args.kind && s.status !== "cancelled");
       // The upgrade (Host Premium only): the member already holds a
-      // Basic host plan. With Stripe on, the credit is real money —
-      // it applies only against a PAID Basic subscription (an active
-      // row with a Stripe subscription behind it); in ledger mode
-      // nothing is charged anywhere, so the swap is local only.
+      // Basic host plan. The old $2.99 upgrade credit is retired
+      // (White, 2026-12-30) — upgradeCreditCents is always 0 — but
+      // the REPLACEMENT still happens: a paid Basic subscription (an
+      // active row with a Stripe subscription behind it) is replaced
+      // by the premium (flag rides the metadata) so the member never
+      // carries two subscriptions and hosting never gaps.
       const basicRows = args.kind === "host_premium" ? await liveBasicHostRows(db, args.artistId) : [];
       const paidBasic = basicRows.find((h) => h.status === "active" && !!h.stripeSubscriptionId);
-      // The $2.99 credit is a monthly deal only; the yearly still
-      // replaces a paid Basic plan (flag rides the metadata) so the
-      // member never carries two subscriptions.
-      const upgradeCreditCents = paymentsEnabled() && paidBasic && !yearly ? HOST_PRICE_CENTS : 0;
+      const upgradeCreditCents = 0;
       const replacingBasic = !!paidBasic;
       if (paymentsEnabled() && (!live || live.status === "pending_stripe")) {
         // Real billing: the premium turns on only when the webhook
@@ -7514,13 +7417,13 @@ export const Actions = {
         const checkout = await createCheckoutSession({
           kind: args.kind,
           amountCents: priceCents,
-          interval: yearly ? "year" : "month",
+          interval: "month",
           upgradeCreditCents,
-          productName: yearly ? `The Majik Room — ${plan.name} (Yearly)` : `The Majik Room — ${plan.name}`,
+          productName: `The Majik Room — ${plan.name}`,
           customerEmail: args.email,
           metadata: {
             kind: args.kind,
-            billing: yearly ? "year" : "month",
+            billing: "month",
             artistId: String(args.artistId),
             subscriberName: args.subscriberName,
             email: args.email,
@@ -7539,7 +7442,7 @@ export const Actions = {
           kind: args.kind,
           subscriberName: args.subscriberName,
           email: args.email,
-          planName: yearly ? `${plan.name} (Yearly)` : plan.name,
+          planName: plan.name,
           priceCents,
           status: "pending_stripe",
         })
@@ -8059,7 +7962,7 @@ export const Actions = {
   }),
 
   buyReelHighlight: defineAction({
-    description: "Rents the front page for 24 hours to highlight one of the artist's own reels — $3 one-time, paid to the house, no split. Rentals run as a line: one at a time in the order paid, each a full 24 hours, the next starting automatically when the current one's day ends. Requires an active Reel Shelf. With Stripe on, the rental joins the line only when the webhook confirms payment; in ledger mode it is recorded on the spot.",
+    description: "CLOSED (White, 2026-12-30): front-page Highlights are not sold anymore — highlights run through the artist's own link now. Existing rentals already in the line are untouched.",
     request: z.object({
       reelId: z.number().int().positive(),
     }),
@@ -8074,57 +7977,8 @@ export const Actions = {
       // — the confirmed place is set when the payment lands.
       placeInLine: z.number(),
     }),
-    async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      const artistId = requireOwnArtistId(ctx);
-      const reelRows = await db.select().from(schema.reels).where(eq(schema.reels.id, args.reelId)).limit(1);
-      const reel = reelRows[0];
-      if (!reel || reel.artistId !== artistId) {
-        throw new Error("That's not your reel — you can only highlight your own reels.");
-      }
-      if (!(await artistHasActiveShelf(db, artistId))) {
-        throw new Error("Highlights crown a reel from your Reel Shelf — turn on the $5/month shelf first, then highlight a reel.");
-      }
-      const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
-      const artist = artistRows[0];
-      // Settle the line first, so the place quoted is the place the
-      // line actually holds right now.
-      const reelSubRows = await db.select().from(schema.reelSubscriptions);
-      const liveShelfIds = await activeShelfArtistIds(db, reelSubRows);
-      const allReels = await db.select().from(schema.reels);
-      const chain = await settleReelHighlights(db, liveShelfIds, new Map(allReels.map((r) => [r.id, r])));
-      const ahead = chain.filter((e) => e.status === "active" || e.status === "queued").length;
-      if (paymentsEnabled()) {
-        // The rental joins the line when payment confirms (webhook),
-        // not when checkout opens — an abandoned checkout never
-        // holds a place.
-        const checkout = await createCheckoutSession({
-          kind: "highlight",
-          amountCents: HIGHLIGHT_PRICE_CENTS,
-          productName: "The Majik Room — Front-Page Highlight (24 hours)",
-          metadata: {
-            kind: "highlight",
-            artistId: String(artistId),
-            reelId: String(args.reelId),
-            buyerName: artist?.name ?? "",
-          },
-        });
-        return { id: 0, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret, placeInLine: ahead + 1 };
-      }
-      const [row] = await db
-        .insert(schema.reelHighlights)
-        .values({
-          artistId,
-          reelId: args.reelId,
-          buyerName: artist?.name ?? "",
-          amountCents: HIGHLIGHT_PRICE_CENTS,
-          paymentStatus: "ledger",
-          status: "queued",
-        })
-        .returning();
-      if (!row) throw new Error("buyReelHighlight: insert returned no rows");
-      ctx.invalidateQueries();
-      return { id: row.id, amountCents: HIGHLIGHT_PRICE_CENTS, checkoutUrl: null, checkoutClientSecret: null, placeInLine: ahead + 1 };
+    async handler(_ctx, _args) {
+      throw new Error("Highlights run through the artist's own link now.");
     },
   }),
 
@@ -8503,7 +8357,7 @@ export const Actions = {
   }),
 
   sendTip: defineAction({
-    description: "Records a tip for an artist (optionally tied to a track); platform takes 10% of each tip and the artist keeps 90%. When payments are enabled the tipper pays by card through Stripe checkout, and the tip is recorded when Stripe's signed webhook confirms the payment. The tipper name is optional — a blank name is recorded as \"a listener\".",
+    description: "CLOSED (White, 2026-12-30): tips no longer run through the platform — they go through the artist's own pay link on their profile. No tip is recorded or charged here anymore.",
     request: z.object({
       artistId: z.number().int().positive(),
       trackId: z.number().int().positive().nullable().default(null),
@@ -8527,74 +8381,13 @@ export const Actions = {
       checkoutUrl: z.string().nullable().default(null),
       checkoutClientSecret: z.string().nullable().default(null),
     }),
-    async handler(ctx, args) {
-      const db = ctx.db<typeof schema>();
-      const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
-      if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
-      if (ctx.user?.artistId === args.artistId) {
-        throw new Error("That's your own profile — you can't tip yourself.");
-      }
-      if (args.trackId != null) {
-        const trackRows = await db.select().from(schema.tracks).where(eq(schema.tracks.id, args.trackId)).limit(1);
-        const track = trackRows[0];
-        if (!track) throw new Error("That track doesn't exist anymore.");
-        if (track.artistId !== args.artistId) {
-          throw new Error("That song isn't this artist's — tip the artist who made it.");
-        }
-      }
-      const resolvedTipperName = await resolveListenerName(ctx, args.tipperName);
-      // Blank stays possible only for guests: the ledger (and the
-      // artist's Tips tab) shows them as "a listener", never blank.
-      const tipperName = resolvedTipperName.trim() === "" ? "a listener" : resolvedTipperName;
-      if (tipperName.trim().toLowerCase() === artist[0]!.name.trim().toLowerCase()) {
-        throw new Error("That's your own profile — you can't tip yourself.");
-      }
-      const { platformFeeCents, artistShareCents } = splitTip(args.amountCents);
-      if (paymentsEnabled()) {
-        const checkout = await createCheckoutSession({
-          kind: "tip",
-          amountCents: args.amountCents,
-          productName: `Tip for ${artist[0]!.name} — The Majik Room`,
-          metadata: {
-            kind: "tip",
-            artistId: String(args.artistId),
-            trackId: args.trackId != null ? String(args.trackId) : "",
-            tipperName,
-            ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
-            amountCents: String(args.amountCents),
-            message: args.message,
-          },
-        });
-        return { id: 0, amountCents: args.amountCents, platformFeeCents, artistShareCents, platformPercent: TIP_PLATFORM_PERCENT, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret };
-      }
-      const [row] = await db
-        .insert(schema.tips)
-        .values({
-          artistId: args.artistId,
-          trackId: args.trackId,
-          tipperName,
-          ownerKey: callerIdentity(ctx, args.voterKey),
-          amountCents: args.amountCents,
-          platformFeeCents,
-          artistShareCents,
-          message: args.message,
-        })
-        .returning();
-      if (!row) throw new Error("sendTip: insert returned no rows");
-      ctx.invalidateQueries();
-      return {
-        id: row.id,
-        amountCents: row.amountCents,
-        platformFeeCents: row.platformFeeCents,
-        artistShareCents: row.artistShareCents,
-        platformPercent: TIP_PLATFORM_PERCENT,
-        checkoutUrl: null, checkoutClientSecret: null,
-      };
+    async handler(_ctx, _args) {
+      throw new Error("Tips run through the artist's own link now — you'll find it on their profile.");
     },
   }),
 
   sendBoost: defineAction({
-    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, guaranteed play the same, ledger marked free, and a free boost may land on their own station. When payments are enabled the booster pays by card through Stripe checkout, and the boost is recorded when Stripe's signed webhook confirms the payment.",
+    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, guaranteed play the same, ledger marked free, and a free boost may land on their own station. When payments are enabled the booster pays by card through Stripe checkout, and the boost is recorded when Stripe's signed webhook confirms the payment. PAID boosts are closed (White, 2026-12-30) — they run through the artist's own link now; granted free boosts still spend exactly as before.",
     request: z.object({
       trackId: z.number().int().positive(),
       hostArtistId: z.number().int().positive(),
@@ -8678,7 +8471,6 @@ export const Actions = {
         tierName = tierNameForAmount(args.amountCents);
       }
 
-      const { platformFeeCents, hostShareCents } = splitBoost(args.amountCents);
       const boosterName = await resolveListenerName(ctx, args.boosterName);
       if (!useFreeBoost && boosterName.trim().toLowerCase() === host.name.trim().toLowerCase()) {
         throw new Error("That's your own station — you can't boost on your own station.");
@@ -8725,57 +8517,15 @@ export const Actions = {
           freeBoostsLeft: spent[0]?.freeBoostsBalance ?? 0,
         };
       }
-      if (paymentsEnabled()) {
-        // Guaranteed play starts when payment confirms (webhook),
-        // not when checkout opens.
-        const checkout = await createCheckoutSession({
-          kind: "boost",
-          amountCents: args.amountCents,
-          productName: `${tierName} boost on ${host.name}'s station — The Majik Room`,
-          metadata: {
-            kind: "boost",
-            trackId: String(args.trackId),
-            hostArtistId: String(args.hostArtistId),
-            stationId: args.stationId != null ? String(args.stationId) : "",
-            boosterName,
-            ownerKey: callerIdentity(ctx, args.voterKey) ?? "",
-            amountCents: String(args.amountCents),
-            tierName,
-            message: args.message,
-          },
-        });
-        return { id: 0, amountCents: args.amountCents, platformFeeCents, hostShareCents, tierName, hostPercent: 100 - BOOST_PLATFORM_PERCENT, checkoutUrl: checkout.url, checkoutClientSecret: checkout.clientSecret, freeBoostUsed: false, freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0 };
-      }
-      const [row] = await db
-        .insert(schema.boosts)
-        .values({
-          trackId: args.trackId,
-          hostArtistId: args.hostArtistId,
-          boosterName,
-          ownerKey: callerIdentity(ctx, args.voterKey),
-          amountCents: args.amountCents,
-          platformFeeCents,
-          hostShareCents,
-          tierName,
-          message: args.message,
-        })
-        .returning();
-      if (!row) throw new Error("sendBoost: insert returned no rows");
-      // Guaranteed play is real: the track joins the host's queue now
-      // (live) or waits for their next show (offline).
-      await enqueueBoostGuaranteedPlay(db, args.hostArtistId, args.trackId, boosterName, args.stationId);
-      ctx.invalidateQueries();
-      return {
-        id: row.id,
-        amountCents: row.amountCents,
-        platformFeeCents: row.platformFeeCents,
-        hostShareCents: row.hostShareCents,
-        tierName: row.tierName,
-        hostPercent: 100 - BOOST_PLATFORM_PERCENT,
-        checkoutUrl: null, checkoutClientSecret: null,
-        freeBoostUsed: false,
-        freeBoostsLeft: boosterArtist?.freeBoostsBalance ?? 0,
-      };
+      // Paid boosts are CLOSED (White, 2026-12-30): boosts run
+      // through the artist's own link now. This refusal sits at the
+      // point of charge, BELOW the free-boost path above — granted
+      // free boosts charge nothing and keep working exactly as-is.
+      // (The old paid paths — Stripe checkout and the ledger insert —
+      // are removed, not just refused: nothing below this line could
+      // ever run again. The boost webhook still settles any checkout
+      // that was already in flight.)
+      throw new Error("Boosts run through the artist's own link now — you'll find it on their profile.");
     },
   }),
 
@@ -9244,7 +8994,7 @@ export const Actions = {
   }),
 
   buyShopProduct: defineAction({
-    description: "Buys a shop product — a track download or merch. When payments are enabled the buyer pays by card through Stripe checkout, and the sale is recorded with the shop split (platform takes 10% of any sold music or merchandise, artist keeps 90%) when Stripe's signed webhook confirms the payment. The buyer name is optional — a blank name is recorded as \"a listener\".",
+    description: "Buys a shop product — a track download or merch. When payments are enabled the buyer pays by card through Stripe checkout, and the sale is recorded with the shop split (platform takes 10% of any sold music or merchandise, artist keeps 90%) when Stripe's signed webhook confirms the payment. The buyer name is optional — a blank name is recorded as \"a listener\". Since the 2026-12-30 overhaul only the founder's own products sell through here; every other artist's products are refused — they sell through the artist's own link.",
     request: z.object({
       productId: z.number().int().positive(),
       buyerName: z.string().trim().max(60).default(""),
@@ -9267,6 +9017,15 @@ export const Actions = {
       const rows = await db.select().from(schema.shopProducts).where(eq(schema.shopProducts.id, args.productId)).limit(1);
       const product = rows[0];
       if (!product) throw new Error("That product isn't in the shop anymore.");
+      // Artist-money overhaul (White, 2026-12-30): only the
+      // FOUNDER's own products still sell through the platform's
+      // Stripe checkout. Every other artist's products are sold
+      // through the artist's own link now — refused here, before
+      // any ledger row or checkout session can be created.
+      const ownerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, product.artistId)).limit(1);
+      if (ownerRows[0]?.isFounder !== 1) {
+        throw new Error("This one is sold through the artist's own link now — you'll find it on their profile.");
+      }
       if (product.active !== 1) throw new Error("That product is paused right now — the artist has it off sale.");
       if (product.kind === "track" && args.quantity !== 1) throw new Error("Track downloads are one per buy — you own the download after one.");
       if (product.kind === "digital" && args.quantity !== 1) throw new Error("Digital downloads are one per buy — you own the file after one.");
@@ -9380,6 +9139,50 @@ export const Actions = {
         .where(eq(schema.artists.id, artistId));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  setPayLink: defineAction({
+    description: "Saves the signed-in artist's own pay link — the link their tips, boosts, highlights and shop sales run through now (White, 2026-12-30). EVERY artist can set one: no premium, no door gate. An empty link clears it; the saved link is served ungated on their profile.",
+    request: z.object({
+      url: z.string().trim().max(500).default(""),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const artistId = requireOwnArtistId(ctx);
+      const url = cleanStoreUrl(args.url);
+      await db
+        .update(schema.artists)
+        .set({ payUrl: url === "" ? null : url })
+        .where(eq(schema.artists.id, artistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  tapIn: defineAction({
+    description: "Records a listener's tap-in for today (America/Chicago): one row per listener per day — the first tap of the day counts, later taps the same day change nothing. Callers with no identity (logged out and no browser key) don't tap in. The founder alone sees the running total, in the platform payload.",
+    request: z.object({
+      listenerKey: z.string().trim().min(1).max(200),
+    }),
+    response: z.object({ tapped: z.boolean() }),
+    async handler(ctx, args): Promise<{ tapped: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const identity = callerIdentity(ctx, args.listenerKey);
+      if (identity === null) return { tapped: false };
+      const parts = chicagoDateParts(new Date());
+      const day = weekKeyFromParts(parts.year, parts.month, parts.day);
+      // The unique (owner_key, day) index makes the insert itself
+      // the check: a row comes back only when this is the day's
+      // first tap for this listener.
+      const inserted = await db
+        .insert(schema.tapIns)
+        .values({ ownerKey: identity, day })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted.length > 0) ctx.invalidateQueries();
+      return { tapped: inserted.length > 0 };
     },
   }),
 

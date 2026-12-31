@@ -1077,6 +1077,20 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "maxLength": 500
     }
   },
+  "setPayLink": {
+    "url": {
+      "name": "url",
+      "maxLength": 500
+    }
+  },
+  "tapIn": {
+    "listenerKey": {
+      "name": "listenerKey",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 200
+    }
+  },
   "sendCustomPhoto": {
     "artistId": {
       "name": "artistId",

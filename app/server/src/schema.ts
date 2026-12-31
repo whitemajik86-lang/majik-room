@@ -23,6 +23,11 @@ export const artists = sqliteTable("artists", {
   // Host Premium or a host plan is live for the artist, so a lapse
   // hides the door and a renewal brings it back, link intact.
   storeUrl: text("store_url"),
+  // Pay link (White, 2026-12-30): the artist's OWN money link (tips,
+  // boosts, highlights, shop sales run through it now — the site
+  // just holds the door). Any artist can save one, no premium or
+  // door gate, and the payload serves it ungated.
+  payUrl: text("pay_url"),
   isLive: integer("is_live").notNull().default(0),
   liveTitle: text("live_title").notNull().default(""),
   liveStartedAt: integer("live_started_at", { mode: "timestamp_ms" }),
@@ -1224,4 +1229,21 @@ export const weeklyHottestWinners = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (table) => [uniqueIndex("weekly_hottest_winners_week_unique").on(table.weekKey)],
+);
+
+// Tap-ins (White, 2026-12-30): one row per listener per Chicago day —
+// a listener "taps in" once a day and the unique index on
+// (owner_key, day) makes a second tap the same day a no-op. The
+// founder alone sees the running total in the platform payload.
+export const tapIns = sqliteTable(
+  "tap_ins",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    ownerKey: text("owner_key").notNull(),
+    day: text("day").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("tap_ins_owner_day_unique").on(table.ownerKey, table.day)],
 );

@@ -293,7 +293,6 @@ const EMBERS = Array.from({ length: 22 }, (_, i) => ({
 }));
 
 const GENRES = ["Hip-Hop / Rap", "R&B", "Rock", "Pop", "Country", "Electronic", "Gospel", "Holiday", "Kids & Family", "Metal", "Jazz", "Blues", "Latin", "Reggae", "Dance", "Soul / Funk", "Punk", "Folk", "Instrumental", "Spoken Word / Poetry", "Comedy", "Other"];
-const TIP_PRESETS = [100, 300, 500, 1000, 2000];
 
 // Battle category picker (White, 2026-12-15: "I cant see even a list of
 // nothing") — the category IS the battle category, so all 22 show as a
@@ -333,6 +332,63 @@ function money(cents: number): string {
 // (1.9900000095367432) in the DOM/accessibility tree even when it
 // displays 1.99 (2026-12-16 detailed check). Values are normalized
 // through this helper whenever they are seeded from cents or on blur.
+// Money door (White, 2026-12-30): tips, paid boosts, highlights and
+// artist shop sales run through the artist's OWN money link — the
+// site is just the door. A set link opens in a new tab on one tap;
+// no link renders plain "Not set up yet" text, never a dead button.
+function PayDoor({ payUrl, label, className }: { payUrl: string | null | undefined; label: ReactNode; className?: string }) {
+  if (!payUrl) {
+    return <span className={className}>{tr("Not set up yet")}</span>;
+  }
+  return (
+    <button type="button" onClick={() => window.open(payUrl, "_blank", "noopener")} className={className}>
+      {label}
+    </button>
+  );
+}
+
+// Tap In (White, 2026-12-30): one free tap a day per listener, no
+// account needed, no count ever shown to listeners. The server is
+// the real enforcer (one per identity per America/Chicago day); the
+// localStorage day flag only keeps the tapped state across reloads.
+function TapInButton() {
+  const storageKey = "mp-tap-in-day";
+  const todayChicago = () => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  };
+  const [tapped, setTapped] = useState<boolean>(() => {
+    try { return localStorage.getItem(storageKey) === todayChicago(); } catch { return false; }
+  });
+  const [busy, setBusy] = useState(false);
+  const tap = async () => {
+    if (tapped || busy) return;
+    setBusy(true);
+    try {
+      await api.tapIn({ listenerKey: getListenerKey() });
+      // Counted or already counted today — either way this browser
+      // shows the tapped state for the rest of the Chicago day.
+      try { localStorage.setItem(storageKey, todayChicago()); } catch { /* private mode */ }
+      setTapped(true);
+    } catch {
+      // Leave it untapped so they can try again.
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (tapped) {
+    return <p className="py-2 text-sm font-bold text-[var(--accent)]">{tr("Tapped in ✓")}</p>;
+  }
+  return (
+    <button type="button" onClick={() => void tap()} disabled={busy} className="inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+      {busy ? tr("Tapping in…") : tr("Tap In")}
+    </button>
+  );
+}
+
 function dollarsInput(cents: number): string {
   return (cents / 100).toFixed(2);
 }
@@ -816,7 +872,7 @@ function ResetPasswordPage({ token, onRequestNew, onDone }: {
 
 // Front-page sign-up for Hosts & Artists — the only place to sign up.
 // Email, password and artist name, plus the choice to join as an Artist
-// (free) or as a Host ($2.99/mo). Signing up creates (or claims) their
+// (free) or as a Host (Host Premium, $20/mo). Signing up creates (or claims) their
 // artist profile server-side and Hosts get the host plan straight away —
 // then they land right on their profile, no extra tap.
 function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initialRole = "artist" }: {
@@ -869,10 +925,10 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
       let welcome = tr("You're in — welcome to The Majik Room. This is your profile.");
       if (role === "host" && artistId != null) {
         try {
-          const hostResult = await api.becomeHost({ artistId, subscriberName: displayName.trim(), email: email.trim(), stationName: displayName.trim() });
+          const hostResult = await api.subscribePremium({ artistId, kind: "host_premium", billing: "month", subscriberName: displayName.trim(), email: email.trim() });
           if (hostResult.checkoutClientSecret) pendingProfileRef.current = { artistId };
           if (checkout.startCheckout(hostResult)) return;
-          welcome = tr("You're in — welcome to The Majik Room. Your Host plan is on — $2.99/mo, your station is ready, and 5 free boosts are on your account.");
+          welcome = tr("You're in — welcome to The Majik Room. Your Host Premium is on — $20/mo, your station is ready.");
         } catch {
           welcome = tr("You're in — welcome to The Majik Room. Your host plan didn't start — finish it from the Host section on your profile.");
         }
@@ -912,13 +968,13 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
                 onClick={() => setRole("host")}
                 className={`min-h-11 px-2.5 py-2 text-left ${role === "host" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
               >
-                <span className="block text-[13px] font-bold">{tr("Host — $2.99/mo")}</span>
-                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Your own station — go live, take submissions, keep 90% of boosts")}</span>
+                <span className="block text-[13px] font-bold">{tr("Host — $20/mo")}</span>
+                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Host Premium — your own station, go live, take submissions")}</span>
               </button>
             </div>
           </div>
           {role === "host" && (
-            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting is $2.99/month: your own station, go live, artists submit songs to you, and you keep 90% of every boost on your station. Uploads stay free. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
+            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting runs through Host Premium — $20/month: your own station, go live, artists submit songs to you. Uploads stay free. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
           )}
           <div>
             <label htmlFor="home-signup-email" className="text-[13px] font-medium">{tr("Email")}</label>
@@ -943,7 +999,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <UserPlus size={15} /> {busy ? tr("Hold on…") : role === "host" ? tr("Create my account & start hosting") : tr("Create my account")}
           </button>
-          <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are always free — the Host plan is $2.99/month for your own station.")}</p>
+          <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are always free — Host Premium is $20/month for your own station.")}</p>
           <p className="text-center text-[13px] text-[var(--dim)]">
             {tr("Already have an account?")} <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">{tr("Log in")}</button>
             {" · "}
@@ -989,7 +1045,7 @@ function HomeWelcomeStrip({ name, unread, isHost, isLive, onProfile, onMessages,
             </button>
           ) : (
             <button type="button" onClick={onBecomeHost} className={shortcut}>
-              <RadioTower size={15} className="text-[var(--accent)]" /> {tr("Become a Host — $2.99/mo")}
+              <RadioTower size={15} className="text-[var(--accent)]" /> {tr("Become a Host — $20/mo")}
             </button>
           )}
         </div>
@@ -1609,7 +1665,6 @@ export function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const countedRef = useRef<number | null>(null);
 
-  const [tipTarget, setTipTarget] = useState<{ artist: Artist; track: Track | null } | null>(null);
   const [boostTarget, setBoostTarget] = useState<{ track: Track; hostArtistId?: number; stationId?: number | null } | null>(null);
   const [reportTarget, setReportTarget] = useState<Track | null>(null);
   const [buyTarget, setBuyTarget] = useState<ShopProduct | null>(null);
@@ -2056,7 +2111,6 @@ export function App() {
     setDmThreadArtistId(null);
     setMenuOpen(false);
     setBellOpen(false);
-    setTipTarget(null);
     setBoostTarget(null);
     setReportTarget(null);
     setBuyTarget(null);
@@ -2528,10 +2582,16 @@ export function App() {
               <span aria-hidden="true" className="mt-4 inline-block h-9 w-48 animate-pulse rounded-full bg-black/40" />
             ) : viewer && data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? null : (
               <button type="button" onClick={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }} className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                <Radio size={14} />  {tr("Become a Host — $2.99/mo")}</button>
+                <Radio size={14} />  {tr("Become a Host — $20/mo")}</button>
             )}
           </div>
         </section>
+      )}
+
+      {!authView && tab === "listen" && (
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+          <TapInButton />
+        </div>
       )}
 
       {/* The hero speaks first; the join form sits under it
@@ -2612,7 +2672,7 @@ export function App() {
         {!authView && tab === "listen" && <PlatformRules />}
 
         {!authView && data && tab === "artists" && (
-          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} voterKey={voterKey} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} onTip={(artist, track) => setTipTarget({ artist, track })} currentId={currentId} playing={playing} />
+          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} voterKey={voterKey} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} currentId={currentId} playing={playing} />
         )}
 
         {!authView && data && tab === "profile" && (
@@ -2629,7 +2689,7 @@ export function App() {
             onPlay={playTrack}
             currentId={currentId}
             playing={playing}
-            onTip={(artist, track) => setTipTarget({ artist, track })}
+           
             onBoost={(track) => setBoostTarget({ track })}
             onReport={(track) => setReportTarget(track)}
             onBuy={(p) => setBuyTarget(p)}
@@ -2737,7 +2797,7 @@ export function App() {
             onGoSignup={() => goToSignup()}
             onBecomeHost={() => { if (viewer) openMyProfile("host"); else goToSignup("host"); }}
             onUpload={goUploadSong}
-            onTip={(artist, track) => setTipTarget({ artist, track })}
+           
             onBoost={(track, hostArtistId, stationId) => setBoostTarget({ track, hostArtistId, stationId })}
             onOpenArtist={(artistId) => openProfile(artistId)}
           />
@@ -2790,19 +2850,6 @@ export function App() {
         onGoSignup={goToSignup}
       />
 
-      {tipTarget && (
-        <TipPanel
-          paymentsEnabled={data?.paymentsEnabled ?? false}
-          tipSplit={data?.tipSplit ?? { artistPercent: 90, platformPercent: 10 }}
-          signedIn={viewer != null}
-          artist={tipTarget.artist}
-          track={tipTarget.track}
-          voterKey={voterKey}
-          defaultName={listenerName}
-          onClose={() => setTipTarget(null)}
-        />
-      )}
-
       {reportTarget && (
         <ReportPanel track={reportTarget} onClose={() => setReportTarget(null)} />
       )}
@@ -2829,6 +2876,7 @@ export function App() {
       {buyTarget && data && (
         <BuyPanel
           paymentsEnabled={data.paymentsEnabled}
+          artist={data.artists.find((a) => a.id === buyTarget.artistId) ?? null}
           product={buyTarget}
           platformPercent={data.shopSplit.platformPercent}
           artistPercent={data.shopSplit.artistPercent}
@@ -2927,7 +2975,7 @@ export function App() {
                   <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("shop"); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <ShoppingBag size={17} />  {tr("My Shop")}</button>
                   <button type="button" onClick={() => { setMenuOpen(false); if (data?.artists.find((a) => a.id === viewer.artistId)?.isHost) { goTab("live"); window.setTimeout(() => document.getElementById("live-host-console")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150); } else openMyProfile("host"); }} className="flex min-h-11 items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
-                    <RadioTower size={17} />  {data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? tr("Host controls") : tr("Become a Host — $2.99/mo")}</button>
+                    <RadioTower size={17} />  {data?.artists.find((a) => a.id === viewer.artistId)?.isHost ? tr("Host controls") : tr("Become a Host — $20/mo")}</button>
                   {viewer.artistId != null && !data?.artists.find((a) => a.id === viewer.artistId)?.isFounder && (
                     <button type="button" onClick={() => { setMenuOpen(false); openMyProfile("about"); window.setTimeout(() => document.getElementById("delete-my-profile")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-[#ff5a6e]">
                       <Trash2 size={17} />  {tr("Delete my profile")}</button>
@@ -3173,7 +3221,7 @@ function PlatformRules() {
     {
       icon: <Upload size={20} />,
       title: tr("Uploads are always free"),
-      body: tr("Artists upload their music for free. Always. Build your page and put your songs up."),
+      body: tr("Artists upload their music for free and unlimited. Always. Build your page and put your songs up."),
     },
     {
       // Every money door in ONE entry, each named once with its
@@ -3185,19 +3233,16 @@ function PlatformRules() {
       // one giant paragraph). Same words, same prices, nothing
       // added or dropped; each line renders as its own line below.
       body: [
-        tr("Basic Host — $2.99/month: a basic room, no extras, plus 5 free boosts when you sign up as a host; cancel anytime and you keep your free artist account and all your tracks."),
-        tr("Access to go live is granted upon successful payment of the host subscription."),
-        tr("Artist Premium — $2.99/month."),
-        tr("Artist Premium for the year — $40: one payment, runs all year long."),
-        tr("Host Premium — $6.99/month: the extras — a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
+        tr("Uploads are free and unlimited."),
+        tr("Artist Premium — $10/month."),
+        tr("Host Premium — $20/month: hosting runs through Host Premium — your own station, go live, take submissions, plus the extras: a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
         tr("Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings."),
         tr("If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe."),
-        tr("Host Premium includes the room itself, so current hosts get their $2.99 credited: pay $4.00 to upgrade, then $6.99/month — Basic is replaced, never doubled."),
-        tr("Host Premium for the year — $85: one payment, runs all year long."),
+        tr("Access to go live is granted upon successful payment of the host subscription."),
+        tr("Premiums are monthly only."),
         tr("Premium lives on your profile, in the Pimp My Room tab."),
-        tr("Reel Shelf — $5/month: 5 reel slots on your profile; share reels into the Community Room, and delete and swap reels anytime at no extra charge."),
-        tr("Front-Page Highlight — $3 for 24 hours: a shelf member's reel up top for a full day, rentals running in a line."),
-        tr("Tips, boosts and shop sales split 90/10 every time — the artist or host keeps 90%, the platform takes 10%."),
+        tr("Tips, boosts, highlights and shop run through each artist's own link — the site is just the door."),
+        tr("Listeners tap in free, no account needed."),
       ],
     },
     {
@@ -4050,7 +4095,7 @@ function TrackRow({
   isSaved,
   isQueued,
   onPlay,
-  onTip,
+  tipPayUrl,
   onBoost,
   onReport,
   onOpenPlaylists,
@@ -4076,7 +4121,7 @@ function TrackRow({
   isSaved: boolean;
   isQueued?: boolean;
   onPlay: () => void;
-  onTip: () => void;
+  tipPayUrl?: string | null;
   onBoost: () => void;
   onReport: () => void;
   onOpenPlaylists: () => void;
@@ -4205,9 +4250,7 @@ function TrackRow({
         </button>
         {!isOwnTrack && (
           <>
-            <button type="button" aria-label={tr("Tip for {a}", { a: track.title })} onClick={() => { setPendingNameAction(null); onTip(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
-              <BadgeDollarSign size={16} /> {tr("Tip")}
-            </button>
+            <PayDoor payUrl={tipPayUrl} label={<><BadgeDollarSign size={16} /> {tr("Tip")}</>} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]" />
             <button type="button" aria-label={tr("Boost {a} onto a host station", { a: track.title })} onClick={() => { setPendingNameAction(null); onBoost(); }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]">
               <Zap size={16} /> {tr("Boost")}
             </button>
@@ -4735,7 +4778,6 @@ function ArtistsTab({
   onSeeArtist,
   onOpenTrack,
   onPlay,
-  onTip,
   currentId,
   playing,
 }: {
@@ -4748,7 +4790,6 @@ function ArtistsTab({
   onSeeArtist: (artistId: number) => void;
   onOpenTrack: (trackId: number) => void;
   onPlay: (t: Track) => void;
-  onTip: (artist: Artist, track: Track | null) => void;
   currentId: number | null;
   playing: boolean;
 }) {
@@ -4868,14 +4909,7 @@ function ArtistsTab({
               </button>
             )}
             {viewerArtistId !== a.id && (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onTip(a, null); }}
-                aria-label={tr("Tip {a}", { a: a.name })}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
-              >
-                <BadgeDollarSign size={16} /> {tr("Tip")}
-              </button>
+              <PayDoor payUrl={a.payUrl} label={<><BadgeDollarSign size={16} /> {tr("Tip")}</>} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" />
             )}
             </div>
             {needle && matchedTracks.length > 0 && (
@@ -6047,7 +6081,6 @@ function ProfileView({
   onPlay,
   currentId,
   playing,
-  onTip,
   onBoost,
   onReport,
   onBuy,
@@ -6076,7 +6109,6 @@ function ProfileView({
   onPlay: (track: Track) => void;
   currentId: number | null;
   playing: boolean;
-  onTip: (artist: Artist, track: Track | null) => void;
   onBoost: (track: Track) => void;
   onReport: (track: Track) => void;
   onBuy: (p: ShopProduct) => void;
@@ -6482,9 +6514,7 @@ function ProfileView({
                   label={tr("Share profile")}
                 />
                 {!isOwnProfile && (
-                  <button type="button" onClick={() => onTip(artist, null)} className="inline-flex min-h-11 max-w-full items-center gap-1 break-words px-3 py-2 text-left text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                    <BadgeDollarSign size={16} className="shrink-0" /> <span className="break-words">{tr("Tip {a}", { a: artist.name })}</span>
-                  </button>
+                  <PayDoor payUrl={artist.payUrl} label={<><BadgeDollarSign size={16} className="shrink-0" /> <span className="break-words">{tr("Tip {a}", { a: artist.name })}</span></>} className="inline-flex min-h-11 max-w-full items-center gap-1 break-words px-3 py-2 text-left text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" />
                 )}
                 {!isOwnProfile && (
                   <button
@@ -6576,7 +6606,7 @@ function ProfileView({
       {isOwnProfile && pendingInvite && !artist.isHost && (
         <div className="mt-4 p-4">
           <h3 className="font-display text-base">{tr("{a} invited you to become a host", { a: founderName })}</h3>
-          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run your own station for $2.99/month — go live, take submissions, set your own boost prices. Access to go live is granted upon successful payment of the host subscription.")}</p>
+          <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run your own station with Host Premium — $20/month — go live, take submissions, set your own boost prices. Access to go live is granted upon successful payment of the host subscription.")}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -6796,7 +6826,7 @@ function ProfileView({
                   isSaved={savedTrackIds.has(featuredTrack.id)}
                   isQueued={queuedTrackIds.has(featuredTrack.id)}
                   onPlay={() => onPlay(featuredTrack)}
-                  onTip={() => onTip(artist, featuredTrack)}
+                  tipPayUrl={artist.payUrl}
                   onBoost={() => onBoost(featuredTrack)}
                   onReport={() => onReport(featuredTrack)}
                   onOpenPlaylists={() => onOpenPlaylists(featuredTrack)}
@@ -6837,7 +6867,7 @@ function ProfileView({
                   isSaved={savedTrackIds.has(track.id)}
                   isQueued={queuedTrackIds.has(track.id)}
                   onPlay={() => onPlay(track)}
-                  onTip={() => onTip(artist, track)}
+                  tipPayUrl={artist.payUrl}
                   onBoost={() => onBoost(track)}
                   onReport={() => onReport(track)}
                   onOpenPlaylists={() => onOpenPlaylists(track)}
@@ -6915,7 +6945,10 @@ function ProfileView({
       )}
 
       {activeTab === "tips" && isOwnProfile && (
-        <TipsReceivedSection artist={artist} tips={data.tips} tipSplit={data.tipSplit} />
+        <>
+          <MyMoneyLinkField artist={artist} />
+          <TipsReceivedSection artist={artist} tips={data.tips} tipSplit={data.tipSplit} />
+        </>
       )}
 
       {activeTab === "stats" && isOwnProfile && (
@@ -6923,10 +6956,9 @@ function ProfileView({
           <h3 className="font-display text-lg">{tr("YOUR STATS")}</h3>
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your money figures below are yours alone. Plays and followers are public on your profile, same as every artist.")}</p>
           <MoneySummary artist={artist} data={data} onOpenTab={setActiveTab} />
-          <GetPaidSection artist={artist} />
           <p className="mt-3 text-sm text-[#cfcfd4]">
             {countLabel(artist.trackCount, "Your {a} song is hosted here free — uploading never costs anything.", "All {a} of your songs are hosted here free — uploading never costs anything.")}{" "}
-            {tr("The $2.99/month Host plan is separate: it only pays for running your own live station, never for putting songs up.")}
+            {tr("Host Premium ($20/month) is separate: it only pays for running your own live station, never for putting songs up.")}
           </p>
           <p className="mt-3 text-sm text-[#cfcfd4]">
             <span className="font-bold text-white">{tr("Your stats:")}</span>{" "}
@@ -6952,7 +6984,6 @@ function ProfileView({
       {activeTab === "shelf" && isOwnProfile && (
         <>
           <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewer?.email} />
-          <p className="mt-1 px-4 text-xs text-[var(--dim)]">{tr("The Reel Shelf is {a}/month for {b} reel slots on your profile. Reels are video clips up to 10 seconds each. Delete and swap reels anytime at no extra charge.", { a: money(data.reelShelfPlan.priceCents), b: data.reelShelfPlan.slots })}</p>
         </>
       )}
 
@@ -6987,7 +7018,7 @@ function ProfileView({
 
       {activeTab === "review" && isOwnProfile && artist.isFounder && (
         <div className="mt-8">
-          <ReviewTab reports={data.reports} communityReports={data.communityReports} artists={data.artists} tracks={data.tracks} freeHostMonths={data.freeHostMonths} founderSpotlight={data.founderSpotlight} onPlayTrack={onPlayTrack} />
+          <ReviewTab reports={data.reports} communityReports={data.communityReports} artists={data.artists} tracks={data.tracks} freeHostMonths={data.freeHostMonths} founderSpotlight={data.founderSpotlight} onPlayTrack={onPlayTrack} tapInTotal={data.tapInTotal} />
         </div>
       )}
 
@@ -7619,17 +7650,20 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
   );
 }
 
-function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant, viewerEmail, freeBoostsBalance = 0 }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null; giftGrant?: FounderGrant | null; viewerEmail?: string; freeBoostsBalance?: number }) {
+function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant, viewerEmail, freeBoostsBalance = 0, hostPremiumPriceCents }: { artist: Artist; hostPlan: Platform["hostPlan"]; subscriptions: HostSub[]; freeGrant?: FreeHostMonth | null; giftGrant?: FounderGrant | null; viewerEmail?: string; freeBoostsBalance?: number; hostPremiumPriceCents?: number }) {
   const queryClient = useQueryClient();
   const [subscriberName, setSubscriberName] = useState(artist.name);
   const [email, setEmail] = useState(viewerEmail ?? "");
-  const [stationName, setStationName] = useState(artist.stationName ?? "");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
   const checkout = useEmbeddedCheckout();
 
-  const price = money(hostPlan.priceCents); // $2.99
+  // Hosting runs through Host Premium now (White, 2026-12-30) — the
+  // old Basic Host signup is gone, and becomeHost refuses
+  // server-side. Host Premium turns hosting on when it activates.
+  const premiumPrice = money(hostPremiumPriceCents ?? 2000); // $20.00
+  const price = money(hostPlan.priceCents); // legacy Basic plan price, live subs only
   const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
   const freeBoostsLine = artist.isHost ? (
     <p className="mt-2 text-sm font-bold text-[var(--accent)]">{tr("Free boosts left: {a}", { a: freeBoostsBalance })}</p>
@@ -7637,11 +7671,12 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
 
   const become = useMutation({
     mutationFn: async () =>
-      api.becomeHost({
+      api.subscribePremium({
         artistId: artist.id,
+        kind: "host_premium",
+        billing: "month",
         subscriberName: subscriberName.trim(),
         email: email.trim(),
-        stationName: stationName.trim(),
       }),
     onSuccess: (result) => {
       if (checkout.startCheckout(result)) return;
@@ -7663,8 +7698,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!subscriberName.trim()) { setError(tr("Put the name that goes on the host account.")); return; }
-    if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email — that's where billing goes once Stripe is live.")); return; }
-    if (!stationName.trim()) { setError(tr("Name your station — that's what listeners will see.")); return; }
+    if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email — that's where billing goes.")); return; }
     setError("");
     setDone(false);
     become.mutate();
@@ -7676,8 +7710,8 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("FREE HOST MONTH")}</h3>
         {freeBoostsLine}
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” is free this month — a gift from the founder. Free until")} {freeEnds}{tr(". After that, the")} {price}/month Host plan applies — billing runs through Stripe.</p>
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("There is no paid plan to cancel yet, so there is nothing to cancel here. On {a} this rolls onto the {b}/month Host plan (billing runs through Stripe) and a Cancel host plan button appears right here. Want hosting ended before then? Ask the founder to revoke the free month.", { a: freeEnds, b: price })}</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your station “")}{artist.stationName || artist.name}{tr("” is free this month — a gift from the founder. Free until")} {freeEnds}{tr(". After that, Host Premium applies at")} {premiumPrice}/month — billing runs through Stripe.</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("There is no paid plan to cancel yet, so there is nothing to cancel here. On {a} this rolls onto Host Premium ({b}/month, billing runs through Stripe) and a Cancel host plan button appears right here. Want hosting ended before then? Ask the founder to revoke the free month.", { a: freeEnds, b: premiumPrice })}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
         {liveSub && (confirmCancelId === liveSub.id ? (
           <span className="mt-3 flex flex-wrap gap-2">
@@ -7697,7 +7731,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("FREE HOST MONTH")}</h3>
         {freeBoostsLine}
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Gifted by the founder until")} {giftEnds}{tr(" — your station is on, no charge. When the month ends, hosting turns off unless you start the")} {price}/month Host plan. {tr("There is no paid plan to cancel here — only the founder can take the gift back early.")}</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Gifted by the founder until")} {giftEnds}{tr(" — your station is on, no charge. When the month ends, hosting turns off unless you start Host Premium at")} {premiumPrice}/month. {tr("There is no paid plan to cancel here — only the founder can take the gift back early.")}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
       </div>
     );
@@ -7709,7 +7743,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
         <Radio size={32} className="mx-auto text-[var(--accent)]" />
         <p className="mt-2 font-semibold">{tr("You're in — host badge is on.")}</p>
         <p className="mt-1 text-sm font-bold text-[var(--accent)]">{tr("5 free boosts are on your account.")}</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your station “")}{stationName || liveSub?.stationName || artist.stationName || artist.name}{tr("” is recorded at")} {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your Host Premium is recorded at")} {premiumPrice}/month, status pending. {tr("Hosting turns on when billing confirms, using the email you gave.")}</p>
         <button type="button" onClick={() => setDone(false)} className="mt-3 inline-flex min-h-11 items-center px-4 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("See my host plan")}</button>
       </div>
     );
@@ -7747,60 +7781,25 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
 
   return (
     <div className="mt-8 p-4">
-      <h3 className="font-display text-base">{tr("BECOME A HOST —")} {price}/MO</h3>
-      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your own station page and station name, a queue you curate, your own boost prices from $1 to $200 — and you keep 90% of every boost on your station. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
-      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station, artists submit songs to your queue, and you set your boost prices. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
-      {done ? (
-        <div className="mt-3 p-4 text-center">
-          <Radio size={32} className="mx-auto text-[var(--accent)]" />
-          <p className="mt-2 font-semibold">{tr("You're in — host badge is on.")}</p>
-          <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your station “")}{stationName}{tr("” is recorded at")} {price}/month, status pending. No card was charged — billing starts when Stripe is connected, using the email you gave.</p>
+      <h3 className="font-display text-base">{tr("BECOME A HOST — HOST PREMIUM")} {premiumPrice}/MO</h3>
+      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Hosting runs through Host Premium now: your own station page and station name, a queue you curate, your own boost prices — boosts run through your own money link. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station and artists submit songs to your queue. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <div>
+          <label htmlFor="host-name" className="text-sm font-medium">{tr("Your name")}</label>
+          <input id="host-name" {...FIELDS.subscribePremium.subscriberName} value={subscriberName} onChange={(e) => setSubscriberName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
         </div>
-      ) : (
-        <form onSubmit={submit} className="mt-4 space-y-3">
-          <div>
-            <label htmlFor="host-station" className="text-sm font-medium">{tr("Station name")}</label>
-            <input id="host-station" {...FIELDS.becomeHost.stationName} value={stationName} onChange={(e) => setStationName(e.target.value)} placeholder={tr("e.g. Majik Made Live")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-          </div>
-          <div>
-            <label htmlFor="host-name" className="text-sm font-medium">{tr("Your name")}</label>
-            <input id="host-name" {...FIELDS.becomeHost.subscriberName} value={subscriberName} onChange={(e) => setSubscriberName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-          </div>
-          <div>
-            <label htmlFor="host-email" className="text-sm font-medium">{tr("Billing email")}</label>
-            <input id="host-email" {...FIELDS.becomeHost.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@example.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-          </div>
-          {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-          <button type="submit" disabled={become.isPending} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-            <Radio size={17} /> {become.isPending ? tr("Signing up…") : tr("Become a Host — {a}/month", { a: price })}
-          </button>
-          <p className="text-xs text-[var(--dim)]">{tr("No charge today. This records your")} {price}/month plan; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
-        </form>
-      )}
+        <div>
+          <label htmlFor="host-email" className="text-sm font-medium">{tr("Billing email")}</label>
+          <input id="host-email" {...FIELDS.subscribePremium.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@example.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        </div>
+        {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+        <button type="submit" disabled={become.isPending} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+          <Radio size={17} /> {become.isPending ? tr("Signing up…") : tr("Become a Host — Host Premium {a}/month", { a: premiumPrice })}
+        </button>
+        <p className="text-xs text-[var(--dim)]">{tr("Premiums are monthly only. Billing runs through Stripe's secure checkout. Cancel anytime.")}</p>
+      </form>
       {checkout.checkoutNode}
-    </div>
-  );
-}
-
-// Pre-purchase preview for the Reel Shelf tab: the artist's empty
-// slots in the exact grid and frame styling the real REELS section
-// uses on the Photos tab, so they see how their reels will sit before
-// they pay. Placeholders only — this renders solely inside the
-// no-active-shelf branch of ReelShelfForm, nowhere else.
-function ReelShelfPreview({ slots }: { slots: number }) {
-  return (
-    <div className="mt-4">
-      <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4" aria-hidden="true">
-        {Array.from({ length: slots }, (_, i) => (
-          <li key={i} className="relative">
-            <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-1.5 rounded bg-black text-[var(--dim)]">
-              <Play size={22} />
-              <span className="px-1 text-center text-[11px] font-semibold leading-tight">{tr("Your reel here")}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("This is how your reels sit on your profile. Shelf members can also crown one on the front page with a Front-Page Highlight.")}</p>
     </div>
   );
 }
@@ -8048,6 +8047,55 @@ function MyPrintStoreField({ artist }: { artist: Artist }) {
   );
 }
 
+// Your money link (White, 2026-12-30): the artist's own pay link —
+// tips, boosts, highlights and shop sales run through it, and the
+// site is just the door. Saved with setPayLink; empty clears it.
+// Lives in the Print Store tab next to the store link field, and at
+// the top of the owner's Tips tab so every artist can reach it.
+function MyMoneyLinkField({ artist }: { artist: Artist }) {
+  const queryClient = useQueryClient();
+  const [url, setUrl] = useState(artist.payUrl ?? "");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    setUrl(artist.payUrl ?? "");
+  }, [artist.payUrl]);
+  const save = useMutation({
+    mutationFn: () => api.setPayLink({ url: url.trim() }),
+    onSuccess: () => {
+      setError("");
+      setNotice(tr("Saved."));
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't save that link.")),
+  });
+  return (
+    <div className="mt-4 p-4">
+      <h4 className="font-display text-base">{tr("YOUR MONEY LINK")}</h4>
+      <label htmlFor="my-pay-link" className="mt-2 block text-sm font-semibold">{tr("Your money link — Cash App, PayPal, Ko-fi, your store")}</label>
+      <input
+        id="my-pay-link"
+        {...FIELDS.setPayLink.url}
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        placeholder="https://cash.app/$you"
+        className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+      />
+      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Tips, boosts, highlights and shop buttons on your profile open this link — the money goes straight to you.")}</p>
+      {notice && <p role="status" className="mt-2 text-sm font-semibold text-[#e8d9cf]">{notice}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
+      <button
+        type="button"
+        disabled={save.isPending}
+        onClick={() => save.mutate()}
+        className="mt-2 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+      >
+        {save.isPending ? tr("Saving…") : tr("Save money link")}
+      </button>
+    </div>
+  );
+}
+
 // The custom-merch inbox: every photo a customer sent the artist
 // for custom merch, newest first. Recipient-only by construction
 // — it renders only inside the artist's own view of their Custom
@@ -8111,6 +8159,7 @@ function PrintStoreTab({ artist }: { artist: Artist }) {
     <div className="mt-4">
       <h3 className="font-display text-lg">{tr("PRINT STORE")}</h3>
       <MyPrintStoreField artist={artist} />
+      <MyMoneyLinkField artist={artist} />
     </div>
   );
 }
@@ -8179,8 +8228,6 @@ function PimpMyRoomForm({
   const hostSub = subscriptions.find((s) => s.kind === "host_premium" && s.status !== "cancelled") ?? null;
   const artistActive = myPremium?.artistPremiumActive === true;
   const hostActive = myPremium?.hostPremiumActive === true;
-  const basicLive = hostSubscriptions.find((s) => s.status !== "cancelled") ?? null;
-  const isUpgrade = basicLive != null && !hostActive;
   const spotCredits = myPremium?.spotCredits ?? 0;
   // Founder comp (White, 2026-12-20): the founder holds both
   // premiums free — his tab shows them as founder-held, never a
@@ -8188,8 +8235,8 @@ function PimpMyRoomForm({
   const founderComp = myPremium?.founderComp === true;
 
   const subscribe = useMutation({
-    mutationFn: ({ kind, billing }: { kind: "artist_premium" | "host_premium"; billing: "month" | "year" }) =>
-      api.subscribePremium({ artistId: artist.id, kind, billing, subscriberName: subscriberName.trim(), email: email.trim() }),
+    mutationFn: ({ kind }: { kind: "artist_premium" | "host_premium" }) =>
+      api.subscribePremium({ artistId: artist.id, kind, billing: "month", subscriberName: subscriberName.trim(), email: email.trim() }),
     onSuccess: (result) => {
       if (checkout.startCheckout(result)) return;
       setNotice(tr("You're in — your Premium is recorded. It turns all the way on the moment billing confirms."));
@@ -8260,12 +8307,12 @@ function PimpMyRoomForm({
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't claim that spot.")),
   });
 
-  const startSubscribe = (kind: "artist_premium" | "host_premium", billing: "month" | "year" = "month") => {
+  const startSubscribe = (kind: "artist_premium" | "host_premium") => {
     if (!subscriberName.trim()) { setError(tr("Put the name that goes on the account.")); return; }
     if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email — that's where billing goes.")); return; }
     setError("");
     setNotice("");
-    subscribe.mutate({ kind, billing });
+    subscribe.mutate({ kind });
   };
 
   const moveSection = (idx: number, dir: -1 | 1) => {
@@ -8318,7 +8365,7 @@ function PimpMyRoomForm({
               <button type="button" disabled={cancel.isPending} onClick={() => setConfirmCancelId(sub.id)} className="mt-2 inline-flex min-h-11 items-center px-3 py-2 text-sm font-semibold disabled:opacity-50">{isArtist ? tr("Cancel Artist Premium") : tr("Cancel Host Premium")}</button>
             )}
             {!isArtist && (
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Cancelling Host Premium ends hosting with it — the room rides inside it — unless you hold a Basic host plan. Want the room without the extras? Basic hosting ($2.99/month) lives in the Host tab. Your setup, banked boosts and spot credits stay saved either way.")}</p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Cancelling Host Premium ends hosting with it — the room rides inside it. Your setup, banked boosts and spot credits stay saved either way.")}</p>
             )}
             {isArtist && (
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("Your setup, banked boosts and spot credits stay saved — renew and everything comes right back.")}</p>
@@ -8333,8 +8380,8 @@ function PimpMyRoomForm({
           </>
         ) : (
           <>
-            {!isArtist && isUpgrade && (
-              <p className="mt-2 text-sm font-semibold text-[#e8d9cf]">{tr("Already hosting? Your $2.99 Basic plan is credited toward Host Premium — pay {a} to upgrade, then {b}/month. Upgrading replaces your Basic plan: one subscription, and your room never closes.", { a: money(plans.hostPremiumUpgradePriceCents), b: price })}</p>
+            {!isArtist && hostSubscriptions.some((sub) => sub.status !== "cancelled") && (
+              <p className="mt-2 text-sm font-semibold text-[#e8d9cf]">{tr("Already hosting on the old Basic plan? Host Premium costs the full {a}/month and replaces Basic — never doubled, and your room never closes.", { a: price })}</p>
             )}
             <button
               type="button"
@@ -8344,17 +8391,7 @@ function PimpMyRoomForm({
             >
               {subscribe.isPending
                 ? tr("Starting…")
-                : !isArtist && isUpgrade
-                  ? tr("Upgrade to Host Premium — {a} first month, then {b}/month", { a: money(plans.hostPremiumUpgradePriceCents), b: price })
-                  : tr("Turn on {a} — {b}/month", { a: plan.name, b: price })}
-            </button>
-            <button
-              type="button"
-              disabled={subscribe.isPending}
-              onClick={() => startSubscribe(kind, "year")}
-              className="mt-1 flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-            >
-              {tr("Or take the year — {a}/year, one payment, runs all year", { a: money(isArtist ? plans.artistPremiumYearly.priceCents : plans.hostPremiumYearly.priceCents) })}
+                : tr("Turn on {a} — {b}/month", { a: plan.name, b: price })}
             </button>
           </>
         )}
@@ -8717,33 +8754,17 @@ function PimpMyRoomForm({
   );
 }
 
-function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { artist: Artist; shelfPlan: Platform["reelShelfPlan"]; subscriptions: ReelSub[]; viewerEmail?: string }) {
+function ReelShelfForm({ artist, shelfPlan, subscriptions }: { artist: Artist; shelfPlan: Platform["reelShelfPlan"]; subscriptions: ReelSub[]; viewerEmail?: string }) {
   const queryClient = useQueryClient();
-  const [subscriberName, setSubscriberName] = useState(artist.name);
-  const [email, setEmail] = useState(viewerEmail ?? "");
   const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
-  const checkout = useEmbeddedCheckout();
 
   const price = money(shelfPlan.priceCents); // $5.00
   const liveSub = subscriptions.find((s) => s.artistId === artist.id && s.status !== "cancelled") ?? null;
 
-  const subscribe = useMutation({
-    mutationFn: async () =>
-      api.subscribeReelShelf({
-        artistId: artist.id,
-        subscriberName: subscriberName.trim(),
-        email: email.trim(),
-      }),
-    onSuccess: (result) => {
-      if (checkout.startCheckout(result)) return;
-      setDone(true);
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
-    },
-    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That signup didn't go through.")),
-  });
-
+  // The shelf purchase door is gone (White, 2026-12-30): the shelf is
+  // no longer sold. The display below — a live shelf, its reels and
+  // the founder's comped shelf — stays exactly as it was.
   const cancel = useMutation({
     mutationFn: (id: number) => api.cancelReelShelf({ subscriptionId: id }),
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't cancel the Reel Shelf.")),
@@ -8753,33 +8774,9 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
     },
   });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!subscriberName.trim()) { setError(tr("Put the name that goes on the shelf account.")); return; }
-    if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email — that's where billing goes once Stripe is live.")); return; }
-    setError("");
-    setDone(false);
-    subscribe.mutate();
-  };
-
-  if (done) {
-    return (
-      <div className="mt-8 p-4 text-center" role="status">
-        <Video size={32} className="mx-auto text-[var(--accent)]" />
-        <p className="mt-2 font-semibold">{tr("You're in — your Reel Shelf is on.")}</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{tr("Your {a} reel slots are recorded at", { a: shelfPlan.slots })} {price}/month, status pending. {tr("No card was charged — billing starts when Stripe is connected, using the email you gave. Post reels from the Photos tab on your profile.")}</p>
-        <button type="button" onClick={() => setDone(false)} className="mt-3 inline-flex min-h-11 items-center px-4 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("See my Reel Shelf")}</button>
-      </div>
-    );
-  }
-
   if (artist.isFounder) {
     // Founder comp (White, 2026-12-21): the shelf is already his,
     // free — no subscription row, no checkout, nothing to cancel.
-    // The same state his Premiums show: held, not sold. The
-    // heading doesn't quote the price at him either — the $5/mo
-    // words belong to everyone else's shelf (and stay in THE
-    // RULES); his own tab says the shelf is his, free.
     return (
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("YOUR REEL SHELF — YOURS, FREE")}</h3>
@@ -8808,25 +8805,9 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions, viewerEmail }: { arti
   }
 
   return (
-    <div className="mt-8 p-4">
-      <h3 className="font-display text-base">{tr("REEL SHELF —")} {price}/MO</h3>
-      <ReelShelfPreview slots={shelfPlan.slots} />
-      <form onSubmit={submit} className="mt-4 space-y-3">
-        <div>
-          <label htmlFor="shelf-name" className="text-sm font-medium">{tr("Your name")}</label>
-          <input id="shelf-name" {...FIELDS.subscribeReelShelf.subscriberName} value={subscriberName} onChange={(e) => setSubscriberName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        </div>
-        <div>
-          <label htmlFor="shelf-email" className="text-sm font-medium">{tr("Billing email")}</label>
-          <input id="shelf-email" {...FIELDS.subscribeReelShelf.email} value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@example.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-        </div>
-        {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-        <button type="submit" disabled={subscribe.isPending} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-          <Video size={17} /> {subscribe.isPending ? tr("Signing up…") : tr("Turn on the Reel Shelf — {a}/month", { a: price })}
-        </button>
-        <p className="text-xs text-[var(--dim)]">{tr("No charge today. This records your")} {price}/month shelf; Stripe billing starts once the platform's Stripe account is connected. Cancel anytime.</p>
-      </form>
-      {checkout.checkoutNode}
+    <div className="mt-4 p-4">
+      <h3 className="font-display text-base">{tr("REEL SHELF")}</h3>
+      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("The Reel Shelf isn't sold here anymore.")}</p>
     </div>
   );
 }
@@ -9044,7 +9025,6 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
         <span className="text-sm font-semibold">{tr("Total kept")}</span>
       </p>
       <p className="mt-1 text-xs text-[var(--dim)]">{tr("Tips, boosts and shop sales — you keep 90% of each, the platform takes 10%.")}</p>
-      <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Stripe is connected — sales charge for real, and your 90% share pays out when you cash out.")}</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {rows.map((row) => (
           <button
@@ -9059,117 +9039,6 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
           </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-// GET PAID — the owner's Stripe Connect block in their own Stats tab.
-// The server owns every fact here (getMyPayoutStatus): whether Stripe
-// is connected, whether payouts are on, what's still owed from really
-// paid rows, and what's already been cashed out. This section only
-// shows the artist's current state in plain words and offers the one
-// next tap. The founder never connects — his share lands in the
-// platform Stripe account, and he gets that one line instead.
-function GetPaidSection({ artist }: { artist: Artist }) {
-  const queryClient = useQueryClient();
-  const [error, setError] = useState("");
-  const [sentCents, setSentCents] = useState<number | null>(null);
-  const status = useQuery({
-    queryKey: ["myPayoutStatus", artist.id],
-    queryFn: () => api.getMyPayoutStatus({}),
-  });
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["myPayoutStatus", artist.id] });
-    void queryClient.invalidateQueries({ queryKey: ["platform"] });
-  };
-  const connect = useMutation({
-    mutationFn: () => api.startConnectOnboarding({}),
-    onSuccess: (result) => {
-      setError("");
-      if (result.url) {
-        window.location.href = result.url;
-        return;
-      }
-      if (result.message) setError(tr(result.message));
-    },
-    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That didn't go through — try again.")),
-  });
-  const cashOut = useMutation({
-    mutationFn: () => api.cashOut({}),
-    onSuccess: (result) => {
-      setError("");
-      setSentCents(result.amountCents);
-      refresh();
-    },
-    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That cash out didn't go through — try again.")),
-  });
-
-  const data = status.data;
-  return (
-    <div className="mt-4 p-4">
-      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">{tr("GET PAID")}</p>
-      {status.isLoading && <p className="mt-1 text-sm text-[var(--dim)]">{tr("Checking your payout setup…")}</p>}
-      {status.isError && !data && (
-        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your payout setup didn't load — reopen this tab to try again.")}</p>
-      )}
-      {data?.founder && (
-        <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Your share lands in the platform Stripe account.")}</p>
-      )}
-      {data && !data.founder && !data.connected && (
-        <>
-          <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Stripe pays your 90% straight to your bank. Connect once to turn it on.")}</p>
-          <button
-            type="button"
-            onClick={() => connect.mutate()}
-            disabled={connect.isPending}
-            className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-          >
-            {connect.isPending ? tr("Opening Stripe…") : tr("Connect Stripe to get paid")}
-          </button>
-        </>
-      )}
-      {data && !data.founder && data.connected && !data.payoutsEnabled && (
-        <>
-          <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Your Stripe is connected — finish the setup so payouts can turn on.")}</p>
-          <button
-            type="button"
-            onClick={() => connect.mutate()}
-            disabled={connect.isPending}
-            className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-          >
-            {connect.isPending ? tr("Opening Stripe…") : tr("Finish Stripe setup")}
-          </button>
-        </>
-      )}
-      {data && !data.founder && data.payoutsEnabled && (
-        <>
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-            <span className="font-display text-3xl text-[var(--accent)]">{money(data.owedCents)}</span>
-            <span className="text-sm font-semibold">{tr("Ready to cash out")}</span>
-          </p>
-          {sentCents != null && (
-            <p className="mt-1 text-sm font-semibold text-[#e8d9cf]">{tr("Sent — {a} is on its way to your bank.", { a: money(sentCents) })}</p>
-          )}
-          {data.owedCents >= 100 ? (
-            <button
-              type="button"
-              onClick={() => cashOut.mutate()}
-              disabled={cashOut.isPending}
-              className="mt-3 inline-flex min-h-11 items-center px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
-            >
-              {cashOut.isPending ? tr("Sending…") : tr("Cash out")}
-            </button>
-          ) : (
-            <p className="mt-1 text-sm text-[var(--dim)]">
-              {data.owedCents <= 0
-                ? tr("Nothing to cash out yet — paid tips, boosts and shop sales land here.")
-                : tr("Cash out starts at $1.00 — the rest stays here waiting for you.")}
-            </p>
-          )}
-          <p className="mt-2 text-sm text-[var(--dim)]">{tr("Paid out so far: {a}", { a: money(data.paidOutCents) })}</p>
-        </>
-      )}
-      {error && <p className="mt-2 text-sm font-semibold text-[#ff8f9d]">{error}</p>}
     </div>
   );
 }
@@ -9422,7 +9291,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
   if (!artist.isHost) {
     return (
       <>
-        <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
+        <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} hostPremiumPriceCents={data.premiumPlans.hostPremium.priceCents} />
       </>
     );
   }
@@ -9437,8 +9306,8 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       {/* No "Free boosts left" line here (White, 2026-12-21): the
           host plan card directly below (BecomeHostForm) already
           states the balance — it was said twice in this intro. */}
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — you keep")} {data.boostSplit.hostPercent}{tr("%, platform takes")} {data.boostSplit.platformPercent}%.</p>
-      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} />
+      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — boosts run through your own money link, set in your profile tools.")}</p>
+      <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} hostPremiumPriceCents={data.premiumPlans.hostPremium.priceCents} />
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={data.artists} stations={data.stations} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
       <HostBoostPricingManager artists={[artist]} defaultTiers={data.boostTiers} hostPercent={data.boostSplit.hostPercent} platformPercent={data.boostSplit.platformPercent} lockHostId={artist.id} />
@@ -9710,19 +9579,6 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
         });
       })();
 
-  const checkout = useEmbeddedCheckout();
-
-  const highlight = useMutation({
-    mutationFn: (id: number) => api.buyReelHighlight({ reelId: id }),
-    onSuccess: (result) => {
-      if (checkout.startCheckout(result)) return;
-      setHighlightTargetId(null);
-      setHighlightNotice(tr("You're in line for the front page — place #{a}.", { a: result.placeInLine }));
-      invalidate();
-    },
-    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("Couldn't start that highlight.")),
-  });
-
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between">
@@ -9743,15 +9599,14 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
       {isOwner && !shelfLive && (
         <p className="mt-1 text-xs text-[var(--dim)]">
           {myReelCount > 0
-            ? tr("Your Reel Shelf is off — your {a} reels are down right now and come back when you renew the shelf in the Reel Shelf tab.", { a: myReelCount })
-            : tr("Reels live on the Reel Shelf — {a}/month in the Reel Shelf tab. {b} slots, clips up to 10 seconds.", { a: money(data.reelShelfPlan.priceCents), b: slots })}
+            ? tr("Your Reel Shelf is off — your {a} reels are down right now.", { a: myReelCount })
+            : tr("Reels live on the Reel Shelf — {b} slots, clips up to 10 seconds.", { b: slots })}
         </p>
       )}
       {isOwner && shelfLive && myReelCount >= slots && (
         <p className="mt-1 text-xs text-[var(--dim)]">{tr("Shelf full — {a} of {b} reels. Remove one to add another.", { a: myReelCount, b: slots })}</p>
       )}
       {highlightNotice && <p className="mt-1 text-xs font-semibold text-[var(--accent)]">{highlightNotice}</p>}
-      {checkout.checkoutNode}
 
       {artistReels.length > 0 ? (
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -9825,17 +9680,17 @@ function ArtistReels({ artist, data, isOwner }: { artist: Artist; data: Platform
                       return (
                         <span className="flex flex-col gap-1 py-1">
                           <span className="text-xs leading-relaxed text-[var(--dim)]">
-                            {tr("Front page for 24 hours — {a}. {b}", { a: money(data.highlightPlan.priceCents), b: highlightStartText })}
+                            {tr("Front page for 24 hours. {b}", { b: highlightStartText })}
+                          </span>
+                          <span className="text-xs leading-relaxed text-[var(--dim)]">
+                            {tr("Highlights run through your own money link now — the site is just the door.")}
                           </span>
                           <span className="flex flex-wrap items-center gap-x-2">
-                            <button
-                              type="button"
-                              onClick={() => highlight.mutate(reel.id)}
-                              disabled={highlight.isPending}
-                              className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
-                            >
-                              <Crown size={14} /> {highlight.isPending ? tr("Starting…") : tr("Highlight — {a}", { a: money(data.highlightPlan.priceCents) })}
-                            </button>
+                            <PayDoor
+                              payUrl={artist.payUrl}
+                              label={<><Crown size={14} /> {tr("Highlight this reel")}</>}
+                              className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[var(--accent)]"
+                            />
                             <button
                               type="button"
                               onClick={() => setHighlightTargetId(null)}
@@ -10408,7 +10263,7 @@ function HostBoostPricingManager({
           <Zap size={18} className="text-[var(--accent)]" />
           <h3 className="font-display text-base">{tr("SET YOUR OWN BOOST PRICES")}</h3>
         </div>
-        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Hosts set their own boost prices here. Become a host first — $2.99/month — and this is where you price your station your way.")}</p>
+        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Hosts set their own boost prices here. Become a host first — Host Premium, $20/month — and this is where you price your station your way.")}</p>
       </div>
     );
   }
@@ -10575,7 +10430,6 @@ function LiveTab({
   onNeedLogin,
   onGoSignup,
   onBecomeHost,
-  onTip,
   onBoost,
   onOpenArtist,
 }: {
@@ -10601,7 +10455,6 @@ function LiveTab({
   onNeedLogin: () => void;
   onGoSignup: () => void;
   onBecomeHost: () => void;
-  onTip: (artist: Artist, track: Track | null) => void;
   onBoost: (track: Track, hostArtistId: number, stationId?: number | null) => void;
   onOpenArtist: (artistId: number) => void;
 }) {
@@ -10669,7 +10522,7 @@ function LiveTab({
         <span className="text-sm text-[var(--dim)]">{`${liveRows.length} ${tr(liveRows.length === 1 ? "station" : "stations")}`}</span>
       </div>
       {tunedSession && (
-        <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onTip={onTip} onBoost={onBoost} />
+        <LiveRoom session={tunedSession} artists={artists} songRequests={songRequests} tracks={tracks} listenerName={listenerName} voterKey={voterKey} onListenerNameChange={onListenerNameChange} onLeave={onLeave} submissionLimit={tunedStatus} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} onBoost={onBoost} />
       )}
       {tunedSessionId != null && !tunedSession && (
         <div className="mt-4 p-4 text-center">
@@ -10815,9 +10668,7 @@ function LiveTab({
                 </div>
                 {viewerArtistId !== a.id && (station == null || station.isPrimary) && (
                   <div className="mt-1 pl-[60px]">
-                    <button type="button" onClick={() => onTip(a, null)} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-                      <BadgeDollarSign size={14} /> {tr("Tip")}
-                    </button>
+                    <PayDoor payUrl={a.payUrl} label={<><BadgeDollarSign size={14} /> {tr("Tip")}</>} className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" />
                   </div>
                 )}
               </li>
@@ -10878,9 +10729,9 @@ function LiveTab({
       {!myStation && (
         <div className="mt-8">
           <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host for $2.99/month: your own station, go live, artists submit songs to you, set your own boost prices and keep 90% of every boost. Uploads stay free, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host with Host Premium — $20/month: your own station, go live, artists submit songs to you, set your own boost prices — boosts run through your own money link. Uploads stay free, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
           <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-            <RadioTower size={16} /> {tr("Become a Host — $2.99/mo")}
+            <RadioTower size={16} /> {tr("Become a Host — $20/mo")}
           </button>
         </div>
       )}
@@ -11873,7 +11724,6 @@ function LiveRoom({
   onUpload,
   onNeedLogin,
   onGoSignup,
-  onTip,
   onBoost,
 }: {
   session: LiveSession;
@@ -11890,7 +11740,6 @@ function LiveRoom({
   onUpload: () => void;
   onNeedLogin?: () => void;
   onGoSignup?: () => void;
-  onTip: (artist: Artist, track: Track | null) => void;
   onBoost: (track: Track, hostArtistId: number, stationId?: number | null) => void;
 }) {
   const queryClient = useQueryClient();
@@ -12151,15 +12000,7 @@ function LiveRoom({
         </div>
         {viewerArtistId !== session.hostArtistId && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-label={hostArtist ? tr("Tip {a}", { a: hostArtist.name }) : tr("Tip the host")}
-            onClick={() => { if (hostArtist) onTip(hostArtist, currentTrack); }}
-            disabled={!hostArtist}
-            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50 sm:flex-none"
-          >
-            <BadgeDollarSign size={17} /> {tr("Tip the host")}
-          </button>
+          <PayDoor payUrl={hostArtist?.payUrl} label={<><BadgeDollarSign size={17} /> {tr("Tip the host")}</>} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 sm:flex-none" />
           <button
             type="button"
             aria-label={currentTrack ? tr("Boost {a} onto a host station", { a: currentTrack.title }) : tr("Boost this song")}
@@ -13157,9 +12998,14 @@ function ShopSellForm({ artists, tracks, artistPercent, platformPercent, onDone 
   );
 }
 
-function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, voterKey, onClose, paymentsEnabled }: {
+function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, voterKey, onClose, paymentsEnabled, artist }: {
   paymentsEnabled: boolean;
   product: ShopProduct;
+  // The product's owner, resolved by the caller from the platform
+  // payload's artists list. Founder-owned products keep the full
+  // Stripe flow below; artist-owned products are a door to the
+  // artist's own money link (White, 2026-12-30).
+  artist?: Artist | null;
   platformPercent: number;
   artistPercent: number;
   defaultBuyerName: string;
@@ -13200,7 +13046,18 @@ function BuyPanel({ product, platformPercent, artistPercent, defaultBuyerName, v
           </div>
           <button type="button" aria-label={tr("Close buy panel")} onClick={onClose} className="p-2 text-[var(--dim)]"><X size={20} /> {tr("Close")}</button>
         </div>
-        {bought ? (
+        {artist && !artist.isFounder ? (
+          <div className="py-6 text-center">
+            <ShoppingBag size={36} className="mx-auto text-[var(--accent)]" />
+            <p className="mt-3 font-semibold">{money(product.priceCents)} {tr("for “")}{product.title}”.</p>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-[var(--dim)]">{tr("Shop sales run through the artist's own money link now — the site is just the door. Pay {a} direct and they sort delivery with you.", { a: artist.name })}</p>
+            <PayDoor
+              payUrl={artist.payUrl}
+              label={<><ShoppingBag size={17} /> {tr("Buy — pay {a} direct", { a: artist.name })}</>}
+              className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+            />
+          </div>
+        ) : bought ? (
           <div className="py-6 text-center">
             <ShoppingBag size={36} className="mx-auto text-[var(--accent)]" />
             <p className="mt-3 font-semibold">{tr("It's yours —")} {money(total)} {tr("for “")}{product.title}”.</p>
@@ -13284,146 +13141,6 @@ function useDialogDismiss(onClose: () => void) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-}
-
-function TipPanel({ artist, track, voterKey, defaultName, onClose, paymentsEnabled, tipSplit, signedIn }: { artist: Artist; track: Track | null; voterKey: string; defaultName: string; onClose: () => void; paymentsEnabled: boolean; tipSplit: Platform["tipSplit"]; signedIn?: boolean }) {
-  useDialogDismiss(onClose);
-  const queryClient = useQueryClient();
-  const [name, setName] = useState(defaultName);
-  const [amount, setAmount] = useState<number>(500);
-  const [custom, setCustom] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [sent, setSent] = useState(false);
-  const checkout = useEmbeddedCheckout();
-
-  const customCents = custom.trim() ? Math.round(Number(custom) * 100) : NaN;
-  const finalCents = custom.trim() ? customCents : amount;
-  const platformFeeCents = Number.isFinite(finalCents) && finalCents > 0 ? Math.round(finalCents * (tipSplit.platformPercent / 100)) : 0;
-  const artistShareCents = Number.isFinite(finalCents) && finalCents > 0 ? finalCents - platformFeeCents : 0;
-
-  const send = useMutation({
-    mutationFn: () =>
-      api.sendTip({
-        artistId: artist.id,
-        trackId: track?.id ?? null,
-        tipperName: name.trim(),
-        amountCents: finalCents,
-        message: message.trim(),
-        voterKey,
-      }),
-    onSuccess: (result) => {
-      if (checkout.startCheckout(result)) return;
-      setSent(true);
-      void queryClient.invalidateQueries({ queryKey: ["platform"] });
-    },
-    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That tip didn't go through.")),
-  });
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    // Members tip under their account name as always; a guest's name
-    // is optional — blank records as "a listener" (White, 2026-12-21).
-    if (signedIn && !name.trim()) {
-      setError(tr("Put your name on it so the artist knows who showed love."));
-      return;
-    }
-    if (!Number.isFinite(finalCents) || finalCents < 50) {
-      setError(tr("Tips start at $0.50."));
-      return;
-    }
-    if (finalCents > 100_000) {
-      setError(tr("Tips top out at $1,000 here."));
-      return;
-    }
-    setError("");
-    send.mutate();
-  };
-
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("Tip {a}", { a: artist.name })} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="max-h-[100dvh] w-full max-w-md overflow-y-auto bg-[#1d1029] p-5 pb-safe">
-        <div className="flex items-start justify-between">
-          <div>
-            <h3 className="font-display text-lg">{tr("TIP")} {artist.name.toUpperCase()}</h3>
-            <p className="text-sm text-[var(--dim)]">{track ? tr("For “{a}”", { a: track.title }) : tr("Show love to the artist")}</p>
-          </div>
-          <button type="button" aria-label={tr("Close tip panel")} onClick={onClose} className="p-2 text-[var(--dim)]">
-            <X size={20} /> {tr("Close")}
-          </button>
-        </div>
-        {artist.pimpProfile?.tipPhotoUrl && (
-          <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="mt-4 max-h-48 w-full rounded-[var(--radius)] object-cover" />
-        )}
-        {sent ? (
-          <div className="py-6 text-center">
-            <BadgeDollarSign size={36} className="mx-auto text-[var(--accent)]" />
-            <p className="mt-3 font-semibold">{tr("Tip recorded —")} {money(finalCents)} {tr("for")} {artist.name}.</p>
-            <div className="mx-auto mt-3 max-w-xs px-4 py-3 text-left text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("keeps ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{money(artistShareCents)}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{money(platformFeeCents)}</span></p>
-              <p className="mt-2 border-t pt-2 flex justify-between"><span>{tr("Total tip")}</span><span className="font-bold">{money(finalCents)}</span></p>
-            </div>
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{tr("It's recorded in {a}'s tips — {a} keeps {b}% of every tip.", { a: artist.name, b: tipSplit.artistPercent })}</p>
-            <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-              {tr("Done")}</button>
-          </div>
-        ) : checkout.checkoutNode ? (
-          <>{checkout.checkoutNode}</>
-        ) : (
-          <form onSubmit={submit} className="mt-4">
-            {/* Guest-first (White, 2026-12-21): the dialog leads with
-                the tip itself for everyone — no sign-up pitch above
-                the form. The one guest line sits under the pay button
-                at the bottom of the form. */}
-            <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Tip amount")}>
-              {TIP_PRESETS.map((cents) => (
-                <button
-                  key={cents}
-                  type="button"
-                  aria-pressed={!custom.trim() && amount === cents}
-                  onClick={() => {
-                    setAmount(cents);
-                    setCustom("");
-                  }}
-                  className={` px-4 py-2 text-sm font-bold ${!custom.trim() && amount === cents ? " text-[var(--accent)] underline underline-offset-4 decoration-2" : " text-[var(--text)]"}`}
-                >
-                  {money(cents)}
-                </button>
-              ))}
-            </div>
-            <div className="mt-3">
-              <label htmlFor="tip-custom" className="text-sm font-medium">{tr("Or your own amount ($)")}</label>
-              <input id="tip-custom" type="text" inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} onBlur={() => setCustom((v) => normalizePriceInput(v))} placeholder="e.g. 7" className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </div>
-            <div className="mt-3">
-              <label htmlFor="tip-name" className="text-sm font-medium">{signedIn ? tr("Your name") : tr("Your name (optional)")}</label>
-              <input id="tip-name" {...FIELDS.sendTip.tipperName} value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]" />
-              {!signedIn && <p className="mt-1 text-xs text-[var(--dim)]">{tr("Leave it blank and you'll show as a listener.")}</p>}
-            </div>
-            <div className="mt-3">
-              <label htmlFor="tip-message" className="text-sm font-medium">{tr("Message (optional)")}</label>
-              <input id="tip-message" {...FIELDS.sendTip.message} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr("Keep pushing…")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            </div>
-            <div aria-label={tr("Tip split")} className="mt-3 px-3 py-2.5 text-sm">
-              <p className="flex justify-between"><span className="text-[var(--dim)]">{artist.name} {tr("gets ({a}%)", { a: tipSplit.artistPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(artistShareCents) : "—"}</span></p>
-              <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes ({a}%)", { a: tipSplit.platformPercent })}</span><span className="font-bold">{Number.isFinite(finalCents) ? money(platformFeeCents) : "—"}</span></p>
-            </div>
-            {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
-            <p className="mt-3 text-sm font-semibold text-[#e8d9cf]">{paymentsEnabled ? tr("Secure checkout by Stripe — your card is charged when you confirm there.") : tr("No card is charged today — recorded in the ledger until Stripe is connected")}</p>
-            <div className="sticky bottom-0 -mx-5 mt-4 bg-[#1d1029] px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2">
-              <button type="submit" disabled={send.isPending} className="w-full px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-                {send.isPending ? tr("Sending…") : tr("Send {a}", { a: Number.isFinite(finalCents) ? money(finalCents) : "tip" })}
-              </button>
-            </div>
-            {!signedIn && (
-              <p className="mt-3 text-center text-xs text-[var(--dim)]">{tr("No account needed — tip as a guest. Sign up free anytime to keep your name and badges.")}</p>
-            )}
-          </form>
-        )}
-      </div>
-    </div>
-  );
 }
 
 function BoostPanel({
@@ -13570,9 +13287,27 @@ function BoostPanel({
           <div className="py-6 text-center">
             <Radio size={36} className="mx-auto text-[var(--accent)]" />
             <p className="mt-3 font-semibold">{ownStationName ? tr("Your station {a} is the only one right now.", { a: ownStationName }) : tr("No host stations yet.")}</p>
-            <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{ownStationName ? tr("You can't boost on your own station. Boosts ({a}) open up when another host joins.", { a: priceRangeLabel }) : tr("Boosts land on a host's station, so a host has to sign up first. Become a Host from the Live tab or your profile — $2.99/month and the station is live.")}</p>
+            <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--dim)]">{ownStationName ? tr("You can't boost on your own station. Boosts ({a}) open up when another host joins.", { a: priceRangeLabel }) : tr("Boosts land on a host's station, so a host has to sign up first. Become a Host from the Live tab or your profile — Host Premium $20/month and the station is live.")}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Got it")}</button>
+          </div>
+        ) : !useFreeBoost ? (
+          <div className="mt-4">
+            <div>
+              <label htmlFor="boost-host-door" className="text-sm font-medium">{tr("Host station")}</label>
+              <select id="boost-host-door" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+                {hosts.map((h) => (
+                  <option key={h.id} value={h.id}>{stationLabelFor(h)}</option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("The track gets featured on this station and the host must play it.")}</p>
+            </div>
+            <p className="mt-3 text-sm text-[#cfcfd4]">{tr("Boosts run through the host's own money link now — the site is just the door. Pay {a} direct and the boost lands on their station with guaranteed play.", { a: host?.name ?? "" })}</p>
+            <PayDoor
+              payUrl={host?.payUrl}
+              label={<><Zap size={17} className="shrink-0" /> <span className="min-w-0 break-words">{tr("Boost on {a} — pay {b} direct", { a: host?.stationName || host?.name || "", b: host?.name || "" })}</span></>}
+              className="mt-4 inline-flex min-h-11 w-full flex-wrap items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2"
+            />
           </div>
         ) : checkout.checkoutNode ? (
           <>{checkout.checkoutNode}</>
@@ -13799,7 +13534,7 @@ function StorageMeter() {
   );
 }
 
-function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths, founderSpotlight, onPlayTrack }: { reports: Report[]; communityReports: CommunityReport[]; artists: Artist[]; tracks: Track[]; freeHostMonths: FreeHostMonth[]; founderSpotlight: Spotlight | null; onPlayTrack: (trackId: number) => void }) {
+function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths, founderSpotlight, onPlayTrack, tapInTotal }: { reports: Report[]; communityReports: CommunityReport[]; artists: Artist[]; tracks: Track[]; freeHostMonths: FreeHostMonth[]; founderSpotlight: Spotlight | null; onPlayTrack: (trackId: number) => void; tapInTotal?: number | null }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
@@ -13965,6 +13700,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
       <p className="mt-2 max-w-2xl text-sm text-[var(--dim)]">
         {tr("Every report filed on a track lands here for the platform owner. Listen, check it, then pull the track or dismiss the report. Removing a track takes it off the platform for good.")}</p>
       <StorageMeter />
+      {tapInTotal != null && <p className="mt-3 text-sm font-semibold">{tr("Tap-ins: {a}", { a: tapInTotal })}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}
 
       <h3 className="mt-6 text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Waiting for review (")}{pending.length})</h3>
@@ -14121,7 +13857,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
       <section aria-label={tr("Free host months")} className="mt-10">
         <h3 className="font-display text-lg">{tr("FREE HOST MONTHS")}</h3>
         <p className="mt-2 max-w-2xl text-sm text-[var(--dim)]">
-          {tr("Give one artist one free month of hosting — HOST badge and their own station, no $2.99 charge for that month. After the month ends, the $2.99/month Host plan applies. Only you can see or use this.")}</p>
+          {tr("Give one artist one free month of hosting — HOST badge and their own station, no charge for that month. After the month ends, Host Premium ($20/month) applies. Only you can see or use this.")}</p>
         {grantError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{grantError}</p>}
         {grantNotice && <p className="mt-3 text-sm font-semibold text-[var(--accent)]">{grantNotice}</p>}
         {grantable.length === 0 ? (
@@ -14164,7 +13900,7 @@ function ReviewTab({ reports, communityReports, artists, tracks, freeHostMonths,
                   </div>
                   <p className="mt-1 text-xs text-[var(--dim)]">
                     {g.status === "active"
-                      ? tr("Free until {a} — then the $2.99/month plan applies", { a: new Date(g.endsAt).toLocaleDateString(currentLocale(), { month: "long", day: "numeric", year: "numeric" }) })
+                      ? tr("Free until {a} — then Host Premium ($20/month) applies", { a: new Date(g.endsAt).toLocaleDateString(currentLocale(), { month: "long", day: "numeric", year: "numeric" }) })
                       : tr("Ran {a} – {b}", { a: new Date(g.startsAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" }), b: new Date(g.endsAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" }) })}
                   </p>
                   {g.status === "active" && (

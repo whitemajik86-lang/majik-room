@@ -428,6 +428,13 @@
       "when": 1799212800000,
       "tag": "0061_erase_jestyr_battle_win",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1799299200000,
+      "tag": "0062_pay_url_and_tap_ins",
+      "breakpoints": true
     }
   ]
 }
