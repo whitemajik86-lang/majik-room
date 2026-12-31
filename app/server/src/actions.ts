@@ -6217,7 +6217,8 @@ function fairRandomOrder<T extends { artistId: number }>(list: T[]): T[] {
 // hours (winner spoils), then listener submissions, then the rest of
 // the queue in queue order. When
 // the queue runs dry, Auto DJ refills it with every song on the platform
-// that isn't already in the queue — boosted tracks for this station stay
+// that isn't already in the queue (founder's station excepted: it refills
+// with the founder's own songs only, White 2026-12-31) — boosted tracks for this station stay
 // at the front in boost order, and everything else is dealt out
 // fair-random, each artist's songs shuffled and spread round-robin across
 // all artists so nobody's songs stack up in a block and the queue ends up
@@ -6284,19 +6285,28 @@ async function runAutoDjAdvance(
   // are never gated here. The founder's station always fills: his Auto
   // DJ stays the way it is.
   let mayFillQueue = true;
+  let founderOnly = false;
   if (unplayed.length === 0) {
     const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, session.hostArtistId)).limit(1);
     const hostRow = hostRows[0];
     mayFillQueue = !hostRow || hostRow.isFounder === 1 || hostRow.autoDjFillQueue === 1;
+    // Founder's station (White, 2026-12-31): his Auto DJ refills with
+    // ONLY his own music. Other artists reach his station by submitting
+    // to it — submissions already in the queue are never gated here.
+    founderOnly = !!hostRow && hostRow.isFounder === 1;
   }
 
   if (unplayed.length === 0 && mayFillQueue) {
     // Refill from the platform: EVERY song not already in this queue
     // (White's rule, 2026-12-17 — Auto DJ shuffles through all songs on
     // the platform, no top-12, no host-first or most-played picking).
+    // Exception: the founder's own station refills from his tracks only
+    // (White, 2026-12-31).
     const inQueue = new Set(items.map((i) => i.trackId));
     const allTracks = await db.select().from(schema.tracks);
-    const pool = allTracks.filter((t) => !inQueue.has(t.id) && t.profileOnly !== 1);
+    const pool = allTracks.filter(
+      (t) => !inQueue.has(t.id) && t.profileOnly !== 1 && (!founderOnly || t.artistId === session.hostArtistId),
+    );
     // Boosted tracks keep the front in boost order; every other song on
     // the platform is dealt
     // fair-random so the queue holds the whole platform mixed across
