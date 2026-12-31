@@ -61,6 +61,12 @@ export const artists = sqliteTable("artists", {
   // listener name can send this host per UTC day.
   maxSubmissions: integer("max_submissions"),
   maxSubmissionsPerListenerPerDay: integer("max_submissions_per_listener_per_day"),
+  // Host-set submission price (White, 2026-12-31): what an artist pays
+  // to submit a song to this host's station, in cents. 0 = submissions
+  // are free. The money never runs through the site — the submitter
+  // pays through the host's own pay link (payUrl) and confirms, the
+  // same door model as tips, boosts and spotlights.
+  submissionPriceCents: integer("submission_price_cents").notNull().default(0),
   // The ONE co-host this host has named (Host Premium, 2026-12-21):
   // another artist who can go live and run the queue on the host's
   // stations while the host's Host Premium is live. Never money,

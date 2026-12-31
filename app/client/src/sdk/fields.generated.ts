@@ -830,6 +830,23 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "min": 1
     }
   },
+  "setSubmissionPrice": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 20000
+    }
+  },
   "reportTrack": {
     "trackId": {
       "name": "trackId",

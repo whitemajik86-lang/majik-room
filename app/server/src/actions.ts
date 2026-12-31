@@ -708,6 +708,11 @@ const artistOut = z.object({
   autoDjFillQueue: z.boolean(),
   maxSubmissions: z.number().nullable(),
   maxSubmissionsPerListenerPerDay: z.number().nullable(),
+  // Host submission price (White, 2026-12-31): what this host charges
+  // to submit a song to their station, in cents, served UNGATED like
+  // payUrl — submitters need to see the price before they submit.
+  // 0 = submissions to this host are free.
+  submissionPriceCents: z.number(),
   followerCount: z.number(),
   followers: z.array(z.string()),
   trackCount: z.number(),
@@ -3905,6 +3910,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       autoDjFillQueue: a.autoDjFillQueue === 1,
       maxSubmissions: a.maxSubmissions ?? null,
       maxSubmissionsPerListenerPerDay: a.maxSubmissionsPerListenerPerDay ?? null,
+      submissionPriceCents: a.submissionPriceCents ?? 0,
       followerCount: followerNames.length,
       followers: followerNames.slice(0, 50),
       trackCount: own.length,
@@ -8594,6 +8600,29 @@ export const Actions = {
       const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
       if (hostRows.length === 0) throw new Error("That host doesn't exist anymore.");
       await db.delete(schema.hostBoostTiers).where(eq(schema.hostBoostTiers.hostArtistId, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setSubmissionPrice: defineAction({
+    description: "Lets a host set what artists pay to submit a song to their station, in cents ($0–$200); 0 keeps submissions free (White, 2026-12-31). The money never runs through the site — the submitter pays through the host's own pay link and confirms in the submit panel.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      priceCents: z.number().int().min(0).max(20000),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts can set a submission price — become a host first.");
+      await db
+        .update(schema.artists)
+        .set({ submissionPriceCents: args.priceCents })
+        .where(eq(schema.artists.id, args.hostArtistId));
       ctx.invalidateQueries();
       return { ok: true };
     },

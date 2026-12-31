@@ -355,6 +355,40 @@ function PayDoor({ payUrl, label, className }: { payUrl: string | null | undefin
   );
 }
 
+// Paid submission gate (White, 2026-12-31): when a host charges for
+// submissions, the submit panel shows the price, the host's own pay
+// door, and a paid-confirm checkbox — the submit only fires once the
+// box is checked. The site never touches the money; the host's pay
+// link is the door, same as tips, boosts and spotlights. A host with
+// no pay link saved gets PayDoor's plain "Not set up yet" text.
+function SubmissionChargeGate({
+  priceCents,
+  payUrl,
+  paidConfirmed,
+  onPaidChange,
+}: {
+  priceCents: number;
+  payUrl: string | null | undefined;
+  paidConfirmed: boolean;
+  onPaidChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-semibold">{tr("This host charges {a} to submit a song.", { a: money(priceCents) })}</p>
+      <PayDoor payUrl={payUrl} label={<><BadgeDollarSign size={16} /> {tr("Pay the host")}</>} className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" />
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          checked={paidConfirmed}
+          onChange={(e) => onPaidChange(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+        />
+        <span>{tr("I paid through the host's link — submit my song")}</span>
+      </label>
+    </div>
+  );
+}
+
 // Tap In (White, 2026-12-30): one free tap a day per listener, no
 // account needed, no count ever shown to listeners. The server is
 // the real enforcer (one per identity per America/Chicago day); the
@@ -3273,7 +3307,10 @@ function PlatformRules() {
     {
       icon: <Users size={20} />,
       title: tr("Hosts run their own rooms"),
-      body: tr("Hosts run their own rooms — their own rules, their own prices, full control."),
+      body: [
+        tr("Hosts run their own rooms — their own rules, their own prices, full control."),
+        tr("Hosts set their own submission price — or keep submissions free."),
+      ],
     },
     {
       icon: <ShieldAlert size={20} />,
@@ -8908,15 +8945,21 @@ function SubmitToHostPanel({
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [submittedOffline, setSubmittedOffline] = useState(false);
+  const [paidConfirmed, setPaidConfirmed] = useState(false);
   const host = submittableHosts.find((h) => h.id === hostId) ?? preferredHost;
   const selectedTrack = publicOwnTracks.find((t) => t.id === trackId) ?? publicOwnTracks[0] ?? null;
   const hostIsLive = host ? sessions.some((s) => s.hostArtistId === host.id) : false;
   const status = host ? submissionStatusFor(host, sessions, offlineSubmissions, submitterName) : null;
+  // Paid submissions (White, 2026-12-31): a host who charges gates the
+  // submit behind their pay door + the paid-confirm box. Free hosts
+  // (price 0) keep the exact old flow.
+  const submissionPrice = host?.submissionPriceCents ?? 0;
 
   const submitMut = useMutation({
     mutationFn: async () => api.submitTrackToLive({ hostArtistId: host?.id ?? 0, trackId: selectedTrack?.id ?? 0, submitterName: submitterName.trim() }),
     onSuccess: () => {
       setDone(true);
+      setPaidConfirmed(false);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That submission didn't go through.")),
@@ -8928,6 +8971,7 @@ function SubmitToHostPanel({
     if (!selectedTrack) { setError(tr("Pick one of your tracks to submit.")); return; }
     if (!submitterName.trim()) { setError(tr("Log in so the host knows whose track this is.")); return; }
     if (status?.limitReached) { setError(status.limitReason ?? "This station isn't taking submissions right now."); return; }
+    if (submissionPrice > 0 && !paidConfirmed) { setError(tr("Pay through the host's link and check the box first.")); return; }
     setError("");
     setSubmittedOffline(!hostIsLive);
     submitMut.mutate();
@@ -9000,7 +9044,7 @@ function SubmitToHostPanel({
       )}
       <div>
         <label htmlFor="submit-host" className="text-sm font-medium">{tr("Station")}</label>
-        <select id="submit-host" value={host?.id ?? 0} onChange={(e) => setHostId(Number(e.target.value))} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
+        <select id="submit-host" value={host?.id ?? 0} onChange={(e) => { setHostId(Number(e.target.value)); setPaidConfirmed(false); }} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[var(--accent)]">
           {hosts.map((h) => {
             const live = sessions.some((s) => s.hostArtistId === h.id);
             const accepting = stationAcceptsSubmissions(h, sessions);
@@ -9018,9 +9062,12 @@ function SubmitToHostPanel({
         <p className="text-sm text-[var(--dim)]">{tr("Only your station is taking submissions right now — the other hosts above are not taking submissions while offline.")}</p>
       )}
       <p className="text-sm text-[var(--dim)]">{tr("Submitting as")} <span className="font-semibold text-[var(--text)]">{submitterName}</span> {tr("to")} {host?.stationName || host?.name}{hostIsLive ? tr(" — live now.") : tr(" — offline, plays when they go live.")}</p>
+      {submissionPrice > 0 && host && (
+        <SubmissionChargeGate priceCents={submissionPrice} payUrl={host.payUrl} paidConfirmed={paidConfirmed} onPaidChange={setPaidConfirmed} />
+      )}
       {status?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{status.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={submitMut.isPending || !!status?.limitReached} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+      <button type="submit" disabled={submitMut.isPending || !!status?.limitReached || (submissionPrice > 0 && !paidConfirmed)} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <ListPlus size={16} /> {submitMut.isPending ? tr("Submitting…") : hostIsLive ? tr("Submit to the live queue") : tr("Submit — plays when they go live")}
       </button>
       <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{hostIsLive ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(".")}</p>
@@ -9204,15 +9251,36 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
   const [acceptOffline, setAcceptOffline] = useState(artist.acceptOfflineSubmissions);
   const [maxQueue, setMaxQueue] = useState(artist.maxSubmissions != null ? String(artist.maxSubmissions) : "");
   const [maxPerDay, setMaxPerDay] = useState(artist.maxSubmissionsPerListenerPerDay != null ? String(artist.maxSubmissionsPerListenerPerDay) : "");
+  const [priceDollars, setPriceDollars] = useState(dollarsInput(artist.submissionPriceCents));
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [priceError, setPriceError] = useState("");
+  const [priceSaved, setPriceSaved] = useState(false);
 
   // Keep the form in step with the saved settings after a save refreshes them.
   useEffect(() => {
     setAcceptOffline(artist.acceptOfflineSubmissions);
     setMaxQueue(artist.maxSubmissions != null ? String(artist.maxSubmissions) : "");
     setMaxPerDay(artist.maxSubmissionsPerListenerPerDay != null ? String(artist.maxSubmissionsPerListenerPerDay) : "");
-  }, [artist.id, artist.acceptOfflineSubmissions, artist.maxSubmissions, artist.maxSubmissionsPerListenerPerDay]);
+    setPriceDollars(dollarsInput(artist.submissionPriceCents));
+  }, [artist.id, artist.acceptOfflineSubmissions, artist.maxSubmissions, artist.maxSubmissionsPerListenerPerDay, artist.submissionPriceCents]);
+
+  const priceMut = useMutation({
+    mutationFn: async () => {
+      const raw = priceDollars.trim();
+      const cents = raw === "" ? 0 : Math.round(Number(raw) * 100);
+      if (!Number.isFinite(cents) || cents < 0 || cents > 20000) throw new Error(tr("Submission price must be between $0 and $200."));
+      return api.setSubmissionPrice({ hostArtistId: artist.id, priceCents: cents });
+    },
+    onSuccess: () => {
+      setPriceError("");
+      setPriceSaved(true);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setPriceError(e instanceof Error ? tr(e.message) : tr("That price didn't save.")),
+  });
+
+  const pricePreviewCents = priceDollars.trim() === "" ? 0 : Math.round(Number(priceDollars) * 100);
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -9285,6 +9353,36 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
             />
             <p className="mt-1 text-xs text-[var(--dim)]">{tr("Blank means no limit. One listener can only send this many tracks to your station each day.")}</p>
           </div>
+        </div>
+        <div>
+          <label htmlFor="sub-price" className="text-sm font-medium">{tr("Submission price")}</label>
+          <input
+            id="sub-price"
+            type="text"
+            inputMode="decimal"
+            value={priceDollars}
+            onChange={(e) => { setPriceDollars(e.target.value); setPriceSaved(false); }}
+            onBlur={(e) => setPriceDollars(normalizePriceInput(e.target.value))}
+            placeholder="0.00"
+            className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+          />
+          <p className="mt-1 text-xs text-[var(--dim)]">{tr("What artists pay to submit a song to your station. 0 = free.")}</p>
+          {Number.isFinite(pricePreviewCents) && pricePreviewCents === 0 && (
+            <p className="mt-1 text-xs font-semibold text-[var(--accent)]">{tr("Free — submissions to your station cost nothing.")}</p>
+          )}
+          {Number.isFinite(pricePreviewCents) && pricePreviewCents > 0 && (
+            <p className="mt-1 text-xs text-[var(--dim)]">{tr("Artists pay through your own pay link and confirm in the submit panel — the site never touches the money.")}</p>
+          )}
+          {priceError && <p role="alert" className="mt-1 text-sm text-[var(--accent)]">{priceError}</p>}
+          {priceSaved && <p className="mt-1 text-sm font-semibold text-[var(--accent)]">{tr("Saved — your submission price is live.")}</p>}
+          <button
+            type="button"
+            onClick={() => priceMut.mutate()}
+            disabled={priceMut.isPending}
+            className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+          >
+            <Check size={16} /> {priceMut.isPending ? tr("Saving…") : tr("Save submission price")}
+          </button>
         </div>
         {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
         {saved && <p className="text-sm font-semibold text-[var(--accent)]">{tr("Saved — your submission rules are live.")}</p>}
@@ -10659,7 +10757,7 @@ function LiveTab({
               </div>
               {status.limitReached && <p className="mt-2 text-xs text-[var(--accent)]">{status.limitReason}</p>}
               {session && submitForId === session.id && (
-                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />
+                <SubmitToLiveForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} submissionPriceCents={artist.submissionPriceCents} hostPayUrl={artist.payUrl} />
               )}
               {requestForKey === rowKey && (
                 <RequestSongForm hostArtistId={artist.id} stationId={session?.stationId ?? null} stationLabel={rowStationName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setRequestForKey(null)} />
@@ -10818,7 +10916,7 @@ function LiveTab({
                   {(a.twitchUrl || a.tiktokUrl || a.youtubeUrl) ? <StreamLinkButtons artist={a} /> : <span className="inline-flex min-h-11 items-center whitespace-nowrap text-sm text-[var(--dim)]">{tr("No stream links yet")}</span>}
               </div>
               {offlineAccepting && submitStationForId === a.id && (
-                <SubmitToLiveForm hostArtistId={a.id} stationLabel={a.stationName || a.name} liveNow={false} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitStationForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />
+                <SubmitToLiveForm hostArtistId={a.id} stationLabel={a.stationName || a.name} liveNow={false} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setSubmitStationForId(null)} limit={status} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} submissionPriceCents={a.submissionPriceCents} hostPayUrl={a.payUrl} />
               )}
             </li>
           );
@@ -11048,6 +11146,8 @@ function SubmitToLiveForm({
   onUpload,
   onNeedLogin,
   onGoSignup,
+  submissionPriceCents = 0,
+  hostPayUrl = null,
 }: {
   hostArtistId: number;
   // The station this form submits to, when opened from a specific
@@ -11066,6 +11166,10 @@ function SubmitToLiveForm({
   onUpload?: () => void;
   onNeedLogin?: () => void;
   onGoSignup?: () => void;
+  // Paid submissions (White, 2026-12-31): the host's submission price
+  // and their own pay link. Price 0 = free, the exact old flow.
+  submissionPriceCents?: number;
+  hostPayUrl?: string | null;
 }) {
   const queryClient = useQueryClient();
   // Submissions send one of YOUR OWN public songs — the server derives
@@ -11074,11 +11178,13 @@ function SubmitToLiveForm({
   const [trackId, setTrackId] = useState<number>(ownPublicTracks[0]?.id ?? 0);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [paidConfirmed, setPaidConfirmed] = useState(false);
 
   const submitMut = useMutation({
     mutationFn: async () => api.submitTrackToLive({ hostArtistId, stationId: stationId ?? null, trackId }),
     onSuccess: () => {
       setDone(true);
+      setPaidConfirmed(false);
       void queryClient.invalidateQueries({ queryKey: ["platform"] });
     },
     onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That submission didn't go through.")),
@@ -11089,6 +11195,7 @@ function SubmitToLiveForm({
     if (viewerArtistId == null) { setError(tr("Log in as an artist to send one of your tracks to this station's queue.")); return; }
     if (!trackId) { setError(tr("Pick one of your tracks to submit.")); return; }
     if (limit?.limitReached) { setError(limit.limitReason ?? "This station isn't taking submissions right now."); return; }
+    if (submissionPriceCents > 0 && !paidConfirmed) { setError(tr("Pay through the host's link and check the box first.")); return; }
     setError("");
     submitMut.mutate();
   };
@@ -11151,9 +11258,12 @@ function SubmitToLiveForm({
           {ownPublicTracks.map((t) => (<option key={t.id} value={t.id}>{t.title} — {t.artistName}</option>))}
         </select>
       </div>
+      {submissionPriceCents > 0 && (
+        <SubmissionChargeGate priceCents={submissionPriceCents} payUrl={hostPayUrl} paidConfirmed={paidConfirmed} onPaidChange={setPaidConfirmed} />
+      )}
       {limit?.limitReached && <p role="alert" className="text-sm text-[var(--accent)]">{limit.limitReason}</p>}
       {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
-      <button type="submit" disabled={submitMut.isPending || ownPublicTracks.length === 0 || !!limit?.limitReached} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
+      <button type="submit" disabled={submitMut.isPending || ownPublicTracks.length === 0 || !!limit?.limitReached || (submissionPriceCents > 0 && !paidConfirmed)} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <ListPlus size={16} /> {submitMut.isPending ? tr("Submitting…") : liveNow ? tr("Submit to the live queue") : tr("Submit — plays when they go live")}
       </button>
       <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{liveNow ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(".")}</p>
@@ -12096,7 +12206,7 @@ function LiveRoom({
             >
               <Disc3 size={15} />  {tr("Request a song")}</button>
           </div>
-          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} />}
+          {showSubmit && !submissionLimit?.limitReached && <SubmitToLiveForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} liveNow tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowSubmit(false)} limit={submissionLimit} viewerArtistId={viewerArtistId} viewerTrackCount={viewerTrackCount} onUpload={onUpload} onNeedLogin={onNeedLogin} onGoSignup={onGoSignup} submissionPriceCents={hostArtist?.submissionPriceCents ?? 0} hostPayUrl={hostArtist?.payUrl ?? null} />}
           {showRequest && <RequestSongForm hostArtistId={session.hostArtistId} stationId={session.stationId} stationLabel={session.stationName || session.hostName} tracks={tracks} listenerName={listenerName} onListenerNameChange={onListenerNameChange} onDone={() => setShowRequest(false)} />}
           <LiveSection
             id="room-requests"
