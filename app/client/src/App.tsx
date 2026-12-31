@@ -338,7 +338,15 @@ function money(cents: number): string {
 // no link renders plain "Not set up yet" text, never a dead button.
 function PayDoor({ payUrl, label, className }: { payUrl: string | null | undefined; label: ReactNode; className?: string }) {
   if (!payUrl) {
-    return <span className={className}>{tr("Not set up yet")}</span>;
+    // No link yet: render as plain muted text, never dressed like a
+    // link — the caller's className carries link styling (accent
+    // color, underline), so override those three traits inline while
+    // keeping the caller's sizing/layout classes.
+    return (
+      <span className={className} style={{ color: "var(--dim)", textDecoration: "none", cursor: "default" }}>
+        {tr("Not set up yet")}
+      </span>
+    );
   }
   return (
     <button type="button" onClick={() => window.open(payUrl, "_blank", "noopener")} className={className}>
@@ -7183,13 +7191,13 @@ function ShowResultsCard({ results, hostName }: { results: ShowResults; hostName
   ];
   if (results.tipsCount > 0) {
     stats.push({
-      label: tr("Tips — you keep 90%"),
+      label: tr("Tips — you keep 100%"),
       value: tr("{a} kept of {b}", { a: money(results.tipsKeptCents), b: money(results.tipsGrossCents) }),
     });
   }
   if (results.boostsCount > 0) {
     stats.push({
-      label: tr("Boosts — you keep 90%"),
+      label: tr("Boosts — you keep 100%"),
       value: tr("{a} kept of {b}", { a: money(results.boostsKeptCents), b: money(results.boostsGrossCents) }),
     });
   }
@@ -9032,7 +9040,7 @@ function MoneySummary({ artist, data, onOpenTab }: { artist: Artist; data: Platf
         <span className="font-display text-3xl text-[var(--accent)]">{money(totalKept)}</span>
         <span className="text-sm font-semibold">{tr("Total kept")}</span>
       </p>
-      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Tips, boosts and shop sales — you keep 90% of each, the platform takes 10%.")}</p>
+      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Tips, boosts and shop sales run through your own link — you keep 100% of each.")}</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {rows.map((row) => (
           <button
