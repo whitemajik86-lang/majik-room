@@ -3729,7 +3729,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // offline row is only still waiting while its live-queue item is
   // unplayed. Once that item played, the row reads 'played' right away
   // instead of lingering as invisible 'queued' until show end; a queued
-  // row no live queue item claims reads 'pending' (waiting, must play)
+  // row no live queue item claims reads 'pending' (waiting)
   // so every waiting list shows it. Each queue item claims at most one
   // row (same host + track + submitter), oldest first.
   const derivedOfflineStatus = new Map<number, string>();
@@ -4389,7 +4389,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     const host = artistById.get(s.hostArtistId);
     const items = liveQueueRows.filter((q) => q.sessionId === s.id);
     // Boosts paid to THIS station per track — Auto DJ plays boosted tracks
-    // first (guaranteed play), and the queue shows which tracks are boosted.
+    // first, and the queue shows which tracks are boosted.
     const stationBoostByTrack = new Map<number, number>();
     for (const b of allBoosts) {
       if (b.hostArtistId === s.hostArtistId) {
@@ -5077,7 +5077,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   // submission waits as an offline row (derived status 'pending', or
   // 'queued' while its live-queue item is unplayed) or as an unplayed
   // item in a live session's queue that no offline row claims. A
-  // boost rides the same entries — its guaranteed play IS a queue /
+  // boost rides the same entries — it IS a queue /
   // offline entry under the booster's name — so a boost matched to a
   // waiting entry upgrades that row to a boost; a boost with no entry
   // left counts as played only when a played queue item on that
@@ -5262,8 +5262,8 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         trackArtistName: track ? (artistName.get(track.artistId) ?? null) : null,
         submittedBy: s.submittedBy ?? "",
         isColdestBoost: s.isColdestBoost === 1,
-        // Derived above: queued+unplayed = in the live queue (WAITING —
-        // MUST PLAY there), queued+played = 'played', queued with no
+        // Derived above: queued+unplayed = in the live queue (WAITING
+        // there), queued+played = 'played', queued with no
         // queue item claiming it = 'pending' waiting. Never invisible.
         status: derivedOfflineStatus.get(s.id) ?? s.status,
         createdAt: s.createdAt.toISOString(),
@@ -5905,9 +5905,9 @@ async function deleteTrackCascade(ctx: Ctx, track: TrackRow): Promise<void> {
   }
 }
 
-// A boost is guaranteed play: the boosted track enters the host's live
-// queue as a must-play submission (prioritized to the front of the
-// unplayed line), or — host offline / external — waits as an offline
+// A boost puts the boosted track into the host's live queue as a
+// submission, prioritized to the front of the unplayed line, or — host
+// offline / external — waits as an offline
 // submission for the next on-platform show. Already-queued unplayed
 // items are prioritized in place instead of duplicated.
 async function enqueueBoostGuaranteedPlay(
@@ -5991,7 +5991,7 @@ async function loadLiveSessionForHost(ctx: Ctx, hostArtistId: number, stationId?
   return live.find((s) => (s.stationId ?? primary?.id ?? null) === stationId) ?? null;
 }
 
-// Fairness rule across shows: a submitted song that didn't get played
+// Across shows: a submitted song that didn't get played
 // before the host ended the show goes back to WAITING (offline
 // 'pending') for the next live show — it never just vanishes. Played
 // submissions are settled: their offline row is removed so 'queued'
@@ -6213,9 +6213,9 @@ function fairRandomOrder<T extends { artistId: number }>(list: T[]): T[] {
 
 // Auto DJ: moves a live session to its next track with nobody at the controls.
 // Order of play: tracks boosted on this station first (highest boost total
-// first — a boost is guaranteed play), then a song crowned in the last 24
-// hours (winner spoils), then listener submissions (the
-// must-play fairness rule), then the rest of the queue in queue order. When
+// first), then a song crowned in the last 24
+// hours (winner spoils), then listener submissions, then the rest of
+// the queue in queue order. When
 // the queue runs dry, Auto DJ refills it with every song on the platform
 // that isn't already in the queue — boosted tracks for this station stay
 // at the front in boost order, and everything else is dealt out
@@ -6238,8 +6238,8 @@ async function runAutoDjAdvance(
   // Winner spoils (White, 2026-12-20): a song crowned in the last 24
   // hours gets Auto DJ priority — it jumps the play order the same
   // way the weekly coldest boost's front-of-queue items do: right
-  // behind this station's paid boosts (guaranteed play is never
-  // negotiable) and ahead of submissions and the plain queue order.
+  // behind this station's paid boosts and ahead of submissions and the
+  // plain queue order.
   const crownRows = await db
     .select()
     .from(schema.battleCrowns)
@@ -6297,8 +6297,8 @@ async function runAutoDjAdvance(
     const inQueue = new Set(items.map((i) => i.trackId));
     const allTracks = await db.select().from(schema.tracks);
     const pool = allTracks.filter((t) => !inQueue.has(t.id) && t.profileOnly !== 1);
-    // Boosted tracks keep the front in boost order (guaranteed play is
-    // not negotiable); every other song on the platform is dealt
+    // Boosted tracks keep the front in boost order; every other song on
+    // the platform is dealt
     // fair-random so the queue holds the whole platform mixed across
     // all artists, not one artist's block.
     const boostedPicks = pool
@@ -6387,7 +6387,7 @@ async function runAutoDjAdvance(
 // The station no longer needs a browser open: server.ts calls this on
 // an interval and every live Auto DJ session whose current track has
 // run its length (duration measured at upload, or backfilled by a
-// room that played it) advances here — boosted first, then must-play
+// room that played it) advances here — boosted first, then
 // submissions, then queue order, refilling when dry, exactly the
 // runAutoDjAdvance order. Browser rooms still nudge on track end for
 // snappier changeovers; the atomic claim inside runAutoDjAdvance
@@ -6547,7 +6547,7 @@ function takeTranslateSlot(identity: string): boolean {
 // ---- Stripe webhook fulfillment ----
 // Called by server.ts after signature verification. Idempotent by
 // Stripe session id: Stripe retries webhooks, and a retry must never
-// double-write a tip/boost/order or double-enqueue guaranteed play.
+// double-write a tip/boost/order or double-enqueue a boost.
 // Amounts are re-split here from the metadata amount the server itself
 // put on the checkout — the client never names a split.
 export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>): Promise<void> {
@@ -8387,12 +8387,12 @@ export const Actions = {
   }),
 
   sendBoost: defineAction({
-    description: "Boosts a track on a host's station at that host's own price: the track gets featured and guaranteed play on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, guaranteed play the same, ledger marked free, and a free boost may land on their own station. When payments are enabled the booster pays by card through Stripe checkout, and the boost is recorded when Stripe's signed webhook confirms the payment. PAID boosts are closed (White, 2026-12-30) — they run through the artist's own link now; granted free boosts still spend exactly as before.",
+    description: "Boosts a track on a host's station at that host's own price: the track gets featured up top on that station, the host keeps 90% and the platform takes 10%. A signed-in host with free signup boosts left spends one first — no charge, featured the same, ledger marked free, and a free boost may land on their own station. When payments are enabled the booster pays by card through Stripe checkout, and the boost is recorded when Stripe's signed webhook confirms the payment. PAID boosts are closed (White, 2026-12-30) — they run through the artist's own link now; granted free boosts still spend exactly as before.",
     request: z.object({
       trackId: z.number().int().positive(),
       hostArtistId: z.number().int().positive(),
       // The station the boost was bought on, when bought in a room —
-      // guaranteed play lands on that station's show. Without it the
+      // the boost lands on that station's show. Without it the
       // primary station takes it, as before stations.
       stationId: z.number().int().positive().nullable().optional(),
       boosterName: z.string().trim().min(1).max(60),
@@ -8478,7 +8478,7 @@ export const Actions = {
       if (useFreeBoost && boosterArtist) {
         // Spend one free boost, guarded on balance so two taps at once
         // can't spend the same one twice. No charge, no split — the
-        // ledger row is marked free at $0, guaranteed play the same.
+        // ledger row is marked free at $0, featured the same.
         const spent = await db
           .update(schema.artists)
           .set({ freeBoostsBalance: sql`${schema.artists.freeBoostsBalance} - 1` })
@@ -9424,8 +9424,7 @@ export const Actions = {
         if (!row) throw new Error("goLive: insert returned no rows");
         sessionId = row.id;
         // Submissions that came in while this station was offline join
-        // the new live queue in arrival order — the fairness rule still
-        // applies, so they must be played. A submission for a track that
+        // the new live queue in arrival order. A submission for a track that
         // no longer exists is dropped instead of blocking the queue.
         // 'queued' rows here are stranded from an earlier show (this
         // session just started, nothing is in its queue yet) — they
@@ -9488,7 +9487,7 @@ export const Actions = {
             .set({ status: "ended", endedAt, currentQueueItemId: null, currentStartedAt: null })
             .where(eq(schema.liveSessions.id, s.id));
           // Unplayed submissions return to the waiting list for the
-          // next show (fairness rule) instead of stranding as
+          // next show instead of stranding as
           // invisible 'queued' rows.
           await settleSessionSubmissions(db, s);
           endedSessions.push(s);
@@ -9584,9 +9583,6 @@ export const Actions = {
         const sessionRows = await db.select().from(schema.liveSessions).where(eq(schema.liveSessions.id, item.sessionId)).limit(1);
         const session = sessionRows[0];
         if (session) await requireHostOrCoHost(ctx, session.hostArtistId);
-        if (item.isSubmission === 1 && item.played !== 1) {
-          throw new Error("That song was submitted to your station — submitted songs must be played, so it can't be removed from the queue.");
-        }
         if (session && session.currentQueueItemId === item.id) {
           await db
             .update(schema.liveSessions)
@@ -9647,7 +9643,7 @@ export const Actions = {
         .where(eq(schema.liveQueueItems.sessionId, session.id))
         .orderBy(asc(schema.liveQueueItems.sortOrder), asc(schema.liveQueueItems.id));
       // Manual next honors the same order as Auto DJ: boosted tracks
-      // first (guaranteed play), then submissions (must play), then
+      // first, then submissions, then
       // the rest of the queue in order.
       const boostRows = await db.select().from(schema.boosts).where(eq(schema.boosts.hostArtistId, args.hostArtistId));
       const boostByTrack = new Map<number, number>();
@@ -9677,7 +9673,7 @@ export const Actions = {
   }),
 
   setAutoDj: defineAction({
-    description: "Turns Auto DJ on or off for a host's on-platform live session. On: the station keeps playing on its own — boosted tracks first (guaranteed play), then submissions, then the queue — while the host is away. Off: the host takes the controls back; the station stays live. The host's co-host may flip it while the host's Host Premium is live.",
+    description: "Turns Auto DJ on or off for a host's on-platform live session. On: the station keeps playing on its own — boosted tracks first, then submissions, then the queue — while the host is away. Off: the host takes the controls back; the station stays live. The host's co-host may flip it while the host's Host Premium is live.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       enabled: z.boolean(),
@@ -10098,7 +10094,7 @@ export const Actions = {
   }),
 
   submitTrackToLive: defineAction({
-    description: "Submits a track to a host's queue — live on the platform, or while the host is offline when the host takes offline submissions. Live submissions land in the live session's queue; offline ones queue up and join the live queue when the host next goes live on the platform. With stationId the song goes to that station's line; without it, the host's live show or primary station, as before. Per the platform fairness rule, a submitted song must be played by the host. The host's own queue cap and per-listener daily cap are enforced here.",
+    description: "Submits a track to a host's queue — live on the platform, or while the host is offline when the host takes offline submissions. Live submissions land in the live session's queue; offline ones queue up and join the live queue when the host next goes live on the platform. With stationId the song goes to that station's line; without it, the host's live show or primary station, as before. Hosts run their own rooms and decide what plays. The host's own queue cap and per-listener daily cap are enforced here.",
     request: z.object({
       hostArtistId: z.number().int().positive(),
       trackId: z.number().int().positive(),

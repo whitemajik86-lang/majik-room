@@ -3070,7 +3070,7 @@ function LiveBadge() {
 // the room queue header, the host console and Your Station so the
 // numbers can never disagree: upNext excludes the track playing now
 // and everything already played; waitingSubmissions are the unplayed,
-// not-yet-playing submissions that carry the must-play promise.
+// not-yet-playing submissions waiting in the queue.
 function liveQueueCounts(queue: { isCurrent: boolean; played: boolean; isSubmission: boolean }[]) {
   return {
     upNext: queue.filter((q) => !q.isCurrent && !q.played).length,
@@ -3145,8 +3145,8 @@ function stationLiveState(artist: { isLive: boolean }, session: unknown): "onsit
 }
 
 // One clear state per queue item, never contradictory badges:
-// waiting submission = WAITING — MUST PLAY, playing = PLAYING NOW,
-// done = PLAYED ✓ only (the must-play promise is kept, badge retired).
+// waiting submission = WAITING, playing = PLAYING NOW,
+// done = PLAYED ✓ only.
 function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isSubmission: boolean; isColdestBoost?: boolean; submittedBy: string; boostTotalCents: number } }) {
   return (
     <>
@@ -3154,7 +3154,7 @@ function QueueStateBadges({ q }: { q: { isCurrent: boolean; played: boolean; isS
       {!q.isCurrent && q.played && <span className="max-w-full break-words  text-[11px] font-bold text-[var(--dim)]">{tr("PLAYED ✓")}</span>}
       {!q.isCurrent && !q.played && q.isSubmission && (
         <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">
-          {tr("WAITING — MUST PLAY")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
+          {tr("WAITING")}{q.submittedBy ? ` · ${q.submittedBy}` : ""}
         </span>
       )}
       {(q.isCurrent || q.played) && q.isSubmission && (
@@ -3263,8 +3263,8 @@ function PlatformRules() {
     },
     {
       icon: <Users size={20} />,
-      title: tr("Submitted songs get played"),
-      body: tr("A song submitted to a host must be played. Hosts who don't play submissions may lose their host spot. Everyone gets treated fairly."),
+      title: tr("Hosts run their own rooms"),
+      body: tr("Hosts run their own rooms — their own rules, their own prices, full control."),
     },
     {
       icon: <ShieldAlert size={20} />,
@@ -3283,8 +3283,8 @@ function PlatformRules() {
     },
     {
       icon: <Flame size={20} />,
-      title: tr("Boosts are guaranteed play"),
-      body: tr("Boost a track on a host's station and it's featured up top with guaranteed play. Not a maybe — a guarantee."),
+      title: tr("Boosts feature a track up top"),
+      body: tr("Boost a track on a host's station and it's featured up top on that station."),
     },
     {
       icon: <Swords size={20} />,
@@ -6906,7 +6906,7 @@ function ProfileView({
             const mineLive = liveSessions.flatMap((session) =>
               session.queue
                 .filter((q) => q.isSubmission && myNames.has(q.submittedBy.trim().toLowerCase()))
-                .map((q) => ({ key: `live-${session.id}-${q.id}`, hostArtistId: session.hostArtistId, trackId: q.trackId, title: q.trackTitle ?? tr("a track"), station: session.stationName || session.hostName, status: q.isCurrent ? tr("Playing now") : q.played ? tr("Played") : tr("Waiting in the live queue — must be played") })),
+                .map((q) => ({ key: `live-${session.id}-${q.id}`, hostArtistId: session.hostArtistId, trackId: q.trackId, title: q.trackTitle ?? tr("a track"), station: session.stationName || session.hostName, status: q.isCurrent ? tr("Playing now") : q.played ? tr("Played") : tr("Waiting in the live queue") })),
             );
             // One line per submission: a queued/played offline row is the
             // same submission as its live-queue item above — never list
@@ -6929,7 +6929,7 @@ function ProfileView({
                     return (
                       <li key={`offline-${sub.id}`} className="break-words text-sm">
                         <span className="font-semibold">{sub.trackTitle ?? tr("a track")}</span>{" "}
-                        <span className="text-[var(--dim)]">→ {hostArtist?.stationName || hostArtist?.name || tr("a station")} · {sub.status === "pending" ? tr("Waiting for the host's next live — must be played") : sub.status === "queued" ? tr("In the live queue — must be played") : sub.status === "played" ? tr("Played") : sub.status}</span>
+                        <span className="text-[var(--dim)]">→ {hostArtist?.stationName || hostArtist?.name || tr("a station")} · {sub.status === "pending" ? tr("Waiting for the host's next live") : sub.status === "queued" ? tr("In the live queue") : sub.status === "played" ? tr("Played") : sub.status}</span>
                       </li>
                     );
                   })}
@@ -7790,7 +7790,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
   return (
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("BECOME A HOST — HOST PREMIUM")} {premiumPrice}/MO</h3>
-      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Hosting runs through Host Premium now: your own station page and station name, a queue you curate, your own boost prices — boosts run through your own money link. The rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". If a song is submitted to a host,")} <span className="font-bold text-white">{tr("the host must play it")}</span> {tr("— refusing to play a submitted song may cause termination of being a host. Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
+      <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Hosting runs through Host Premium now: your own station page and station name, a queue you curate, your own boost prices — boosts run through your own money link. You run your room your way — your own rules, your own prices. The one rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
       <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station and artists submit songs to your queue. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <div>
@@ -8915,7 +8915,7 @@ function SubmitToHostPanel({
     return (
       <div className="mt-8 p-4">
         <h3 className="font-display text-base">{tr("SUBMIT A TRACK TO A HOST STATION")}</h3>
-        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue — the host has to play it.")}</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue.")}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {onGoSignup && (
             <button type="button" onClick={onGoSignup} className="inline-flex items-center gap-2 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -8964,7 +8964,7 @@ function SubmitToHostPanel({
       <div className="mt-8 p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
         <p className="mt-1 font-semibold">{tr("Submitted to")} {host?.stationName || host?.name}.</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{submittedOffline ? tr("It's queued for the host's next live show — and the rule on this platform is the host must play submitted songs. Tune in when they go live and listen for it.") : tr("It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.")}</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{submittedOffline ? tr("It's queued for the host's next live show. Tune in when they go live and listen for it.") : tr("It's in the live queue now. Tune in and listen for it.")}</p>
         <button type="button" onClick={() => setDone(false)} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Submit another")}</button>
       </div>
     );
@@ -9001,7 +9001,7 @@ function SubmitToHostPanel({
       <button type="submit" disabled={submitMut.isPending || !!status?.limitReached} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <ListPlus size={16} /> {submitMut.isPending ? tr("Submitting…") : hostIsLive ? tr("Submit to the live queue") : tr("Submit — plays when they go live")}
       </button>
-      <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{hostIsLive ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(". The fairness rule: a submitted song gets played — refusing may cost the host their station.")}</p>
+      <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{hostIsLive ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(".")}</p>
     </form>
   );
 }
@@ -9222,7 +9222,7 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
     <div className="mt-8">
       <h4 className="font-display text-lg">{tr("SUBMISSION RULES")}</h4>
       <p className="mt-1 max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("You decide how submissions reach your station. Turn on offline submissions and listeners can send tracks even when you're not live — they queue up and join your live queue when you go live on the platform. The fairness rule still applies: a submitted song must be played.")}</p>
+        {tr("You decide how submissions reach your station. Turn on offline submissions and listeners can send tracks even when you're not live — they queue up and join your live queue when you go live on the platform.")}</p>
       <div className="mt-3 space-y-3 p-4">
         <label className="flex cursor-pointer items-start gap-3 text-sm">
           <input
@@ -9276,17 +9276,17 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
         </button>
       </div>
       <div className="mt-4">
-          <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Submissions waiting — must play (")}{pending.length})</h5>
+          <h5 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Submissions waiting (")}{pending.length})</h5>
           {pending.length === 0 && <p className="mt-1 text-sm text-[var(--dim)]">{tr("No submissions waiting right now.")}</p>}
           <ul className="mt-2 space-y-2">
             {pending.map((s) => (
               <li key={s.key} className="px-4 py-3">
-                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>{s.isColdestBoost && <span className="word-gaps max-w-full break-words  text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}</p>
+                <p className="flex flex-wrap items-center gap-2 text-sm"><span className="min-w-0 break-words"><span className="font-semibold">{s.trackTitle ?? tr("Untitled track")}</span> <span className="text-[var(--dim)]">· {s.trackArtistName ?? ""}</span></span> <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING")}</span>{s.isColdestBoost && <span className="word-gaps max-w-full break-words  text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}</p>
                 <p className="mt-1 text-xs text-[var(--dim)]">{tr("Sent by")} {s.submittedBy || tr("a listener")}{s.createdAt ? ` · ${new Date(s.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}` : ""}{s.live ? tr(" · in your live queue now") : ""}</p>
               </li>
             ))}
           </ul>
-          {pending.length > 0 && <p className="mt-2 text-xs text-[var(--dim)]">{pending.some((s) => s.live) ? tr("Live ones are in your queue now and must be played. Offline ones join the queue when you go live.") : tr("They join your live queue in order the next time you go live on the platform.")}</p>}
+          {pending.length > 0 && <p className="mt-2 text-xs text-[var(--dim)]">{pending.some((s) => s.live) ? tr("Live ones are in your queue now. Offline ones join the queue when you go live.") : tr("They join your live queue in order the next time you go live on the platform.")}</p>}
         </div>
     </div>
   );
@@ -9314,7 +9314,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
       {/* No "Free boosts left" line here (White, 2026-12-21): the
           host plan card directly below (BecomeHostForm) already
           states the balance — it was said twice in this intro. */}
-      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top with guaranteed play — boosts run through your own money link, set in your profile tools.")}</p>
+      <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Run it live from here, set your own boost prices and submission rules, and watch the boosts land. A boost puts a track on your station featured up top — boosts run through your own money link, set in your profile tools.")}</p>
       <BecomeHostForm artist={artist} hostPlan={data.hostPlan} subscriptions={data.hostSubscriptions} freeGrant={freeGrant} giftGrant={giftGrant} viewerEmail={viewerEmail} freeBoostsBalance={data.viewer?.freeBoostsBalance ?? 0} hostPremiumPriceCents={data.premiumPlans.hostPremium.priceCents} />
       <GoLivePanel surface="profile" ownerArtistId={artist.id} artists={data.artists} stations={data.stations} sessions={data.liveSessions} songRequests={data.songRequests} tracks={data.tracks} offlineSubmissions={data.offlineSubmissions} />
       <SubmissionSettingsSection artist={artist} offlineSubmissions={data.offlineSubmissions} sessions={data.liveSessions} />
@@ -9329,7 +9329,7 @@ function HostSection({ data, artist, onGoLive, viewerEmail }: { data: Platform; 
                   <p className="text-sm"><span className="font-bold">{boost.boosterName}</span> {tr("boosted")} <span className="font-semibold">{boost.trackTitle ?? tr("a track")}</span></p>
                   <span className="font-display shrink-0 text-[var(--accent)]">{boost.paymentStatus === "free" ? tr("FREE") : money(boost.amountCents)}</span>
                 </div>
-                <p className="mt-1 text-xs text-[var(--dim)]">{boost.paymentStatus === "free" ? <>{boost.tierName} {tr("tier · Free host boost · Guaranteed play on the station")}</> : <>{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Guaranteed play on the station")}</>}</p>
+                <p className="mt-1 text-xs text-[var(--dim)]">{boost.paymentStatus === "free" ? <>{boost.tierName} {tr("tier · Free host boost · Featured on the station")}</> : <>{boost.tierName} {tr("tier · You get")} {money(boost.hostShareCents)} ({data.boostSplit.hostPercent}{tr("%) · Platform gets")} {money(boost.platformFeeCents)} ({data.boostSplit.platformPercent}{tr("%) · Featured on the station")}</>}</p>
                 {boost.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{boost.message}”</p>}
                 <p className="mt-1 text-xs text-[var(--dim)]">{new Date(boost.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}</p>
               </li>
@@ -10369,7 +10369,7 @@ function HostBoostPricingManager({
                       value={tier.blurb}
                       maxLength={160}
                       onChange={(e) => { setSavedMsg(""); setDraft((prev) => prev.map((t, i) => (i === idx ? { ...t, blurb: e.target.value } : t))); }}
-                      placeholder={tr("Featured + guaranteed play")}
+                      placeholder={tr("Featured up top on the station")}
                       className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
                     />
                   </div>
@@ -10383,7 +10383,7 @@ function HostBoostPricingManager({
           <button
             type="button"
             disabled={draft.length >= 8}
-            onClick={() => setDraft((prev) => [...prev, { name: "", priceDollars: "10", blurb: "Featured on the station + guaranteed play" }])}
+            onClick={() => setDraft((prev) => [...prev, { name: "", priceDollars: "10", blurb: "Featured on the station" }])}
             className="inline-flex items-center gap-1 px-3 py-2 text-sm font-semibold disabled:opacity-40"
           >
             <Plus size={15} />  {tr("Add tier")} {draft.length >= 8 ? tr("(max 8)") : ""}
@@ -10719,7 +10719,7 @@ function LiveTab({
       {myStation && (
         <div className="mt-6">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">
-            {tr("Submissions waiting — must play (")}{myWaitingSubmissions.length})
+            {tr("Submissions waiting (")}{myWaitingSubmissions.length})
           </p>
           {myWaitingSubmissions.length === 0 && <p className="mt-1 text-sm text-[var(--dim)]">{tr("No submissions waiting right now.")}</p>}
           <ul className="mt-1 space-y-1">
@@ -10727,7 +10727,7 @@ function LiveTab({
               <li key={sub.key} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 break-words"><span className="font-semibold">{sub.trackTitle ?? tr("Untitled track")}</span>
                 <span className="text-[var(--dim)]"> · {sub.trackArtistName ?? ""}</span></span>
-                <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING — MUST PLAY")}</span>
+                <span className="max-w-full break-words  text-[11px] font-bold leading-snug text-[var(--accent)]">{tr("WAITING")}</span>
                 {sub.isColdestBoost && <span className="word-gaps max-w-full break-words  text-[11px] font-bold leading-snug text-[#8fd0ff]">{tr("COLDEST OF THE WEEK — SHOW LOVE")}</span>}
               </li>
             ))}
@@ -10806,7 +10806,7 @@ function LiveTab({
 
       <HowItWorks lead={tr("Hosts run live stations here or on their own stream — tune in, chat, submit a track, or request a song.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
-        {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span> {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue, and the fairness rule says the host must play it. Hosts can also take submissions while they're offline — those queue up for their next live show, and the fairness rule still applies. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span> {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
+        {tr("Hosts run their station live two ways:")} <span className="font-bold text-white">{tr("right here on the platform")}</span> {tr("— the host works a queue, you tune in and hear what's playing now, live chat runs beside it — or")} <span className="font-bold text-white">{tr("out on Twitch, TikTok or YouTube")}</span>{tr(", with the watch links on their station page. Stations live here show")} <span className="font-bold text-white">{tr("ACCEPTING SUBMISSIONS")}</span>{tr(": send a track into the live queue. Hosts can also take submissions while they're offline — those queue up for their next live show. Just listening? Hit")} <span className="font-bold text-white">{tr("Request a song")}</span> {tr("on any live station — pick a track on the platform or name any song you want to hear, add a shoutout if you want, and it lands on the host's request board.")}</p>
       </HowItWorks>
       <PlayerClearance />
     </section>
@@ -10930,7 +10930,7 @@ function RequestSongForm({
       <button type="submit" disabled={requestMut.isPending || (mode === "track" && tracks.length === 0)} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <Disc3 size={16} /> {requestMut.isPending ? tr("Sending…") : tr("Send the request")}
       </button>
-      <p className="text-xs text-[var(--dim)]">{tr("Requests go to the host's request board — different from submitting your own track. The host works the board live; a request is an ask from a listener, not a guaranteed play.")}</p>
+      <p className="text-xs text-[var(--dim)]">{tr("Requests go to the host's request board — different from submitting your own track. The host works the board live; a request is an ask from a listener, not a promise.")}</p>
     </form>
   );
 }
@@ -11064,7 +11064,7 @@ function SubmitToLiveForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (viewerArtistId == null) { setError(tr("Log in as an artist to send one of your tracks to this station's queue — the host has to play it.")); return; }
+    if (viewerArtistId == null) { setError(tr("Log in as an artist to send one of your tracks to this station's queue.")); return; }
     if (!trackId) { setError(tr("Pick one of your tracks to submit.")); return; }
     if (limit?.limitReached) { setError(limit.limitReason ?? "This station isn't taking submissions right now."); return; }
     setError("");
@@ -11076,7 +11076,7 @@ function SubmitToLiveForm({
       <div className="mt-3 p-4 text-center">
         <Check size={26} className="mx-auto text-[var(--accent)]" />
         <p className="mt-1 font-semibold">{tr("Submitted to")} {stationLabel}.</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{liveNow ? tr("It's in the live queue now — and the rule on this platform is the host must play submitted songs. Tune in and listen for it.") : tr("It's queued for the host's next live show — and the rule on this platform is the host must play submitted songs. Tune in when they go live and listen for it.")}</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-[var(--dim)]">{liveNow ? tr("It's in the live queue now. Tune in and listen for it.") : tr("It's queued for the host's next live show. Tune in when they go live and listen for it.")}</p>
         <button type="button" onClick={onDone} className="mt-3 px-4 py-2 text-sm font-semibold">{tr("Done")}</button>
       </div>
     );
@@ -11088,7 +11088,7 @@ function SubmitToLiveForm({
     return (
       <div className="mt-3 p-4">
         <p className="text-sm font-semibold">{tr("Submit a track to")} {stationLabel}{liveNow ? tr(" — live now") : tr(" — offline, plays when they go live")}</p>
-        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue — the host has to play it.")}</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">{tr("Log in as an artist to send one of your tracks to this station's queue.")}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {onGoSignup && (
             <button type="button" onClick={onGoSignup} className="inline-flex items-center gap-2 px-4 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -11134,7 +11134,7 @@ function SubmitToLiveForm({
       <button type="submit" disabled={submitMut.isPending || ownPublicTracks.length === 0 || !!limit?.limitReached} className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
         <ListPlus size={16} /> {submitMut.isPending ? tr("Submitting…") : liveNow ? tr("Submit to the live queue") : tr("Submit — plays when they go live")}
       </button>
-      <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{liveNow ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(". The fairness rule: a submitted song gets played — refusing may cost the host their station.")}</p>
+      <p className="text-xs text-[var(--dim)]">{tr("Submissions land in the host's queue in order")}{liveNow ? tr(" — live now") : tr(" — offline ones join the live queue when the host goes live")}{tr(".")}</p>
     </form>
   );
 }
@@ -12039,11 +12039,11 @@ function LiveRoom({
           badge={
             <span className="max-w-full break-words  text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
               {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
-              {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}
+              {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING")}</>}
             </span>
           }
         >
-          {session.autoDj && (() => { const roomHost = artists.find((a) => a.id === session.hostArtistId); const roomFillOn = !roomHost || roomHost.isFounder || roomHost.autoDjFillQueue; return (<p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {roomFillOn ? tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. It runs on the server, so the station keeps playing even with no browser open.") : tr("— guaranteed play — then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.")}</p>); })()}
+          {session.autoDj && (() => { const roomHost = artists.find((a) => a.id === session.hostArtistId); const roomFillOn = !roomHost || roomHost.isFounder || roomHost.autoDjFillQueue; return (<p className="text-xs text-[var(--dim)]">{tr("Auto DJ is running this queue:")} <span className="font-semibold text-[#d8d8dc]">{tr("boosted tracks play first")}</span> {roomFillOn ? tr("— then submissions, then the rest in order. When the queue runs out it pulls in more music and starts over. It runs on the server, so the station keeps playing even with no browser open.") : tr("— then submissions, then the rest in order. When the queue runs out, it stops there — this host runs their own queue. It runs on the server, so the station plays on its own with no browser open.")}</p>); })()}
           {session.queue.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">{tr("Nothing queued yet — submit a track and get it in line.")}</p>}
           <ul className="mt-2 space-y-1.5">
             {session.queue.filter((q) => !q.isCurrent && !q.played).map((q) => (
@@ -12608,7 +12608,7 @@ function GoLivePanel({
                     <SkipForward size={15} /> {nowPlaying ? tr("Next track") : tr("Start the queue")}
                   </button>
                 </div>
-                <p className="mt-2 text-xs text-[#f0d4d8]">{tr("Fairness rule runs live too: a track marked SUBMISSION was sent in by a listener — it gets played, same as any submission to your station.")}{session.autoDj ? tr(" With Auto DJ on, the Next button still works — it just hands the controls back to Auto DJ when the track you picked ends.") : ""}</p>
+                <p className="mt-2 text-xs text-[#f0d4d8]">{tr("A track marked SUBMISSION was sent in by a listener to your station.")}{session.autoDj ? tr(" With Auto DJ on, the Next button still works — it just hands the controls back to Auto DJ when the track you picked ends.") : ""}</p>
               </LiveSection>
 
               {/* One live chat only: it lives in the tuned-in room above,
@@ -12627,13 +12627,13 @@ function GoLivePanel({
                 {session.autoDj ? (
                   <>
                     <p className="mt-1 text-sm text-[#e8d9cf]">
-                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {(!host || host.isFounder || host.autoDjFillQueue) ? tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.") : tr("(they paid for guaranteed play), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.")}</p>
+                      {tr("Auto DJ has the controls. It works through your queue on its own —")} <span className="font-bold text-white">{tr("boosted tracks first")}</span> {(!host || host.isFounder || host.autoDjFillQueue) ? tr("(boosted to the front), then submissions, then the rest in order — and when the queue runs out it pulls in more music and starts over. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.") : tr("(boosted to the front), then submissions, then the rest in order — and when the queue runs out, it stops there. Queue fill is off, so Auto DJ won't pull in more music. Auto DJ runs on the server — close everything and the station still moves track to track on its own. Listeners can tune in, chat and request songs the whole time.")}</p>
                     {(() => {
                       const upNext = session.queue
                         .filter((q) => !q.isCurrent && !q.played)
                         .sort((a, b) => b.boostTotalCents - a.boostTotalCents || (b.isSubmission ? 1 : 0) - (a.isSubmission ? 1 : 0))[0];
                       return upNext ? (
-                        <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Up next when this track ends:")} <span className="font-bold text-white">{upNext.trackTitle ?? tr("a track")}</span>{upNext.boostTotalCents > 0 ? <> {tr("— boosted")} {money(upNext.boostTotalCents)}{tr(", plays first")}</> : upNext.isSubmission ? <> {tr("— a submission, must play")}</> : ""}.</p>
+                        <p className="mt-1 text-sm text-[#e8d9cf]">{tr("Up next when this track ends:")} <span className="font-bold text-white">{upNext.trackTitle ?? tr("a track")}</span>{upNext.boostTotalCents > 0 ? <> {tr("— boosted")} {money(upNext.boostTotalCents)}{tr(", plays first")}</> : upNext.isSubmission ? <> {tr("— a submission")}</> : ""}.</p>
                       ) : (
                         <p className="mt-1 text-sm text-[#e8d9cf]">{(!host || host.isFounder || host.autoDjFillQueue) ? tr("Queue's worked through — when this track ends, Auto DJ pulls in more music and keeps going.") : tr("Queue's worked through — when this track ends the station stops there. Add more to your queue, or turn queue fill on.")}</p>
                       );
@@ -12646,7 +12646,7 @@ function GoLivePanel({
                 ) : (
                   <>
                     <p className="mt-1 text-sm text-[#cfcfd4]">
-                      {tr("Stepping away? Turn Auto DJ on and your station keeps playing — boosted tracks first since those are guaranteed play, then submissions, then your queue — while listeners tune in, chat and request. It runs on the server, so your station keeps playing even with everything closed. Turn it off any time to take over live.")}</p>
+                      {tr("Stepping away? Turn Auto DJ on and your station keeps playing — boosted tracks first, then submissions, then your queue — while listeners tune in, chat and request. It runs on the server, so your station keeps playing even with everything closed. Turn it off any time to take over live.")}</p>
                     <button type="button" onClick={() => { setError(""); autoDjMut.mutate(true); }} disabled={autoDjMut.isPending} className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
                       <Bot size={15} /> {autoDjMut.isPending ? tr("Turning on…") : tr("Turn on Auto DJ")}
                     </button>
@@ -12683,7 +12683,7 @@ function GoLivePanel({
                 badge={
                   <span className="max-w-full break-words  text-right text-[11px] font-bold leading-snug text-[var(--dim)]">
                     {liveQueueCounts(session.queue).upNext}  {tr("TO PLAY")}
-                    {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING — MUST PLAY")}</>}</span>
+                    {liveQueueCounts(session.queue).waitingSubmissions > 0 && <> · {liveQueueCounts(session.queue).waitingSubmissions}  {tr("WAITING")}</>}</span>
                 }
               >
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -12739,16 +12739,16 @@ function GoLivePanel({
               ) : undefined
             }
           >
-            <p className="text-xs text-[var(--dim)]">{tr("Listeners asking to hear a song — different from submissions of their own tracks. Play a platform track right into the room, mark one played, or pass. Requests are asks, not must-plays — but working the board keeps your listeners in the room.")}</p>
+            <p className="text-xs text-[var(--dim)]">{tr("Listeners asking to hear a song — different from submissions of their own tracks. Play a platform track right into the room, mark one played, or pass. Requests are asks, not promises — but working the board keeps your listeners in the room.")}</p>
             {host && (() => {
               // Requests and submissions must agree: an empty request
               // board never reads as nothing waiting when submissions
-              // are waiting — must play (2026-12-16 midnight check).
+              // are waiting (2026-12-16 midnight check).
               const waitingSubs = waitingSubmissionsFor(host.id, session ? [session] : [], offlineSubmissions).length;
               return waitingSubs > 0 ? (
                 <p className="mt-2 text-sm font-bold text-[var(--accent)]">
-                  {waitingSubs} {tr(waitingSubs === 1 ? "submission" : "submissions")} {tr("WAITING — MUST PLAY")}
-                  <span className="block text-xs font-semibold text-[var(--dim)]">{tr("Submissions are separate from song requests — they sit in your queue and must be played.")}</span>
+                  {waitingSubs} {tr(waitingSubs === 1 ? "submission" : "submissions")} {tr("WAITING")}
+                  <span className="block text-xs font-semibold text-[var(--dim)]">{tr("Submissions are separate from song requests — they sit in your queue.")}</span>
                 </p>
               ) : null;
             })()}
@@ -13176,7 +13176,7 @@ function BoostPanel({
   // the picker still lets the booster choose another host.
   initialHostId?: number;
   // The exact station (a host's first or second) the boost was aimed
-  // at, when it was aimed from inside a room — guaranteed play lands
+  // at, when it was aimed from inside a room — the boost lands
   // on that station's show. Picking a different host in the panel
   // drops it; the boost then lands on that host's primary station.
   initialStationId?: number | null;
@@ -13287,7 +13287,7 @@ function BoostPanel({
               <p className="mt-2 flex justify-between border-t pt-2"><span>{tr("Total boost")}</span><span className="font-bold">{money(amount)}</span></p>
             </div>
             )}
-            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{sentFreeLeft != null ? tr("The track is featured up top on the station and must be played — guaranteed play is the rule here. No charge: that was one of your free host boosts.") : tr("The track is featured up top on the host's station and the host must play it — guaranteed play is the rule here. It's recorded in {a}'s boosts.", { a: host?.name ?? "" })}</p>
+            <p className="mx-auto mt-3 max-w-xs text-sm text-[var(--dim)]">{sentFreeLeft != null ? tr("The track is featured up top on the station. No charge: that was one of your free host boosts.") : tr("The track is featured up top on the host's station. It's recorded in {a}'s boosts.", { a: host?.name ?? "" })}</p>
             <button type="button" onClick={onClose} className="mt-4 px-5 py-2 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
               {tr("Done")}</button>
           </div>
@@ -13308,9 +13308,9 @@ function BoostPanel({
                   <option key={h.id} value={h.id}>{stationLabelFor(h)}</option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("The track gets featured on this station and the host must play it.")}</p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("The track gets featured on this station.")}</p>
             </div>
-            <p className="mt-3 text-sm text-[#cfcfd4]">{tr("Boosts run through the host's own money link now — the site is just the door. Pay {a} direct and the boost lands on their station with guaranteed play.", { a: host?.name ?? "" })}</p>
+            <p className="mt-3 text-sm text-[#cfcfd4]">{tr("Boosts run through the host's own money link now — the site is just the door. Pay {a} direct and the boost lands on their station, featured up top.", { a: host?.name ?? "" })}</p>
             <PayDoor
               payUrl={host?.payUrl}
               label={<><Zap size={17} className="shrink-0" /> <span className="min-w-0 break-words">{tr("Boost on {a} — pay {b} direct", { a: host?.stationName || host?.name || "", b: host?.name || "" })}</span></>}
@@ -13329,7 +13329,7 @@ function BoostPanel({
                 ))}
               </select>
               <p className="mt-1 text-xs text-[var(--dim)]">
-                {host ? `${host.id === ownArtistId ? tr("This is your station.") : tr("Hosted by {a}.", { a: host.name })} ` : ""}{tr("The track gets featured on this station and the host must play it.")} {host?.usesCustomBoostPricing ? tr(" {a} set their own boost prices for this station.", { a: host.name }) : tr(" This station is on the platform defaults.")}
+                {host ? `${host.id === ownArtistId ? tr("This is your station.") : tr("Hosted by {a}.", { a: host.name })} ` : ""}{tr("The track gets featured on this station.")} {host?.usesCustomBoostPricing ? tr(" {a} set their own boost prices for this station.", { a: host.name }) : tr(" This station is on the platform defaults.")}
               </p>
             </div>
             <div className="mt-4">
@@ -13365,7 +13365,7 @@ function BoostPanel({
             </div>
             {useFreeBoost ? (
               <>
-                <p className="mt-3 px-3 py-2.5 text-sm font-semibold">{tr("Free host boost — no charge. Featured on the station plus guaranteed play.")}</p>
+                <p className="mt-3 px-3 py-2.5 text-sm font-semibold">{tr("Free host boost — no charge. Featured on the station.")}</p>
                 {/* The split still gets said on a free boost — with no
                     charge there are no dollars to split, so it is stated
                     plain, the same split a paid boost uses. */}
@@ -13375,7 +13375,7 @@ function BoostPanel({
             <div aria-label={tr("Boost split")} className="mt-3 px-3 py-2.5 text-sm">
               <p className="flex justify-between"><span className="text-[var(--dim)]">{host?.name} {tr("keeps (")}{hostPercent}%)</span><span className="font-bold">{money(hostShareCents)}</span></p>
               <p className="mt-1 flex justify-between"><span className="text-[var(--dim)]">{tr("Platform takes (")}{platformPercent}%)</span><span className="font-bold">{money(platformFeeCents)}</span></p>
-              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Featured on the station plus guaranteed play.")}</p>
+              <p className="mt-1 text-xs text-[var(--dim)]">{tr("Featured on the station.")}</p>
             </div>
             )}
             {error && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{error}</p>}

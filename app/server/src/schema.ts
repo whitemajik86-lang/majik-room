@@ -725,8 +725,7 @@ export const liveQueueItems = sqliteTable("live_queue_items", {
 // Tracks submitted to a host while the host is offline (the host opted in
 // via `accept_offline_submissions`). 'pending' = waiting for the host's
 // next on-platform live show; 'queued' = moved into that live session's
-// queue, where the host's fairness rule (a submitted song must be played)
-// takes over. A submission for a track that no longer exists is dropped
+// queue. A submission for a track that no longer exists is dropped
 // when the host goes live instead of blocking the queue.
 export const offlineSubmissions = sqliteTable("offline_submissions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
