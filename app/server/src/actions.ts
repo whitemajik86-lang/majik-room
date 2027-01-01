@@ -1021,6 +1021,29 @@ const houseReportOut = z.object({
   createdAt: z.string(),
 });
 
+// House Blog (White, 2027-01-01): one comment on a blog post,
+// and one post carrying its comments, its love/dislike counts and
+// THIS viewer's own reaction. Posts only ever fill in for viewers
+// allowed inside the house (host, member, founder) — a stranger's
+// getHouse returns an empty posts list, always.
+const housePostCommentOut = z.object({
+  id: z.number(),
+  authorArtistId: z.number().nullable(),
+  authorName: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+
+const housePostOut = z.object({
+  id: z.number(),
+  body: z.string(),
+  createdAt: z.string(),
+  comments: z.array(housePostCommentOut),
+  loveCount: z.number(),
+  dislikeCount: z.number(),
+  myReaction: z.enum(["love", "dislike"]).nullable(),
+});
+
 const houseOut = z.object({
   houseArtistId: z.number(),
   houseName: z.string(),
@@ -1032,6 +1055,12 @@ const houseOut = z.object({
   pitch: z.string(),
   welcome: z.string(),
   accent: z.string().nullable(),
+  // House Blog dressing — public like the pitch and the welcome:
+  // everyone who can see the door sees how the blog is dressed.
+  // The posts themselves stay members-only (see housePostOut).
+  blogAccent: z.string().nullable(),
+  blogTitle: z.string(),
+  posts: z.array(housePostOut),
   hostPayUrl: z.string().nullable(),
   // The founder's pay link — the $3 door fee runs through it. Only
   // the house's own host needs it (the unlock door); everyone else
@@ -7006,6 +7035,13 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
 const HOUSE_DOOR_FEE_CENTS = 300;
 const HOUSE_MAX_PRICE_CENTS = 20000;
 const HOUSE_MESSAGE_LIMIT = 50;
+// House Blog (White, 2027-01-01): how much of the blog one
+// getHouse carries — the latest posts, and each post's latest
+// comments. A blog post runs longer than a chat line, so it gets
+// its own body cap; comments match the Community Room's.
+const HOUSE_POST_LIMIT = 20;
+const HOUSE_POST_COMMENT_LIMIT = 20;
+const HOUSE_POST_BODY_MAX_CHARS = 2000;
 
 // Who is looking at a house, resolved once for every house action:
 // the host themselves, the founder, a signed-in member (by artist
@@ -8911,7 +8947,7 @@ export const Actions = {
   }),
 
   getHouse: defineAction({
-    description: "Returns one host's My House detail (White, 2027-01-01). Everyone sees the public half — pitch, welcome, price, member count, the doors. The member list and the chatroom (latest 50 messages) come back only for the host, a member, or the founder; the House Watchdog reports ride along for the founder alone.",
+    description: "Returns one host's My House detail (White, 2027-01-01). Everyone sees the public half — pitch, welcome, price, member count, the doors, and how the house blog is dressed (its title and accent). The member list, the chatroom (latest 50 messages) and the House Blog posts come back only for the host, a member, or the founder; the House Watchdog reports ride along for the founder alone.",
     request: z.object({
       houseArtistId: z.number().int().positive(),
       memberName: z.string().trim().max(60).default(""),
@@ -8942,6 +8978,70 @@ export const Actions = {
           body: m.body,
           createdAt: m.createdAt.toISOString(),
         }));
+      }
+      // House Blog: the latest posts ride along for the same
+      // viewers who can step inside (host, member, founder) —
+      // never for anyone else. Each post carries its latest
+      // comments, its love/dislike counts and this viewer's own
+      // reaction, so the blog renders in one read.
+      let posts: z.infer<typeof housePostOut>[] = [];
+      if (canChat && host.houseOpen === 1) {
+        const postRows = await db
+          .select()
+          .from(schema.housePosts)
+          .where(eq(schema.housePosts.houseArtistId, args.houseArtistId))
+          .orderBy(desc(schema.housePosts.id))
+          .limit(HOUSE_POST_LIMIT);
+        if (postRows.length > 0) {
+          const postIds = postRows.map((p) => p.id);
+          const commentRows = await db
+            .select()
+            .from(schema.housePostComments)
+            .where(inArray(schema.housePostComments.postId, postIds))
+            .orderBy(desc(schema.housePostComments.id));
+          const reactionRows = await db
+            .select()
+            .from(schema.housePostReactions)
+            .where(inArray(schema.housePostReactions.postId, postIds));
+          // The viewer's own reaction identity: a signed-in
+          // viewer matches on their artist id (and their artist
+          // name); a listener member matches on the name they
+          // joined under — the same two legs the reactions are
+          // written with in reactHousePost.
+          const viewerArtistId = ctx.user?.artistId ?? null;
+          let viewerName = access.memberRow?.memberName ?? "";
+          if (viewerArtistId != null) {
+            const viewerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, viewerArtistId)).limit(1);
+            viewerName = viewerRows[0]?.name ?? ctx.user?.displayName ?? viewerName;
+          }
+          const isMine = (r: typeof schema.housePostReactions.$inferSelect) =>
+            (viewerArtistId != null && r.reactorArtistId === viewerArtistId) ||
+            (viewerName.trim() !== "" && r.reactorName.trim().toLowerCase() === viewerName.trim().toLowerCase());
+          posts = postRows.map((p) => {
+            const postComments = commentRows
+              .filter((c) => c.postId === p.id)
+              .slice(0, HOUSE_POST_COMMENT_LIMIT)
+              .reverse()
+              .map((c) => ({
+                id: c.id,
+                authorArtistId: c.authorArtistId ?? null,
+                authorName: c.authorName,
+                body: c.body,
+                createdAt: c.createdAt.toISOString(),
+              }));
+            const postReactions = reactionRows.filter((r) => r.postId === p.id);
+            const mine = postReactions.find(isMine);
+            return {
+              id: p.id,
+              body: p.body,
+              createdAt: p.createdAt.toISOString(),
+              comments: postComments,
+              loveCount: postReactions.filter((r) => r.kind === "love").length,
+              dislikeCount: postReactions.filter((r) => r.kind === "dislike").length,
+              myReaction: mine ? (mine.kind as "love" | "dislike") : null,
+            };
+          });
+        }
       }
       let reports: z.infer<typeof houseReportOut>[] = [];
       if (access.isFounder) {
@@ -8990,6 +9090,9 @@ export const Actions = {
         pitch: host.housePitch ?? "",
         welcome: host.houseWelcome ?? "",
         accent: host.houseAccent ?? null,
+        blogAccent: host.blogAccent ?? null,
+        blogTitle: host.blogTitle ?? "",
+        posts,
         hostPayUrl: host.payUrl ?? null,
         founderPayUrl,
         memberCount: memberRows.length,
@@ -9096,6 +9199,182 @@ export const Actions = {
       if (!row) throw new Error("reportHouseMessage: insert returned no rows");
       ctx.invalidateQueries();
       return { id: row.id };
+    },
+  }),
+
+  createHousePost: defineAction({
+    description: "Posts one entry on the host's own House Blog (White, 2027-01-01). Host-only — the blog is the host's wall — and the house must be open first.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      body: z.string().trim().min(1).max(HOUSE_POST_BODY_MAX_CHARS),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args): Promise<{ id: number }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts have a house blog — become a host first.");
+      if (host.houseOpen !== 1) throw new Error("Open your house first — the blog lives inside it.");
+      const [row] = await db
+        .insert(schema.housePosts)
+        .values({ houseArtistId: args.hostArtistId, body: args.body })
+        .returning();
+      if (!row) throw new Error("createHousePost: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteHousePost: defineAction({
+    description: "Takes one House Blog post down, with its comments and reactions (White, 2027-01-01). Only the house's own host or the founder can take a post down.",
+    request: z.object({
+      postId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const postRows = await db.select().from(schema.housePosts).where(eq(schema.housePosts.id, args.postId)).limit(1);
+      const post = postRows[0];
+      if (!post) throw new Error("That post doesn't exist anymore.");
+      const viewerArtistId = ctx.user?.artistId ?? null;
+      if (viewerArtistId == null) throw new Error("Sign in first — blog posts come down by their host or the founder.");
+      let allowed = viewerArtistId === post.houseArtistId;
+      if (!allowed) {
+        const viewerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, viewerArtistId)).limit(1);
+        allowed = viewerRows[0]?.isFounder === 1;
+      }
+      if (!allowed) throw new Error("Only the house's host or the founder can take a blog post down.");
+      await db.delete(schema.housePostComments).where(eq(schema.housePostComments.postId, args.postId));
+      await db.delete(schema.housePostReactions).where(eq(schema.housePostReactions.postId, args.postId));
+      await db.delete(schema.housePosts).where(eq(schema.housePosts.id, args.postId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  commentHousePost: defineAction({
+    description: "Comments on one House Blog post (White, 2027-01-01). Only the house's own people can comment — the host, the house's members and the founder, the same rule as the house chatroom; everyone else is refused server-side.",
+    request: z.object({
+      houseArtistId: z.number().int().positive(),
+      postId: z.number().int().positive(),
+      body: z.string().trim().min(1).max(COMMUNITY_MAX_BODY_CHARS),
+      memberName: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args): Promise<{ id: number }> {
+      const db = ctx.db<typeof schema>();
+      const access = await houseAccess(db, ctx, args.houseArtistId, args.memberName);
+      if (access.host.houseOpen !== 1) throw new Error("That house isn't open yet.");
+      const canEnter = access.isHost || access.isFounder || access.isMember;
+      if (!canEnter) throw new Error("The house blog is for the house's members — join the house to step inside.");
+      const postRows = await db.select().from(schema.housePosts).where(eq(schema.housePosts.id, args.postId)).limit(1);
+      const post = postRows[0];
+      if (!post || post.houseArtistId !== args.houseArtistId) throw new Error("That post doesn't exist anymore.");
+      // The name on the comment: signed-in members comment under
+      // their artist name; a listener member comments under the
+      // name they joined with — same as the house chatroom.
+      let authorArtistId: number | null = null;
+      let authorName = "";
+      if (ctx.user?.artistId != null) {
+        authorArtistId = ctx.user.artistId;
+        const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, authorArtistId)).limit(1);
+        authorName = rows[0]?.name ?? ctx.user.displayName;
+      } else {
+        authorName = access.memberRow?.memberName ?? "";
+        if (authorName === "") throw new Error("Tell us your name first — house comments carry a name.");
+      }
+      const [row] = await db
+        .insert(schema.housePostComments)
+        .values({ postId: args.postId, authorArtistId, authorName, body: args.body })
+        .returning();
+      if (!row) throw new Error("commentHousePost: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  reactHousePost: defineAction({
+    description: "Loves or dislikes one House Blog post (White, 2027-01-01). House members only (host, members, founder — the houseAccess rule). One reaction per person per post: tapping the same kind again takes it back, tapping the other kind switches it — the reactToTrack rule.",
+    request: z.object({
+      houseArtistId: z.number().int().positive(),
+      postId: z.number().int().positive(),
+      kind: z.enum(["love", "dislike"]),
+      memberName: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ ok: z.boolean(), kind: z.string(), active: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; kind: string; active: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const access = await houseAccess(db, ctx, args.houseArtistId, args.memberName);
+      if (access.host.houseOpen !== 1) throw new Error("That house isn't open yet.");
+      const canEnter = access.isHost || access.isFounder || access.isMember;
+      if (!canEnter) throw new Error("The house blog is for the house's members — join the house to step inside.");
+      const postRows = await db.select().from(schema.housePosts).where(eq(schema.housePosts.id, args.postId)).limit(1);
+      const post = postRows[0];
+      if (!post || post.houseArtistId !== args.houseArtistId) throw new Error("That post doesn't exist anymore.");
+      // Who is reacting: a signed-in member reacts as themselves
+      // (artist id + artist name on the row); a listener member
+      // reacts under the name they joined with.
+      let reactorArtistId: number | null = null;
+      let reactorName = "";
+      if (ctx.user?.artistId != null) {
+        reactorArtistId = ctx.user.artistId;
+        const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, reactorArtistId)).limit(1);
+        reactorName = rows[0]?.name ?? ctx.user.displayName;
+      } else {
+        reactorName = access.memberRow?.memberName ?? "";
+        if (reactorName === "") throw new Error("Tell us your name first — house reactions carry a name.");
+      }
+      const existing = await db
+        .select()
+        .from(schema.housePostReactions)
+        .where(eq(schema.housePostReactions.postId, args.postId));
+      const mine = existing.filter(
+        (r) =>
+          (reactorArtistId != null && r.reactorArtistId === reactorArtistId) ||
+          (reactorName !== "" && r.reactorName.trim().toLowerCase() === reactorName.trim().toLowerCase()),
+      );
+      const sameKind = mine.some((r) => r.kind === args.kind);
+      for (const r of mine) {
+        await db.delete(schema.housePostReactions).where(eq(schema.housePostReactions.id, r.id));
+      }
+      if (!sameKind) {
+        await db.insert(schema.housePostReactions).values({
+          postId: args.postId,
+          reactorArtistId,
+          reactorName,
+          kind: args.kind,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, kind: args.kind, active: !sameKind };
+    },
+  }),
+
+  updateBlogStyle: defineAction({
+    description: "Lets a host dress their House Blog separately from the house: the heading over the blog and the blog's accent color (White, 2027-01-01). Owner-only, and the house must be open first.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      title: z.string().trim().max(80),
+      accent: z.string().trim().max(20).nullable(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts have a house blog to dress — become a host first.");
+      if (host.houseOpen !== 1) throw new Error("Open your house first — the blog lives inside it.");
+      const accent = args.accent && /^#[0-9a-fA-F]{6}$/.test(args.accent) ? args.accent : null;
+      await db
+        .update(schema.artists)
+        .set({ blogTitle: args.title, blogAccent: accent })
+        .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 

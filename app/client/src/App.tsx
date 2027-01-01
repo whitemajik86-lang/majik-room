@@ -69,6 +69,7 @@ Swords,
 Download,
 Package,
 ThumbsUp,
+ThumbsDown,
 Trash2,
 TrendingUp,
 Trophy,
@@ -6329,6 +6330,11 @@ function ProfileView({
     { id: "shop", label: tr("Shop"), icon: <ShoppingBag size={16} /> },
     { id: "about", label: tr("About"), icon: <User size={16} /> },
     { id: "photos", label: tr("Photos"), icon: <Camera size={16} />, badge: artist.photos.length, badgeLabel: countLabel(artist.photos.length, "{a} picture", "{a} pictures") },
+    // Reel Shelf (moved here by White, 2027-01-01): an artist's
+    // reels live under their own Reel Shelf tab, never under
+    // Photos. The tab stands for every viewer — the shelf is a
+    // display surface; the owner's plan tools ride inside it.
+    { id: "shelf", label: tr("Reel Shelf"), icon: <Video size={16} /> },
     { id: "trophies", label: tr("Trophies"), icon: <Trophy size={16} />, badge: artist.badges.length + artist.crowns.length, badgeLabel: tr("{a} earned", { a: artist.badges.length + artist.crowns.length }) },
     { id: "charts", label: tr("Charts"), icon: <TrendingUp size={16} /> },
   ];
@@ -6393,7 +6399,6 @@ function ProfileView({
       { id: "editsongs", label: tr("Edit Songs"), icon: <Pencil size={16} />, owner: true },
       { id: "tips", label: tr("Tips"), icon: <BadgeDollarSign size={16} />, owner: true },
       { id: "stats", label: tr("Stats"), icon: <BarChart3 size={16} />, owner: true },
-      { id: "shelf", label: tr("Reel Shelf"), icon: <Video size={16} />, owner: true },
       { id: "host", label: tr("Host"), icon: <RadioTower size={16} />, owner: true },
       { id: "pimp", label: pimpTabLabel, icon: <Sparkles size={16} />, owner: true },
     );
@@ -6813,8 +6818,6 @@ function ProfileView({
         <div className="mt-4">
           <h3 className="font-display text-lg">{tr("PHOTOS")}</h3>
           <ArtistGallery artist={artist} isOwner={isOwnProfile} />
-          <h3 className="font-display mt-8 text-lg">{tr("REELS")}</h3>
-          <ArtistReels artist={artist} data={data} isOwner={isOwnProfile} />
         </div>
       )}
 
@@ -7026,10 +7029,18 @@ function ProfileView({
         </div>
       )}
 
-      {activeTab === "shelf" && isOwnProfile && (
-        <>
-          <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewer?.email} />
-        </>
+      {activeTab === "shelf" && (
+        <div className="mt-4">
+          <h3 className="font-display text-lg">{tr("REEL SHELF")}</h3>
+          {/* The owner's shelf plan tools stay owner-only; the
+              reels themselves are the shelf's display, open to
+              every viewer (White, 2027-01-01: reels live here,
+              not under Photos). */}
+          {isOwnProfile && (
+            <ReelShelfForm artist={artist} shelfPlan={data.reelShelfPlan} subscriptions={data.reelSubscriptions} viewerEmail={viewer?.email} />
+          )}
+          <ArtistReels artist={artist} data={data} isOwner={isOwnProfile} />
+        </div>
       )}
 
       {activeTab === "host" && isOwnProfile && (
@@ -8851,7 +8862,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions }: { artist: Artist; s
     return (
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("YOUR REEL SHELF — YOURS, FREE")}</h3>
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on — free for the founder, no signup and no charge, ever. Your {a} reel slots are open: post reels from the Photos tab on your profile.", { a: shelfPlan.slots })}</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on — free for the founder, no signup and no charge, ever. Your {a} reel slots are open: post reels right here on your Reel Shelf tab.", { a: shelfPlan.slots })}</p>
       </div>
     );
   }
@@ -8860,7 +8871,7 @@ function ReelShelfForm({ artist, shelfPlan, subscriptions }: { artist: Artist; s
     return (
       <div className="mt-4 p-4">
         <h3 className="font-display text-base">{tr("YOUR REEL SHELF —")} {price}/MO</h3>
-        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on the")} {price}/month plan — {liveSub.status === "pending_stripe" ? tr("pending, starts charging when Stripe connects") : liveSub.status}{tr(".")} {liveSub.reelCount > 0 ? tr("{a} of {b} reel slots filled.", { a: liveSub.reelCount, b: shelfPlan.slots }) : tr("No reels up yet — post them from the Photos tab on your profile.")}</p>
+        <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Your shelf is on the")} {price}/month plan — {liveSub.status === "pending_stripe" ? tr("pending, starts charging when Stripe connects") : liveSub.status}{tr(".")} {liveSub.reelCount > 0 ? tr("{a} of {b} reel slots filled.", { a: liveSub.reelCount, b: shelfPlan.slots }) : tr("No reels up yet — post them right here on your Reel Shelf tab.")}</p>
         <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Cancel anytime — your reels come down while the shelf is off and come back when you renew. Your songs, your profile and any host plan are never touched.")}</p>
         {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
         {confirmCancelId === liveSub.id ? (
@@ -9498,6 +9509,8 @@ function MyHouseSection({
     setPitch(house.pitch);
     setWelcome(house.welcome);
     setAccent(house.accent ?? "");
+    setBlogTitle(house.blogTitle);
+    setBlogAccent(house.blogAccent ?? "");
   }, [house, artist.id]);
   const dressMut = useMutation({
     mutationFn: () =>
@@ -9541,11 +9554,64 @@ function MyHouseSection({
     onError: (e) => setChatError(e instanceof Error ? tr(e.message) : tr("That report didn't go through.")),
   });
 
+  // House Blog: the host's composer, the per-post comment drafts,
+  // and the blog's own dressing (heading + accent), seeded from
+  // the house payload like the house dressing above. The blog
+  // wears its own accent, scoped to the blog area — the house
+  // keeps its color, the blog wears its own.
+  const [blogBody, setBlogBody] = useState("");
+  const [blogError, setBlogError] = useState("");
+  const blogPostMut = useMutation({
+    mutationFn: () => api.createHousePost({ hostArtistId: artist.id, body: blogBody.trim() }),
+    onSuccess: () => { setBlogBody(""); setBlogError(""); invalidate(); },
+    onError: (e) => setBlogError(e instanceof Error ? tr(e.message) : tr("That post didn't go through.")),
+  });
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState<number | null>(null);
+  const deletePostMut = useMutation({
+    mutationFn: (postId: number) => api.deleteHousePost({ postId }),
+    onSuccess: () => { setConfirmDeletePostId(null); setBlogError(""); invalidate(); },
+    onError: (e) => setBlogError(e instanceof Error ? tr(e.message) : tr("That post didn't come down.")),
+  });
+  const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
+  const commentMut = useMutation({
+    mutationFn: (postId: number) =>
+      api.commentHousePost({ houseArtistId: artist.id, postId, body: (commentDrafts[postId] ?? "").trim(), memberName: viewer ? "" : guestName.trim() }),
+    onSuccess: (_data, postId) => {
+      setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
+      setBlogError("");
+      invalidate();
+    },
+    onError: (e) => setBlogError(e instanceof Error ? tr(e.message) : tr("That comment didn't go through.")),
+  });
+  const reactMut = useMutation({
+    mutationFn: (args: { postId: number; kind: "love" | "dislike" }) =>
+      api.reactHousePost({ houseArtistId: artist.id, postId: args.postId, kind: args.kind, memberName: viewer ? "" : guestName.trim() }),
+    onSuccess: () => { setBlogError(""); invalidate(); },
+    onError: (e) => setBlogError(e instanceof Error ? tr(e.message) : tr("That reaction didn't land.")),
+  });
+  const [blogTitle, setBlogTitle] = useState("");
+  const [blogAccent, setBlogAccent] = useState("");
+  const [blogStyleError, setBlogStyleError] = useState("");
+  const [blogStyleSaved, setBlogStyleSaved] = useState(false);
+  const blogStyleMut = useMutation({
+    mutationFn: () =>
+      api.updateBlogStyle({
+        hostArtistId: artist.id,
+        title: blogTitle.trim(),
+        accent: blogAccent.trim() === "" ? null : blogAccent.trim(),
+      }),
+    onSuccess: () => { setBlogStyleError(""); setBlogStyleSaved(true); invalidate(); },
+    onError: (e) => setBlogStyleError(e instanceof Error ? tr(e.message) : tr("Your blog didn't save.")),
+  });
+
   const myName = viewer
     ? artists.find((a) => a.id === viewer.artistId)?.name ?? viewer.displayName
     : guestName.trim();
   const houseStyle = (house?.accent
     ? { "--accent": house.accent }
+    : undefined) as CSSProperties | undefined;
+  const blogStyle = (house?.blogAccent
+    ? { "--accent": house.blogAccent }
     : undefined) as CSSProperties | undefined;
 
   return (
@@ -9746,6 +9812,181 @@ function MyHouseSection({
 
               {!isOwner && house.isMember && (
                 <p className="mt-4 text-sm font-semibold text-[var(--accent)]">{tr("You're a member of this house.")}</p>
+              )}
+
+              {house.canChat && (
+                <div className="mt-8 max-w-2xl" style={blogStyle}>
+                  <h4 className="font-display text-base">
+                    {house.blogTitle.trim() !== "" ? house.blogTitle : tr("HOUSE BLOG")}
+                  </h4>
+
+                  {isOwner && (
+                    <div className="mt-3 space-y-6">
+                      <form
+                        onSubmit={(e) => { e.preventDefault(); if (blogBody.trim() !== "") blogPostMut.mutate(); }}
+                      >
+                        <label htmlFor="house-blog-post" className="text-sm font-medium">{tr("Write a blog post")}</label>
+                        <textarea
+                          id="house-blog-post"
+                          {...FIELDS.createHousePost.body}
+                          value={blogBody}
+                          onChange={(e) => setBlogBody(e.target.value)}
+                          placeholder={tr("Say it your way — your members are listening.")}
+                          rows={4}
+                          className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={blogPostMut.isPending || blogBody.trim() === ""}
+                          className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                        >
+                          <Send size={16} /> {blogPostMut.isPending ? tr("Posting…") : tr("Post to your blog")}
+                        </button>
+                      </form>
+
+                      <div>
+                        <h5 className="font-display text-sm">{tr("PIMP YOUR BLOG")}</h5>
+                        <div className="mt-2">
+                          <label htmlFor="house-blog-title" className="text-sm font-medium">{tr("Blog heading")}</label>
+                          <input
+                            id="house-blog-title"
+                            {...FIELDS.updateBlogStyle.title}
+                            value={blogTitle}
+                            onChange={(e) => { setBlogTitle(e.target.value); setBlogStyleSaved(false); }}
+                            placeholder={tr("The heading over your blog")}
+                            className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                          />
+                        </div>
+                        <PimpColorRow
+                          id="blog-accent"
+                          label={tr("Blog accent color")}
+                          hint={tr("Paints the buttons and headings on your blog only — your house keeps its own color.")}
+                          value={blogAccent}
+                          onChange={(next) => { setBlogAccent(next); setBlogStyleSaved(false); }}
+                        />
+                        {blogStyleError && <p role="alert" className="mt-1 text-sm text-[var(--accent)]">{blogStyleError}</p>}
+                        {blogStyleSaved && <p className="mt-1 text-sm font-semibold text-[var(--accent)]">{tr("Saved — your blog is dressed.")}</p>}
+                        <button
+                          type="button"
+                          onClick={() => blogStyleMut.mutate()}
+                          disabled={blogStyleMut.isPending}
+                          className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                        >
+                          <Check size={16} /> {blogStyleMut.isPending ? tr("Saving…") : tr("Save your blog")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {blogError && <p role="alert" className="mt-3 text-sm text-[var(--accent)]">{blogError}</p>}
+
+                  {house.posts.length === 0 ? (
+                    <p className="mt-3 text-sm text-[var(--dim)]">{isOwner ? tr("Nothing on your blog yet — write the first post above.") : tr("Nothing on the blog yet.")}</p>
+                  ) : (
+                    <ul className="mt-4 space-y-7">
+                      {house.posts.map((post) => (
+                        <li key={post.id}>
+                          <div className="flex items-baseline gap-2">
+                            <span className="shrink-0 text-[11px] text-[#9a9aa2]">
+                              {new Date(post.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
+                              {new Date(post.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}
+                            </span>
+                            {(isOwner || viewerIsFounder) &&
+                              (confirmDeletePostId === post.id ? (
+                                <span className="ml-auto flex shrink-0 flex-wrap items-center gap-x-2">
+                                  <span className="text-xs font-bold text-[#ff5a6e]">{tr("Take this post down?")}</span>
+                                  <button
+                                    type="button"
+                                    aria-label={tr("Confirm take this blog post down")}
+                                    onClick={() => deletePostMut.mutate(post.id)}
+                                    disabled={deletePostMut.isPending}
+                                    className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold text-[#ff5a6e] underline underline-offset-4 disabled:opacity-50"
+                                  >
+                                    <Check size={14} /> {tr("Yes, take it down")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeletePostId(null)}
+                                    className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-bold"
+                                  >
+                                    <X size={14} /> {tr("Keep")}
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  aria-label={tr("Take this blog post down")}
+                                  onClick={() => setConfirmDeletePostId(post.id)}
+                                  className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 px-2 text-xs font-bold text-[#ff5a6e]"
+                                >
+                                  <Trash2 size={14} /> {tr("Take down")}
+                                </button>
+                              ))}
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[#e8d9cf]">{post.body}</p>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3">
+                            <button
+                              type="button"
+                              disabled={reactMut.isPending}
+                              onClick={() => reactMut.mutate({ postId: post.id, kind: "love" })}
+                              aria-pressed={post.myReaction === "love"}
+                              className={`inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-bold disabled:opacity-50 ${post.myReaction === "love" ? "text-[var(--accent)]" : ""}`}
+                            >
+                              <Heart size={15} /> {tr("Love")} · {post.loveCount}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={reactMut.isPending}
+                              onClick={() => reactMut.mutate({ postId: post.id, kind: "dislike" })}
+                              aria-pressed={post.myReaction === "dislike"}
+                              className={`inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-bold disabled:opacity-50 ${post.myReaction === "dislike" ? "text-[var(--accent)]" : ""}`}
+                            >
+                              <ThumbsDown size={15} /> {tr("Dislike")} · {post.dislikeCount}
+                            </button>
+                          </div>
+
+                          {post.comments.length > 0 && (
+                            <ul className="mt-1 space-y-2.5">
+                              {post.comments.map((c) => (
+                                <li key={c.id}>
+                                  <div className="flex items-baseline gap-2">
+                                    <span className="min-w-0 break-words text-sm font-bold text-white">{c.authorName}</span>
+                                    <span className="shrink-0 text-[11px] text-[#9a9aa2]">
+                                      {new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
+                                      {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#e8d9cf]">{c.body}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <form
+                            className="mt-2 flex items-start gap-2"
+                            onSubmit={(e) => { e.preventDefault(); if ((commentDrafts[post.id] ?? "").trim() !== "") commentMut.mutate(post.id); }}
+                          >
+                            <input
+                              aria-label={tr("Comment on this blog post")}
+                              {...FIELDS.commentHousePost.body}
+                              value={commentDrafts[post.id] ?? ""}
+                              onChange={(e) => setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))}
+                              placeholder={tr("Comment…")}
+                              className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={commentMut.isPending || (commentDrafts[post.id] ?? "").trim() === ""}
+                              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                            >
+                              <Send size={15} /> {commentMut.isPending ? tr("Sending…") : tr("Comment")}
+                            </button>
+                          </form>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
 
               {house.canChat ? (

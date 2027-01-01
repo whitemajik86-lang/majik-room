@@ -959,6 +959,96 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "maxLength": 60
     }
   },
+  "createHousePost": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 2000
+    }
+  },
+  "deleteHousePost": {
+    "postId": {
+      "name": "postId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "commentHousePost": {
+    "houseArtistId": {
+      "name": "houseArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "postId": {
+      "name": "postId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
+    },
+    "memberName": {
+      "name": "memberName",
+      "maxLength": 60
+    }
+  },
+  "reactHousePost": {
+    "houseArtistId": {
+      "name": "houseArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "postId": {
+      "name": "postId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "kind": {
+      "name": "kind"
+    },
+    "memberName": {
+      "name": "memberName",
+      "maxLength": 60
+    }
+  },
+  "updateBlogStyle": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "maxLength": 80
+    },
+    "accent": {
+      "name": "accent",
+      "maxLength": 20
+    }
+  },
   "reportTrack": {
     "trackId": {
       "name": "trackId",

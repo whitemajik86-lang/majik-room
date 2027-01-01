@@ -463,6 +463,13 @@
       "when": 1799644800000,
       "tag": "0066_my_house",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1799731200000,
+      "tag": "0067_house_blog",
+      "breakpoints": true
     }
   ]
 }

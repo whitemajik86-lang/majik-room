@@ -81,6 +81,13 @@ export const artists = sqliteTable("artists", {
   housePitch: text("house_pitch"),
   houseWelcome: text("house_welcome"),
   houseAccent: text("house_accent"),
+  // House Blog dressing (White, 2027-01-01): the host dresses
+  // their house blog separately from the house itself — blogTitle
+  // is the heading over the blog, blogAccent paints the blog area
+  // (a Pimp My Room swatch hex). Both live on the artist row, set
+  // by the updateBlogStyle action.
+  blogAccent: text("blog_accent"),
+  blogTitle: text("blog_title"),
   // The ONE co-host this host has named (Host Premium, 2026-12-21):
   // another artist who can go live and run the queue on the host's
   // stations while the host's Host Premium is live. Never money,
@@ -1321,3 +1328,56 @@ export const houseReports = sqliteTable("house_reports", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// House Blog posts (White, 2027-01-01): inside an open house the
+// host keeps a blog — their own posts, on their own wall. Only the
+// host writes posts; the house's members, the host and the founder
+// read them (the houseAccess rule, enforced in getHouse). A post
+// never rides the public platform payload.
+export const housePosts = sqliteTable("house_posts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  houseArtistId: integer("house_artist_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Comments on House Blog posts: one row per comment. A signed-in
+// commenter carries their artist id; a listener member carries
+// only the name they joined the house under, same as house chat.
+export const housePostComments = sqliteTable("house_post_comments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  postId: integer("post_id").notNull(),
+  authorArtistId: integer("author_artist_id"),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Reactions on House Blog posts (White, 2027-01-01): love or
+// dislike, one per person per post — tapping the same kind again
+// takes it back, tapping the other kind switches it (the
+// reactToTrack rule). The unique indexes keep one reaction per
+// person per post on each identity leg, like house_members: a
+// signed-in reactor carries their artist id, a listener member
+// carries only their joined name.
+export const housePostReactions = sqliteTable(
+  "house_post_reactions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    postId: integer("post_id").notNull(),
+    reactorArtistId: integer("reactor_artist_id"),
+    reactorName: text("reactor_name").notNull().default(""),
+    kind: text("kind", { enum: ["love", "dislike"] }).notNull().default("love"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("house_post_reactions_artist_unique").on(table.postId, table.reactorArtistId),
+    uniqueIndex("house_post_reactions_name_unique").on(table.postId, table.reactorName),
+  ],
+);
