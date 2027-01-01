@@ -2599,6 +2599,16 @@ export function App() {
           />
         </div>
       )}
+      {/* Sign-up opens the front page, at the very top, so nobody has
+          to hunt for it (White, 2026-12-31 — supersedes the
+          2026-12-21 placement under the hero). Visitors only:
+          signed-in viewers never see the form. */}
+      {!authView && tab === "listen" && !viewer && (data || platform.error) && (
+        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
+          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
+        </div>
+      )}
+
       {!authView && tab === "listen" && (
         <section aria-label={tr("Welcome to The Majik Room")} className="relative overflow-hidden border-b-2 ">
           <img src={burningSkyline} alt="" className="absolute inset-0 h-full w-full object-cover" />
@@ -2634,15 +2644,6 @@ export function App() {
           <p className="mt-6 text-center text-xs font-bold uppercase leading-relaxed tracking-wide">
             {"THE PLATFORM DOESN'T MAKE YOUR MONEY. YOU PUT THE WORK IN. INVEST IN YOURSELF. BUILD YOUR EMPIRE. WE ARE THE HOUSE. WE ARE THE DOORWAY. WANT TO MAKE MONEY? MAKE YOUR OWN MAGIC."}
           </p>
-        </div>
-      )}
-
-      {/* The hero speaks first; the join form sits under it
-          (White, 2026-12-21 — the form used to open the page and
-          push the hero down). */}
-      {!authView && tab === "listen" && !viewer && (data || platform.error) && (
-        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
         </div>
       )}
 
