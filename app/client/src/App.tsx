@@ -5722,7 +5722,7 @@ function PlayerBar({
 }) {
   const shownDuration = Number.isFinite(duration) && duration > 0 ? duration : (track.durationSec ?? 0);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] pb-safe shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur" data-player-bar="true">
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#101012f7] pb-safe shadow-[0_-12px_36px_rgba(201,209,217,0.10)] backdrop-blur" data-player-bar="true">
       <div className="mx-auto max-w-5xl px-4 pt-2 sm:px-6">
         {error && <p role="alert" className="pb-1 text-sm font-semibold text-[#ff5a6e]">{error}</p>}
         <div className="flex items-center gap-2 text-[11px] text-[var(--dim)]">
@@ -7571,7 +7571,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
             {fieldErrors.genre && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.genre}</p>}
           </div>
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+            <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#c9d1d9]" />
             <span><span className="font-bold">{genre ? tr("Enter this song in {a} battles", { a: tr(genre) }) : tr("Enter this song in battles")}</span> <span className="text-[var(--dim)]">{tr("Battle of the Songs is opt-in — leave this off and the song never fights for a crown. You can turn it on later from Manage Tracks.")}</span></span>
           </label>
           <div>
@@ -7596,10 +7596,10 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
             {fieldErrors.cover && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{fieldErrors.cover}</p>}
           </div>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
+            <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#c9d1d9]" />
              {tr("Explicit lyrics")}</label>
           <label className="flex items-start gap-2 p-3 text-sm">
-            <input type="checkbox" aria-label={tr("I confirm I own this music or have the rights to upload it")} checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+            <input type="checkbox" aria-label={tr("I confirm I own this music or have the rights to upload it")} checked={rightsConfirmed} onChange={(e) => setRightsConfirmed(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#c9d1d9]" />
             <span><span className="font-bold">{tr("I own this music or have the rights to upload it.")}</span> <span className="text-[var(--dim)]">{tr("No copyrighted music — I understand uploads that aren't mine will be removed. You must check this to publish.")}</span></span>
           </label>
           {fieldErrors.rights && <p role="alert" className="text-sm font-semibold text-[#ff5a6e]">{fieldErrors.rights}</p>}
@@ -7984,10 +7984,10 @@ function PimpAssetRow({
 // The row always says what the color PAINTS, in plain words, so
 // nobody has to guess what a picker is for.
 // Every preset wears its plain color word next to its hex
-// (White, 2026-12-21) — nobody should have to read "#ff5a1f" to
-// know they're picking orange.
+// (White, 2026-12-21) — nobody should have to read "#c9d1d9" to
+// know they're picking chrome.
 const PIMP_COLOR_SWATCHES: { hex: string; name: string }[] = [
-  { hex: "#ff5a1f", name: "Majik orange" },
+  { hex: "#c9d1d9", name: "Majik chrome" },
   { hex: "#ff3b30", name: "Red" },
   { hex: "#ffcc00", name: "Gold" },
   { hex: "#34c759", name: "Green" },
@@ -8049,8 +8049,8 @@ function PimpColorRow({
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="text-xs text-[var(--dim)]">{tr("Or your own color:")}</span>
-        <input id={id} type="color" value={/^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : "#ff5a1f"} onChange={(e) => onChange(e.target.value)} className="h-10 w-12 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
-        <input aria-label={tr("{a} hex", { a: label })} value={value} onChange={(e) => onChange(e.target.value)} placeholder="#ff5a1f" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+        <input id={id} type="color" value={/^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : "#c9d1d9"} onChange={(e) => onChange(e.target.value)} className="h-10 w-12 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--bg)]" />
+        <input aria-label={tr("{a} hex", { a: label })} value={value} onChange={(e) => onChange(e.target.value)} placeholder="#c9d1d9" className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
       </div>
     </div>
   );
@@ -9138,13 +9138,13 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
           onClick={() => openMedia([{ kind: "image", src: artist.pimpProfile!.tipPhotoUrl!, label: tr("{a}'s tip photo", { a: artist.name }), targetType: "photo", targetKey: `artist:${artist.id}:tip`, ownerArtistId: artist.id }])}
           className="mt-3 block w-full cursor-pointer"
         >
-          <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="max-h-56 w-full rounded-[var(--radius)] object-cover" />
+          <img src={artist.pimpProfile.tipPhotoUrl} alt="" className="max-h-32 w-full rounded-[var(--radius)] object-cover" />
         </button>
       )}
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 px-4 py-3 text-sm">
-        <span><span className="font-display text-lg">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("Tipped total")}</span></span>
-        <span><span className="font-display text-lg text-[var(--accent)]">{money(kept)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("You keep (")}{tipSplit.artistPercent}%)</span></span>
-        <span><span className="font-display text-lg">{mine.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{pluralNoun(mine.length, "Tip", "Tips")}</span></span>
+        <span><span className="font-display text-base">{money(gross)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("Tipped total")}</span></span>
+        <span><span className="font-display text-base text-[var(--accent)]">{money(kept)}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{tr("You keep (")}{tipSplit.artistPercent}%)</span></span>
+        <span><span className="font-display text-base">{mine.length}</span> <span className="text-xs uppercase tracking-wider text-[var(--dim)]">{pluralNoun(mine.length, "Tip", "Tips")}</span></span>
       </div>
       {mine.length === 0 ? (
         <p className="mt-3 text-sm text-[var(--dim)]">{tr("No tips yet. When a listener tips you or one of your tracks, it shows up here with its split.")}</p>
@@ -9154,7 +9154,7 @@ function TipsReceivedSection({ artist, tips, tipSplit }: { artist: Artist; tips:
             <li key={tip.id} className="px-4 py-3">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-sm"><span className="font-bold">{tip.tipperName}</span> {tr("tipped you")}{tip.trackTitle && <span className="text-[var(--dim)]"> · {tip.trackTitle}</span>}</p>
-                <span className="font-display text-[var(--accent)]">{money(tip.amountCents)}</span>
+                <span className="font-display text-sm text-[var(--accent)]">{money(tip.amountCents)}</span>
               </div>
               <p className="mt-1 text-xs text-[var(--dim)]">{tr("You get")} {money(tip.artistShareCents)}</p>
               {tip.message && <p className="mt-1 text-sm text-[#cfcfd4]">“{tip.message}”</p>}
@@ -10235,7 +10235,7 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
         </div>
         <CategoryPicker value={genre} onChange={setGenre} />
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#ff5a1f]" />
+          <input type="checkbox" checked={battleOptIn} onChange={(e) => setBattleOptIn(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#c9d1d9]" />
           <span><span className="font-bold">{tr("Enter this song in {a} battles", { a: tr(genre) })}</span> <span className="text-[var(--dim)]">{tr("Changing the category moves this song's battle and chart spot to the new category when you save.")}</span></span>
         </label>
         <div>
@@ -10254,7 +10254,7 @@ function TrackEditForm({ track, onDone }: { track: Track; onDone: () => void }) 
           {coverError && <p role="alert" className="mt-1 text-sm font-semibold text-[#ff5a6e]">{coverError}</p>}
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#ff5a1f]" />
+          <input type="checkbox" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-5 w-5 accent-[#c9d1d9]" />
            {tr("Explicit lyrics")}</label>
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{error}</p>}
@@ -11010,11 +11010,11 @@ function RequestSongForm({
     <form onSubmit={submit} className="mt-3 space-y-3 p-4">
       <p className="flex items-center gap-2 text-sm font-semibold"><Disc3 size={15} className="text-[var(--accent)]" /> <span>{tr("Request a song on")} {station} {tr("— live now")}</span></p>
       <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label={tr("How do you want to request?")}>
-        <button type="button" aria-pressed={mode === "track"} onClick={() => setMode("track")} className={` p-2.5 text-left text-sm ${mode === "track" ? " bg-[#ff5a1f14]" : ""}`}>
+        <button type="button" aria-pressed={mode === "track"} onClick={() => setMode("track")} className={` p-2.5 text-left text-sm ${mode === "track" ? " bg-[#c9d1d914]" : ""}`}>
           <span className="font-bold">{tr("Pick a track here")}</span>
           <span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("A song that's already on the platform — the host can play it in the room with one tap.")}</span>
         </button>
-        <button type="button" aria-pressed={mode === "named"} onClick={() => setMode("named")} className={` p-2.5 text-left text-sm ${mode === "named" ? " bg-[#ff5a1f14]" : ""}`}>
+        <button type="button" aria-pressed={mode === "named"} onClick={() => setMode("named")} className={` p-2.5 text-left text-sm ${mode === "named" ? " bg-[#c9d1d914]" : ""}`}>
           <span className="font-bold">{tr("Name any song")}</span>
           <span className="mt-0.5 block text-xs text-[var(--dim)]">{tr("Any song you want to hear — type the title and who it's by, and the host sees the ask.")}</span>
         </button>
@@ -12231,7 +12231,7 @@ function LiveRoom({
       {current && <div aria-hidden="true" className="h-16" />}
       {current && (
         <div
-          className="fixed inset-x-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#150b21f7] shadow-[0_-12px_36px_rgba(255,90,31,0.18)] backdrop-blur"
+          className="fixed inset-x-0 z-30 border-t-2 border-[var(--accent)]/60 bg-[#101012f7] shadow-[0_-12px_36px_rgba(201,209,217,0.10)] backdrop-blur"
           style={{ bottom: "calc(var(--player-h, 0px) + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
@@ -13578,7 +13578,7 @@ function ReportPanel({ track, onClose }: { track: Track; onClose: () => void }) 
             <div className="space-y-2" role="radiogroup" aria-label={tr("Why are you reporting this track?")}>
               {REPORT_REASONS.map((r) => (
                 <label key={r.value} className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${reason === r.value ? " font-semibold" : ""}`}>
-                  <input type="radio" name="report-reason" value={r.value} checked={reason === r.value} onChange={() => setReason(r.value)} className="h-4 w-4 accent-[#ff5a1f]" />
+                  <input type="radio" name="report-reason" value={r.value} checked={reason === r.value} onChange={() => setReason(r.value)} className="h-4 w-4 accent-[#c9d1d9]" />
                   {tr(r.label)}
                 </label>
               ))}

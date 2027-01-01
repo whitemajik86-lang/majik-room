@@ -121,7 +121,7 @@ export function EmbeddedCheckoutMount({
   }, [clientSecret]);
 
   return (
-    <div className="mt-3 bg-[#150b21] p-3 outline outline-1 outline-white/10">
+    <div className="mt-3 bg-[#101012] p-3 outline outline-1 outline-white/10">
       <div className="mb-2 flex items-center justify-between gap-3">
         <p className="text-sm font-semibold text-[#e8d9cf]">{tr("Secure checkout — right here, powered by Stripe")}</p>
         <button

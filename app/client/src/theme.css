@@ -27,19 +27,19 @@
 
 :root {
   color-scheme: dark;
-  /* Burning skyline: deep night-black room, fire-orange horizon glow,
-     ember red accents. */
-  --bg: #08050e;
-  --surface: #1c1229;
-  --surface2: #2b1d40;
-  --text: #f6f1ff;
-  --dim: #bdb0d4;
-  --border: #463061;
-  --accent: #ff5a1f;
+  /* Chrome skyline: deep true-black room, chrome-silver accents,
+     grey smoke. Matches the Majik Made Entertainment banner. */
+  --bg: #060607;
+  --surface: #141416;
+  --surface2: #1f1f22;
+  --text: #f4f4f5;
+  --dim: #b9b9c0;
+  --border: #3a3a40;
+  --accent: #c9d1d9;
   --purple: #b967ff;
-  --gold: #ffb627;
+  --gold: #e9edf2;
   --magenta: #ff2e88;
-  --on-accent: #140802;
+  --on-accent: #0b0b0d;
   --radius: 12px;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface2);
@@ -71,9 +71,9 @@ html {
 body {
   font-family: var(--font-body);
   background:
-    radial-gradient(1100px 520px at 12% -8%, rgba(255, 90, 31, 0.22), transparent 62%),
-    radial-gradient(1000px 560px at 88% -6%, rgba(255, 60, 20, 0.18), transparent 62%),
-    radial-gradient(900px 700px at 50% 112%, rgba(255, 90, 31, 0.16), transparent 65%),
+    radial-gradient(1100px 520px at 12% -8%, rgba(200, 205, 215, 0.07), transparent 62%),
+    radial-gradient(1000px 560px at 88% -6%, rgba(190, 196, 208, 0.06), transparent 62%),
+    radial-gradient(900px 700px at 50% 112%, rgba(200, 205, 215, 0.05), transparent 65%),
     var(--bg);
   background-attachment: fixed;
 }
@@ -127,10 +127,10 @@ input[type="range"].seek::-moz-range-thumb {
 }
 
 /* ------------------------------------------------------------------ */
-/* Burning skyline — the living background                             */
-/* A fixed layer behind everything: night sky, horizon fire glow,     */
-/* two skyline silhouettes with lit windows, rising fire embers, and  */
-/* slow columns of firelight rising off the burning city.             */
+/* Chrome skyline — the living background                              */
+/* A fixed layer behind everything: night sky, horizon smoke glow,    */
+/* two skyline silhouettes with lit windows, rising silver sparks,    */
+/* and slow columns of smoke light rising off the city.               */
 /* ------------------------------------------------------------------ */
 
 .skyline-bg {
@@ -154,15 +154,15 @@ input[type="range"].seek::-moz-range-thumb {
   overscroll-behavior: contain;
 }
 
-/* Night sky: near-black up top, warming toward the burning horizon. */
+/* Night sky: near-black up top, easing toward the smoke-grey horizon. */
 .skyline-bg::before {
   content: "";
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(70% 45% at 18% 0%, rgba(40, 20, 30, 0.5), transparent 70%),
-    radial-gradient(60% 40% at 85% 4%, rgba(30, 14, 26, 0.55), transparent 70%),
-    linear-gradient(to bottom, #040209 0%, #0a0508 55%, #160702 100%);
+    radial-gradient(70% 45% at 18% 0%, rgba(34, 34, 38, 0.5), transparent 70%),
+    radial-gradient(60% 40% at 85% 4%, rgba(26, 26, 30, 0.55), transparent 70%),
+    linear-gradient(to bottom, #030304 0%, #070708 55%, #0a0a0b 100%);
 }
 
 /* Readability scrim: the skyline stays behind everything (z-0,
@@ -174,18 +174,18 @@ input[type="range"].seek::-moz-range-thumb {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to top, rgba(8, 5, 14, 0.82) 0%, rgba(8, 5, 14, 0.55) 26%, rgba(8, 5, 14, 0.28) 52%, rgba(8, 5, 14, 0.12) 78%),
+    linear-gradient(to top, rgba(6, 6, 7, 0.82) 0%, rgba(6, 6, 7, 0.55) 26%, rgba(6, 6, 7, 0.28) 52%, rgba(6, 6, 7, 0.12) 78%),
     radial-gradient(120% 90% at 50% 38%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
 }
 
-/* Horizon fire glow — the city burning below the skyline. */
+/* Horizon smoke glow — soft grey light below the skyline. */
 .skyline-glow {
   position: absolute;
   left: -10%;
   right: -10%;
   bottom: 0;
   height: 300px;
-  background: radial-gradient(55% 100% at 50% 100%, rgba(255, 96, 26, 0.30), rgba(255, 60, 10, 0.11) 55%, transparent 78%);
+  background: radial-gradient(55% 100% at 50% 100%, rgba(190, 198, 210, 0.10), rgba(190, 198, 210, 0.04) 55%, transparent 78%);
   filter: blur(2px);
 }
 
@@ -215,14 +215,14 @@ input[type="range"].seek::-moz-range-thumb {
   opacity: 0.7;
 }
 
-/* Columns of firelight rising off the burning city. */
+/* Columns of smoke light rising off the city. */
 .fire-column {
   position: absolute;
   bottom: 0;
   width: 30vw;
   max-width: 380px;
   height: 60vh;
-  background: linear-gradient(to top, rgba(255, 96, 26, 0.20), rgba(255, 60, 10, 0.05) 55%, transparent 80%);
+  background: linear-gradient(to top, rgba(180, 188, 200, 0.10), rgba(180, 188, 200, 0.04) 55%, transparent 80%);
   clip-path: polygon(0 100%, 100% 100%, 62% 0, 38% 0);
   filter: blur(9px);
   transform-origin: bottom center;
@@ -233,20 +233,20 @@ input[type="range"].seek::-moz-range-thumb {
   right: 6%;
   animation-duration: 9s;
   animation-delay: -3s;
-  background: linear-gradient(to top, rgba(255, 60, 10, 0.18), rgba(255, 120, 40, 0.05) 55%, transparent 80%);
+  background: linear-gradient(to top, rgba(180, 188, 200, 0.09), rgba(180, 188, 200, 0.03) 55%, transparent 80%);
 }
 @keyframes fire-flicker {
   from { opacity: 0.75; transform: scaleY(0.96); }
   to { opacity: 1; transform: scaleY(1.04); }
 }
 
-/* Embers drifting up through the smoke the whole time the room is open. */
+/* Silver sparks drifting up through the smoke the whole time the room is open. */
 .ember {
   position: absolute;
   bottom: -4vh;
   border-radius: 999px;
-  background: radial-gradient(circle, #ffe3ae 0%, #ffb627 35%, #ff5a1f 62%, transparent 72%);
-  box-shadow: 0 0 10px 2px rgba(255, 120, 40, 0.55);
+  background: radial-gradient(circle, #ffffff 0%, #cfd6de 40%, transparent 72%);
+  box-shadow: 0 0 10px 2px rgba(200, 208, 220, 0.5);
   animation-name: ember-rise;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
@@ -258,20 +258,20 @@ input[type="range"].seek::-moz-range-thumb {
   100% { transform: translate3d(-1.2vw, -108vh, 0) scale(0.55); opacity: 0; }
 }
 
-/* Hero headline treatment: firelight on the first line, full fire
-   gradient on the second. */
+/* Hero headline treatment: soft silver glow on the first line, full
+   chrome gradient on the second — the banner's metallic lettering. */
 .fire-title {
   text-shadow:
     0 2px 0 rgba(0, 0, 0, 0.85),
-    0 0 20px rgba(255, 90, 31, 0.6),
-    0 0 46px rgba(255, 60, 10, 0.45);
+    0 0 20px rgba(201, 209, 217, 0.35),
+    0 0 46px rgba(201, 209, 217, 0.22);
 }
 .fire-gradient-text {
-  background: linear-gradient(93deg, #ffd23e 2%, #ff7a1a 38%, #ff3d00 72%, #ff9a3d 100%);
+  background: linear-gradient(93deg, #f4f6f8 2%, #aeb6bf 38%, #e8ecf0 62%, #8f979f 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 3px 12px rgba(255, 90, 31, 0.4));
+  filter: drop-shadow(0 3px 12px rgba(0, 0, 0, 0.55));
 }
 .hero-copy-shadow {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.8);
@@ -289,9 +289,9 @@ input[type="range"].seek::-moz-range-thumb {
 /* Cards get a faint stage-light lift so the feed pops off the room. */
 .pop-lift {
   box-shadow:
-    0 0 0 1px rgba(255, 182, 39, 0.07),
+    0 0 0 1px rgba(233, 237, 242, 0.06),
     0 10px 28px rgba(0, 0, 0, 0.45),
-    0 0 22px rgba(185, 103, 255, 0.07);
+    0 0 22px rgba(233, 237, 242, 0.05);
 }
 
 /* Live energy: the playing-now ticker scrolls across the top, and ON AIR
