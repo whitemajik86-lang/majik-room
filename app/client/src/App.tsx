@@ -2585,12 +2585,6 @@ export function App() {
       </div>
 
 
-      {!authView && tab === "listen" && (
-        <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <FrontPageReelSection />
-        </div>
-      )}
-
       {!authView && tab === "listen" && viewer && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
           <HomeWelcomeStrip
@@ -3711,42 +3705,10 @@ function FeaturedReelShelfSection({
   );
 }
 
-// Front-page reel (White, 2026-12-25): the "how it works" video sits at
-// the very top of the front page, permanently — first thing you see.
-// The file lives in client/public/ and is served at /how-it-works-reel-v3.mp4.
-// (Versioned name on purpose: phones cache the video hard under its URL, so a
-// re-voiced reel must ship under a NEW name or returning phones keep playing
-// the old one — White's phone did exactly that on 2026-12-30.)
-// It registers with the audio bus like every other player on the site,
-// so the reel and a song never play over each other.
-function FrontPageReelSection() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    registerAudio(el);
-    return () => unregisterAudio(el);
-  }, []);
-  return (
-    <section aria-label={tr("How The Majik Room works")} className="pt-6">
-      {/* Featured size, not a full-screen takeover (White, 2026-12-31):
-          narrower width cap keeps the 9/16 reel near 60vh tall, and the
-          max-h cap holds that on short viewports — the video letterboxes
-          on black, never cropped. */}
-      <div className="mx-auto max-w-[15rem]">
-        <video
-          ref={videoRef}
-          src="/how-it-works-reel-v3.mp4"
-          controls
-          playsInline
-          preload="metadata"
-          onPlay={(e) => claimAudio(e.currentTarget)}
-          className="aspect-[9/16] max-h-[60vh] w-full rounded-[var(--radius)] bg-black"
-        />
-      </div>
-    </section>
-  );
-}
+// Front-page reel REMOVED at White's order (2026-12-31): the 26-second
+// "how it works" video no longer sits at the top of the front page.
+// The file still lives in client/public/how-it-works-reel-v3.mp4 if he
+// ever wants it back.
 
 // Artist Spotlight Fridays: the founder's weekly pick, featured at
 // the very top of the front page (White, 2026-12-24). Only renders when a spotlight is live
