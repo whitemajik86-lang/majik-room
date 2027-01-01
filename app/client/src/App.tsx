@@ -1015,7 +1015,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
             </div>
           </div>
           {role === "host" && (
-            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting runs through Host Premium — $20/month: your own station, go live, artists submit songs to you. Uploads stay free. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
+            <p className="text-[12px] leading-relaxed text-[#cfcfd4]">{tr("Hosting runs through Host Premium — $20/month: your own station, go live, artists submit songs to you. Uploads are free with your premium. Billing runs through Stripe's secure checkout when you sign up. Cancel anytime and you keep your free artist account and all your tracks.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
           )}
           <div>
             <label htmlFor="home-signup-email" className="text-[13px] font-medium">{tr("Email")}</label>
@@ -1040,7 +1040,7 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
             <UserPlus size={15} /> {busy ? tr("Hold on…") : role === "host" ? tr("Create my account & start hosting") : tr("Create my account")}
           </button>
-          <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are always free — Host Premium is $20/month for your own station.")}</p>
+          <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are free with a premium — Host Premium is $20/month for your own station.")}</p>
           <p className="text-center text-[13px] text-[var(--dim)]">
             {tr("Already have an account?")} <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">{tr("Log in")}</button>
             {" · "}
@@ -3263,8 +3263,8 @@ function PlatformRules() {
     },
     {
       icon: <Upload size={20} />,
-      title: tr("Uploads are always free"),
-      body: tr("Artists upload their music for free and unlimited. Always. Build your page and put your songs up."),
+      title: tr("Uploads are free with Premium"),
+      body: tr("Uploads are free and unlimited with Artist Premium or Host Premium. Pick your plan, build your page and put your songs up."),
     },
     {
       // Every money door in ONE entry, each named once with its
@@ -3276,7 +3276,7 @@ function PlatformRules() {
       // one giant paragraph). Same words, same prices, nothing
       // added or dropped; each line renders as its own line below.
       body: [
-        tr("Uploads are free and unlimited."),
+        tr("Uploads are free and unlimited with a monthly premium."),
         tr("Artist Premium — $10/month: unlimited song uploads."),
         tr("Host Premium — $20/month: unlimited song uploads — hosting runs through Host Premium — your own station, go live, take submissions, plus the extras: a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
         tr("Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings."),
@@ -6265,7 +6265,7 @@ function ProfileView({
       return (
         <section aria-label={tr("Your profile")} className="pt-4">
           <h2 className="font-display text-xl">{tr("YOUR PROFILE")}</h2>
-          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Joining is free, and your profile is created the moment you sign up — your songs, your shop and your station all live on it. Uploads are always free, and your music stays yours: leave anytime and everything goes with you.")}</p>
+          <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Joining is free, and your profile is created the moment you sign up — your songs, your shop and your station all live on it. Uploads are free with a premium, and your music stays yours: leave anytime and everything goes with you.")}</p>
           <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Just here to listen? Listening stays free for everybody — no account needed.")}</p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" onClick={onGoSignup} className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -6989,7 +6989,7 @@ function ProfileView({
           <p className="mt-1 text-sm text-[var(--dim)]">{tr("Your money figures below are yours alone. Plays and followers are public on your profile, same as every artist.")}</p>
           <MoneySummary artist={artist} data={data} onOpenTab={setActiveTab} />
           <p className="mt-3 text-sm text-[#cfcfd4]">
-            {countLabel(artist.trackCount, "Your {a} song is hosted here free — uploading never costs anything.", "All {a} of your songs are hosted here free — uploading never costs anything.")}{" "}
+            {countLabel(artist.trackCount, "Your {a} song is hosted here — uploads are free with your premium.", "All {a} of your songs are hosted here — uploads are free with your premium.")}{" "}
             {tr("Host Premium ($20/month) is separate: it only pays for running your own live station, never for putting songs up.")}
           </p>
           <p className="mt-3 text-sm text-[#cfcfd4]">
@@ -7503,9 +7503,9 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
       <div className="flex flex-wrap items-center gap-3">
         <Upload size={18} className="text-[var(--accent)]" />
         <h3 className="font-display text-lg">{tr("UPLOAD A TRACK")}</h3>
-        <span className=" text-xs font-bold text-[var(--accent)]">{tr("ALWAYS FREE — no host plan needed to upload")}</span>
+        <span className=" text-xs font-bold text-[var(--accent)]">{tr("FREE WITH A PREMIUM — uploads come with the monthly plans")}</span>
       </div>
-      <p className="mt-2 text-sm text-[var(--dim)]">{tr("Every artist uploads free, forever. The Host plan is separate — it pays for your own station, not for uploading.")}</p>
+      <p className="mt-2 text-sm text-[var(--dim)]">{tr("Uploads are free and unlimited with Artist Premium or Host Premium — the plan is what unlocks uploading.")}</p>
       {tracks.length > 0 && (
         <p className="mt-1">
           <button type="button" onClick={() => document.getElementById("manage-tracks")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
@@ -7815,7 +7815,7 @@ function BecomeHostForm({ artist, hostPlan, subscriptions, freeGrant, giftGrant,
     <div className="mt-8 p-4">
       <h3 className="font-display text-base">{tr("BECOME A HOST — HOST PREMIUM")} {premiumPrice}/MO</h3>
       <p className="mt-2 text-sm text-[#cfcfd4]">{tr("Hosting runs through Host Premium now: your own station page and station name, a queue you curate, your own boost prices — boosts run through your own money link. You run your room your way — your own rules, your own prices. The one rule for every host here:")} <span className="font-bold text-white">{tr("you must respect others")}</span>{tr(". Cancel anytime — you keep your free artist account, your profile, and all your tracks.")}</p>
-      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station and artists submit songs to your queue. Uploading your own songs stays free — hosting only pays for running the station.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[#cfcfd4]">{tr("As a host you go live on your own station and artists submit songs to your queue. Uploading your own songs is free with your premium.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <div>
           <label htmlFor="host-name" className="text-sm font-medium">{tr("Your name")}</label>
@@ -10822,7 +10822,7 @@ function LiveTab({
       {!myStation && (
         <div className="mt-8">
           <p className="font-display text-base">{tr("RUN YOUR OWN STATION")}</p>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host with Host Premium — $20/month: your own station, go live, artists submit songs to you, set your own boost prices — boosts run through your own money link. Uploads stay free, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#cfcfd4]">{tr("Become a Host with Host Premium — $20/month: your own station, go live, artists submit songs to you, set your own boost prices — boosts run through your own money link. Uploads are free with your premium, billing runs through Stripe's secure checkout — and cancel anytime keeping your free artist account and tracks.")}{" "}{tr("Plus 5 free boosts when you sign up as a host.")}{" "}{tr("Access to go live is granted upon successful payment of the host subscription.")}</p>
           <button type="button" onClick={onBecomeHost} className="mt-2 inline-flex min-h-11 items-center gap-2 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
             <RadioTower size={16} /> {tr("Become a Host — $20/mo")}
           </button>
