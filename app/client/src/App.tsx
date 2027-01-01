@@ -147,6 +147,7 @@ type ArtistChart = Charts["topArtistsByPlays"][number];
 type HostChart = Charts["topHostsByBoostEarnings"][number];
 type Badge = Artist["badges"][number];
 type ListenerProfile = Platform["listenerProfiles"][number];
+type ListenerAccount = Platform["listenerAccounts"][number];
 type ReactionType = "fire" | "love" | "hype" | "respect";
 type DirectMessages = ApiResponse<typeof api, "getDirectMessages">;
 type DmConversation = DirectMessages["conversations"][number];
@@ -913,23 +914,29 @@ function ResetPasswordPage({ token, onRequestNew, onDone }: {
   );
 }
 
-// Front-page sign-up for Hosts & Artists — the only place to sign up.
-// Email, password and artist name, plus the choice to join as an Artist
-// (free) or as a Host (Host Premium, $20/mo). Signing up creates (or claims) their
-// artist profile server-side and Hosts get the host plan straight away —
-// then they land right on their profile, no extra tap.
-function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initialRole = "artist" }: {
+// Front-page sign-up for Hosts, Artists & Listeners — the only place
+// to sign up. Email, password and a name, plus the choice to join as
+// an Artist (free), as a Host (Host Premium, $20/mo), or as a
+// Listener (free — a name, a photo and a bio, no artist profile).
+// Signing up creates (or claims) their artist profile server-side
+// and Hosts get the host plan straight away — then they land right
+// on their profile, no extra tap. A listener lands back on Home
+// with their profile live in the payload.
+function HomeSignupSection({ onOpenProfile, onSignedUpListener, onGoLogin, onForgotPassword, initialRole = "artist" }: {
   onOpenProfile: (artistId: number | null, welcome: string) => void;
+  onSignedUpListener: (welcome: string) => void;
   onGoLogin: () => void;
   onForgotPassword: () => void;
-  initialRole?: "artist" | "host";
+  initialRole?: "artist" | "host" | "listener";
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState<"artist" | "host">(initialRole);
+  const [role, setRole] = useState<"artist" | "host" | "listener">(initialRole);
+  const [bio, setBio] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // Host-role signups continue into the Host plan checkout. Embedded
@@ -951,10 +958,32 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
     event.preventDefault();
     if (!email.trim() || !email.includes("@")) { setError(tr("Enter a valid email address.")); return; }
     if (password.length < 8) { setError(tr("Password needs at least 8 characters.")); return; }
-    if (!displayName.trim()) { setError(tr("Enter your artist name — that's the name on your profile.")); return; }
+    if (!displayName.trim()) { setError(role === "listener" ? tr("Enter your listener name — that's the name on your profile.") : tr("Enter your artist name — that's the name on your profile.")); return; }
     setError("");
     setBusy(true);
     try {
+      if (role === "listener") {
+        const res = await fetch("/auth/signup-listener", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password, displayName: displayName.trim(), bio: bio.trim() }),
+        });
+        const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+        if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "That didn't go through — try again.");
+        // The profile photo rides the profile-edit action, the
+        // same door artist photos use. The account already exists
+        // at this point, so a photo that fails never costs the
+        // signup — it can be set later from the profile card.
+        if (photoFile) {
+          try {
+            const avatar = await fileToBase64(photoFile);
+            await api.updateListenerProfile({ bio: bio.trim(), avatar });
+          } catch { /* the photo can be set from the listener profile card */ }
+        }
+        await queryClient.invalidateQueries({ queryKey: ["platform"] });
+        onSignedUpListener(tr("You're in — welcome to The Majik Room. Your listener profile is live: your name, your photo, your bio. Listening stays free."));
+        return;
+      }
       const res = await fetch("/auth/signup", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -989,11 +1018,11 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
     <section id="home-signup" aria-label={tr("Sign up")} className="scroll-mt-40 pt-3">
       <div className="p-3 sm:p-4">
         <h2 className="font-display text-lg">{tr("JOIN THE MAJIK ROOM")}</h2>
-        <p className="mt-0.5 text-[13px] text-[var(--dim)]">{tr("Sign up as an Artist or a Host. Listening stays free for everybody — this is only for running your profile, uploads, shop, and station.")}</p>
+        <p className="mt-0.5 text-[13px] text-[var(--dim)]">{tr("Sign up as an Artist, a Host, or a Listener. Listening stays free for everybody — an account is for running your profile, uploads, shop, and station, or for holding your listener name, photo and bio.")}</p>
         <form onSubmit={submit} className="mt-3 space-y-2.5">
           <div>
             <span className="text-[13px] font-medium">{tr("Sign up as")}</span>
-            <div role="radiogroup" aria-label={tr("Sign up as")} className="mt-1 grid grid-cols-2 gap-2">
+            <div role="radiogroup" aria-label={tr("Sign up as")} className="mt-1 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 role="radio"
@@ -1014,6 +1043,16 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
                 <span className="block text-[13px] font-bold">{tr("Host — $20/mo")}</span>
                 <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("Host Premium — your own station, go live, take submissions")}</span>
               </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={role === "listener"}
+                onClick={() => setRole("listener")}
+                className={`min-h-11 px-2.5 py-2 text-left ${role === "listener" ? "text-[var(--accent)] underline underline-offset-4 decoration-2" : "text-[var(--dim)]"}`}
+              >
+                <span className="block text-[13px] font-bold">{tr("Listener — Free")}</span>
+                <span className="mt-0.5 block text-[11px] text-[var(--dim)]">{tr("A name, a photo, a bio — listening stays free")}</span>
+              </button>
             </div>
           </div>
           {role === "host" && (
@@ -1024,10 +1063,23 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
             <input id="home-signup-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("you@email.com")} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
           </div>
           <div>
-            <label htmlFor="home-signup-name" className="text-[13px] font-medium">{tr("Artist name")}</label>
-            <input id="home-signup-name" type="text" autoComplete="off" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={tr("Your artist name")} maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
-            <p className="mt-1 text-[11px] text-[var(--dim)]">{tr("This is the name on your artist profile — use the same name if you already have a profile here.")}</p>
+            <label htmlFor="home-signup-name" className="text-[13px] font-medium">{role === "listener" ? tr("Listener name") : tr("Artist name")}</label>
+            <input id="home-signup-name" type="text" autoComplete="off" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={role === "listener" ? tr("Your listener name") : tr("Your artist name")} maxLength={80} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+            <p className="mt-1 text-[11px] text-[var(--dim)]">{role === "listener" ? tr("This is the name on your listener profile — it's yours everywhere you join a house, comment and chat.") : tr("This is the name on your artist profile — use the same name if you already have a profile here.")}</p>
           </div>
+          {role === "listener" && (
+            <>
+              <div>
+                <label htmlFor="home-signup-bio" className="text-[13px] font-medium">{tr("Bio")}</label>
+                <textarea id="home-signup-bio" value={bio} onChange={(e) => setBio(e.target.value)} placeholder={tr("A line or two about you")} maxLength={600} rows={3} className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px] outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]" />
+              </div>
+              <div>
+                <label htmlFor="home-signup-photo" className="text-[13px] font-medium">{tr("Profile photo")}</label>
+                <input id="home-signup-photo" type="file" accept="image/*" onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-[13px] text-[var(--dim)]" />
+                <p className="mt-1 text-[11px] text-[var(--dim)]">{tr("Optional — you can add or change it anytime from your profile.")}</p>
+              </div>
+            </>
+          )}
           <div>
             <label htmlFor="home-signup-password" className="text-[13px] font-medium">{tr("Password")}</label>
             <div className="relative mt-1">
@@ -1040,9 +1092,9 @@ function HomeSignupSection({ onOpenProfile, onGoLogin, onForgotPassword, initial
           {error && <p role="alert" className="text-[13px] text-[var(--accent)]">{error}</p>}
           {checkout.checkoutNode}
           <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50">
-            <UserPlus size={15} /> {busy ? tr("Hold on…") : role === "host" ? tr("Create my account & start hosting") : tr("Create my account")}
+            <UserPlus size={15} /> {busy ? tr("Hold on…") : role === "host" ? tr("Create my account & start hosting") : role === "listener" ? tr("Create my listener profile") : tr("Create my account")}
           </button>
-          <p className="text-[11px] text-[var(--dim)]">{tr("One account per artist. Uploads are free with a premium — Host Premium is $20/month for your own station.")}</p>
+          <p className="text-[11px] text-[var(--dim)]">{role === "listener" ? tr("A listener profile is a name, a photo and a bio — no uploads, no premium, and listening stays free.") : tr("One account per artist. Uploads are free with a premium — Host Premium is $20/month for your own station.")}</p>
           <p className="text-center text-[13px] text-[var(--dim)]">
             {tr("Already have an account?")} <button type="button" onClick={onGoLogin} className="font-bold text-[var(--accent)]">{tr("Log in")}</button>
             {" · "}
@@ -1712,6 +1764,9 @@ export function App() {
   const [reportTarget, setReportTarget] = useState<Track | null>(null);
   const [buyTarget, setBuyTarget] = useState<ShopProduct | null>(null);
   const [playlistTarget, setPlaylistTarget] = useState<Track | null>(null);
+  // The listener profile card on screen (a registered listener's
+  // id) — opened by tapping a listener's name in a house.
+  const [listenerCardId, setListenerCardId] = useState<number | null>(null);
   const recordPlay = useMutation({ mutationFn: (trackId: number) => api.recordPlay({ trackId }), onError: () => {}, onSettled: invalidate });
 
   const data = platform.data;
@@ -2080,8 +2135,8 @@ export function App() {
     const t = window.setTimeout(() => setWelcome(""), 12000);
     return () => window.clearTimeout(t);
   }, [welcome]);
-  const [signupRole, setSignupRole] = useState<"artist" | "host">("artist");
-  const goToSignup = (role: "artist" | "host" = "artist") => {
+  const [signupRole, setSignupRole] = useState<"artist" | "host" | "listener">("artist");
+  const goToSignup = (role: "artist" | "host" | "listener" = "artist") => {
     setSignupRole(role === "host" ? "host" : "artist");
     setLoginOpen(false);
     setMenuOpen(false);
@@ -2226,7 +2281,7 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bellOpen, myNotifications]);
-  const viewerAvatar = viewer ? (data?.artists.find((a) => a.id === viewer.artistId)?.avatarUrl ?? defaultAvatar) : defaultAvatar;
+  const viewerAvatar = viewer ? (data?.artists.find((a) => a.id === viewer.artistId)?.avatarUrl ?? viewer.listener?.avatarUrl ?? defaultAvatar) : defaultAvatar;
   const liveArtists = useMemo(() => (data?.artists ?? []).filter((a) => a.isLive), [data]);
 
   // The big header button is the upload door: a signed-in artist lands
@@ -2594,7 +2649,7 @@ export function App() {
             unread={dmUnread}
             isHost={!!data?.artists.find((a) => a.id === viewer.artistId)?.isHost}
             isLive={!!data?.artists.find((a) => a.id === viewer.artistId)?.isLive}
-            onProfile={() => openMyProfile()}
+            onProfile={() => { if (viewer.listener) setListenerCardId(viewer.listener.id); else openMyProfile(); }}
             onMessages={() => openMessages()}
             onGoLive={() => goTab("live")}
             onBecomeHost={() => openMyProfile("host")}
@@ -2607,7 +2662,7 @@ export function App() {
           signed-in viewers never see the form. */}
       {!authView && tab === "listen" && !viewer && (data || platform.error) && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
+          <HomeSignupSection key={signupRole} initialRole={signupRole} onOpenProfile={(artistId, welcomeMessage) => { setWelcome(welcomeMessage); if (artistId != null) openProfile(artistId); else openMyProfile(); }} onSignedUpListener={(welcomeMessage) => setWelcome(welcomeMessage)} onGoLogin={() => openLogin("profile")} onForgotPassword={openForgotPassword} />
         </div>
       )}
 
@@ -2752,6 +2807,7 @@ export function App() {
             onGoUpload={() => { if (viewer?.artistId != null) openMyProfile("studio"); else if (viewer) openMyProfile(); else goToSignup(); }}
             onBack={closeProfile}
             onProfileDeleted={() => void handleProfileDeleted()}
+            onOpenListenerProfile={(l) => setListenerCardId(l.id)}
             initialTab={profileTabRequest.tab}
             initialTabNonce={profileTabRequest.n}
           />
@@ -2944,6 +3000,17 @@ export function App() {
         />
       )}
 
+      {listenerCardId != null && data && (() => {
+        const card = data.listenerAccounts.find((l) => l.id === listenerCardId) ?? null;
+        return card ? (
+          <ListenerProfileCard
+            listener={card}
+            isOwn={viewer?.listener?.id === card.id}
+            onClose={() => setListenerCardId(null)}
+          />
+        ) : null;
+      })()}
+
       {menuOpen && (
         <div className="fixed inset-x-0 bottom-0 top-[var(--app-header-h,8.625rem)] z-50">
           <button type="button" aria-label={tr("Close menu")} onClick={() => setMenuOpen(false)} className="absolute inset-0 bg-black/60" />
@@ -2962,7 +3029,7 @@ export function App() {
               )}
               <div className="min-w-0">
                 <p className="truncate font-bold">{viewer ? viewer.displayName : tr("Browsing")}</p>
-                <p className="text-xs text-[var(--dim)]">{viewer ? tr("Artist account") : tr("Log in to run a station")}</p>
+                <p className="text-xs text-[var(--dim)]">{viewer ? (viewer.listener ? tr("Listener account") : tr("Artist account")) : tr("Log in to run a station")}</p>
               </div>
             </div>
             <div className="mt-4 border-b pb-3">
@@ -3012,7 +3079,7 @@ export function App() {
                       <span className="ml-auto shrink-0  text-[11px] font-bold text-[#ff5a6e]" aria-label={countLabel(dmUnread, "{a} unread message", "{a} unread messages")}>{dmUnread}</span>
                     )}
                   </button>
-                  <button type="button" onClick={() => { setMenuOpen(false); openMyProfile(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
+                  <button type="button" onClick={() => { setMenuOpen(false); if (viewer.listener) setListenerCardId(viewer.listener.id); else openMyProfile(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <User size={17} />  {tr("Profile")}</button>
                   <button type="button" onClick={() => { setMenuOpen(false); if (viewer.artistId != null) openMyProfile("studio"); else openMyProfile(); }} className="flex items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold ">
                     <Upload size={17} />  {tr("Upload a song")}</button>
@@ -3312,6 +3379,11 @@ function PlatformRules() {
       icon: <Home size={20} />,
       title: tr("My House"),
       body: tr("A host can open their own house with a one-time $3 door fee paid through White Majik's own link. Members join through the host's own link at the host's price — the host keeps 100%. Every house has its own chatroom for its members, and disrespect in a house gets reported to the founder."),
+    },
+    {
+      icon: <Headphones size={20} />,
+      title: tr("Listener profiles"),
+      body: tr("Listeners can sign up for a listener profile — a name, a photo, and a bio. Listening stays free, and a listener profile carries no uploads and no premium."),
     },
     {
       icon: <ShieldAlert size={20} />,
@@ -6132,6 +6204,7 @@ function ProfileView({
   onGoUpload,
   onBack,
   onProfileDeleted,
+  onOpenListenerProfile,
   initialTab,
   initialTabNonce,
 }: {
@@ -6160,6 +6233,7 @@ function ProfileView({
   onGoUpload: () => void;
   onBack: () => void;
   onProfileDeleted: () => void;
+  onOpenListenerProfile: (listener: ListenerAccount) => void;
   initialTab?: ProfileTab | null;
   initialTabNonce?: number;
 }) {
@@ -7055,6 +7129,8 @@ function ProfileView({
           listenerName={listenerName}
           onListenerNameChange={onListenerNameChange}
           founderName={founderName}
+          listenerAccounts={data.listenerAccounts}
+          onOpenListenerProfile={onOpenListenerProfile}
         />
       )}
 
@@ -9437,6 +9513,109 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
 // only sends the chat to the host, members and the founder.
 type House = ApiResponse<typeof api, "getHouse">;
 
+// A listener's public profile card (White, 2027-01-01): a name,
+// a photo and a bio — the whole profile. It opens when a
+// listener's name is tapped where it appears (a house member
+// list, a house chat line, a blog comment). The owner gets the
+// edit form right on the card — a new photo and a new bio, saved
+// through the listener profile-edit action. No tabs, no follows:
+// the card is the profile.
+function ListenerProfileCard({ listener, isOwn, onClose }: {
+  listener: ListenerAccount;
+  isOwn: boolean;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [bio, setBio] = useState(listener.bio);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const save = useMutation({
+    mutationFn: async () => {
+      const avatar = photoFile ? await fileToBase64(photoFile) : undefined;
+      return api.updateListenerProfile({
+        bio: bio.trim(),
+        avatar,
+        removeAvatar: !photoFile && removePhoto ? true : undefined,
+      });
+    },
+    onSuccess: () => {
+      setSaved(true);
+      setError("");
+      setPhotoFile(null);
+      setRemovePhoto(false);
+      void queryClient.invalidateQueries({ queryKey: ["platform"] });
+    },
+    onError: (e) => setError(e instanceof Error ? tr(e.message) : tr("That didn't save — try again.")),
+  });
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#08050e]/95 sm:items-center" role="dialog" aria-modal="true" aria-label={tr("{a}'s listener profile", { a: listener.name })} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="w-full max-w-md bg-[#1d1029] p-5 pb-safe">
+        <div className="flex items-start justify-between">
+          <h3 className="font-display text-lg">{tr("LISTENER PROFILE")}</h3>
+          <button type="button" aria-label={tr("Close")} onClick={onClose} className="p-2 text-[var(--dim)]">
+            <X size={20} /> {tr("Close")}
+          </button>
+        </div>
+        <div className="mt-4 flex items-center gap-3">
+          <img src={listener.avatarUrl ?? defaultAvatar} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" />
+          <div className="min-w-0">
+            <p className="truncate text-base font-bold">{listener.name}</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{tr("Listener")}</p>
+          </div>
+        </div>
+        {listener.bio.trim() !== "" ? (
+          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-[#e8d9cf]">{listener.bio}</p>
+        ) : (
+          <p className="mt-3 text-sm text-[var(--dim)]">{tr("No bio yet.")}</p>
+        )}
+        {isOwn && (
+          <form className="mt-5 space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+            <div>
+              <label htmlFor="listener-card-bio" className="text-sm font-medium">{tr("Your bio")}</label>
+              <textarea
+                id="listener-card-bio"
+                {...FIELDS.updateListenerProfile.bio}
+                value={bio}
+                onChange={(e) => { setBio(e.target.value); setSaved(false); }}
+                rows={3}
+                placeholder={tr("A line or two about you")}
+                className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+              />
+            </div>
+            <div>
+              <label htmlFor="listener-card-photo" className="text-sm font-medium">{tr("Profile photo")}</label>
+              <input id="listener-card-photo" type="file" accept="image/*" onChange={(e) => { setPhotoFile(e.target.files?.[0] ?? null); setSaved(false); }} className="mt-1 block w-full text-sm text-[var(--dim)]" />
+            </div>
+            {listener.avatarUrl && !photoFile && (
+              <label className="flex cursor-pointer items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={removePhoto}
+                  onChange={(e) => { setRemovePhoto(e.target.checked); setSaved(false); }}
+                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                />
+                <span>{tr("Remove my photo")}</span>
+              </label>
+            )}
+            {error && <p role="alert" className="text-sm text-[var(--accent)]">{error}</p>}
+            {saved && <p className="text-sm font-semibold text-[var(--accent)]">{tr("Saved — your profile is updated.")}</p>}
+            <button
+              type="submit"
+              disabled={save.isPending}
+              className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+            >
+              <Check size={16} /> {save.isPending ? tr("Saving…") : tr("Save your profile")}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function MyHouseSection({
   artist,
   artists,
@@ -9444,6 +9623,8 @@ function MyHouseSection({
   listenerName,
   onListenerNameChange,
   founderName,
+  listenerAccounts,
+  onOpenListenerProfile,
 }: {
   artist: Artist;
   artists: Artist[];
@@ -9451,6 +9632,8 @@ function MyHouseSection({
   listenerName: string;
   onListenerNameChange: (n: string) => void;
   founderName: string;
+  listenerAccounts: ListenerAccount[];
+  onOpenListenerProfile: (listener: ListenerAccount) => void;
 }) {
   const queryClient = useQueryClient();
   const isOwner = viewer?.artistId === artist.id;
@@ -9607,6 +9790,25 @@ function MyHouseSection({
   const myName = viewer
     ? artists.find((a) => a.id === viewer.artistId)?.name ?? viewer.displayName
     : guestName.trim();
+  // A name that belongs to a signed-up listener (and carries no
+  // artist id) opens their listener profile card on tap — in the
+  // member list, the house chat and the blog comments alike.
+  const listenerFor = (name: string) =>
+    listenerAccounts.find((l) => l.name.trim().toLowerCase() === name.trim().toLowerCase()) ?? null;
+  const listenerNameButton = (name: string, artistId: number | null, className: string) => {
+    const account = artistId == null ? listenerFor(name) : null;
+    if (!account) return <span className={className}>{name}</span>;
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenListenerProfile(account)}
+        aria-label={tr("Open {a}'s listener profile", { a: name })}
+        className={`${className} text-left underline decoration-2 underline-offset-4`}
+      >
+        {name}
+      </button>
+    );
+  };
   const houseStyle = (house?.accent
     ? { "--accent": house.accent }
     : undefined) as CSSProperties | undefined;
@@ -9753,7 +9955,7 @@ function MyHouseSection({
                       <ul className="mt-2 space-y-1.5">
                         {house.members.map((m) => (
                           <li key={m.id} className="text-sm">
-                            <span className="font-semibold">{m.memberName}</span>{" "}
+                            {listenerNameButton(m.memberName, m.memberArtistId, "font-semibold")}{" "}
                             <span className="text-xs text-[var(--dim)]">
                               {tr("joined")} {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
                             </span>
@@ -9951,7 +10153,7 @@ function MyHouseSection({
                               {post.comments.map((c) => (
                                 <li key={c.id}>
                                   <div className="flex items-baseline gap-2">
-                                    <span className="min-w-0 break-words text-sm font-bold text-white">{c.authorName}</span>
+                                    {listenerNameButton(c.authorName, c.authorArtistId, "min-w-0 break-words text-sm font-bold text-white")}
                                     <span className="shrink-0 text-[11px] text-[#9a9aa2]">
                                       {new Date(c.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
                                       {new Date(c.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}
@@ -9999,7 +10201,7 @@ function MyHouseSection({
                       {house.messages.map((m) => (
                         <li key={m.id}>
                           <div className="flex items-baseline gap-2">
-                            <span className="min-w-0 break-words text-sm font-bold text-white">{m.authorName}</span>
+                            {listenerNameButton(m.authorName, m.authorArtistId, "min-w-0 break-words text-sm font-bold text-white")}
                             <span className="shrink-0 text-[11px] text-[#9a9aa2]">
                               {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
                               {new Date(m.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}

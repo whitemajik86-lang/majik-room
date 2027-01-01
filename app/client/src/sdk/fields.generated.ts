@@ -145,6 +145,27 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "name": "removeBanner"
     }
   },
+  "updateListenerProfile": {
+    "bio": {
+      "name": "bio",
+      "maxLength": 600
+    },
+    "avatar": {
+      "dataBase64": {
+        "name": "dataBase64",
+        "minLength": 1,
+        "maxLength": 40000000
+      },
+      "mimeType": {
+        "name": "mimeType",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    "removeAvatar": {
+      "name": "removeAvatar"
+    }
+  },
   "addArtistPhoto": {
     "artistId": {
       "name": "artistId",

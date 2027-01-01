@@ -1026,6 +1026,33 @@ export const users = sqliteTable("users", {
     .$defaultFn(() => new Date()),
 });
 
+// Listener profiles (White, 2027-01-01): a listener can sign up
+// for an account that carries a small profile of its own — a name,
+// a profile photo and a bio, nothing more. The account is a plain
+// users row whose artist_id stays null, so every artist gate on
+// the platform (uploads, premium, shop, stations — all keyed on
+// owning an artist profile) refuses a listener by construction.
+// One profile per account (the unique index). The name is an
+// identity like an artist's: listener signup refuses artist names
+// and other accounts' names, and resolveListenerName reserves a
+// listener's name for everyone else — so a signed-in listener acts
+// under their own profile name everywhere a typed name used to go
+// (house joins, house chat, track comments).
+export const listeners = sqliteTable(
+  "listeners",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id").notNull(),
+    name: text("name").notNull(),
+    avatarBlobKey: text("avatar_blob_key"),
+    bio: text("bio").notNull().default(""),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("listeners_user_unique").on(table.userId)],
+);
+
 // Server-side sessions: the browser holds only a random token in an
 // HttpOnly cookie; the token's sha256 is what's stored here, so a database
 // leak never hands out live sessions. Expired rows are pruned on lookup.

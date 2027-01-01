@@ -62,6 +62,7 @@ import {
   requestPasswordReset,
   resetPassword,
   resolveSessionUser,
+  signUpListener,
   signUpUser,
 } from "./auth";
 import { appBaseUrl, sendPasswordResetEmail } from "./mail";
@@ -258,6 +259,34 @@ async function main(): Promise<void> {
       setSessionCookie(res, session.token, req);
       // A new account means a new artist profile — drop cached payloads
       // so the next front-page load shows them.
+      invalidatePlatformCache();
+      res.json({ user });
+    } catch (err) {
+      authError(res, err);
+    }
+  });
+
+  // Listener signup (White, 2027-01-01): same session machinery,
+  // but the account owns a listener profile (name, photo, bio)
+  // and no artist profile — see signUpListener in auth.ts.
+  const signUpListenerBody = z.object({
+    email: z.string().min(3).max(120),
+    password: z.string().min(8).max(200),
+    displayName: z.string().trim().min(1).max(80),
+    bio: z.string().trim().max(600).default(""),
+  });
+  app.post("/auth/signup-listener", async (req: Request, res: Response) => {
+    const parsed = signUpListenerBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: readableZodMessage(parsed.error) });
+      return;
+    }
+    try {
+      const user = await signUpListener(db, parsed.data);
+      const session = await createSession(db, user.id);
+      setSessionCookie(res, session.token, req);
+      // A new listener profile — drop cached payloads so the next
+      // load carries it.
       invalidatePlatformCache();
       res.json({ user });
     } catch (err) {

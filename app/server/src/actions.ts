@@ -985,6 +985,18 @@ const battleWatchdogOut = z.object({
   at: z.string(),
 });
 
+// Listener profiles (White, 2027-01-01): one signed-up
+// listener's public profile — a name, a photo and a bio, nothing
+// more. Every registered listener rides the platform payload so
+// a listener's name wherever it appears (a house member list, a
+// house chat line, a blog comment) can open this profile.
+const listenerAccountOut = z.object({
+  id: z.number(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  bio: z.string(),
+});
+
 // My House (White, 2027-01-01): the house detail getHouse returns.
 // The public half (pitch, welcome, price, member count, the door
 // fee door) is for everyone; members, messages and the watchdog
@@ -1680,6 +1692,10 @@ const platformResponse = z.object({
       // The viewer's own free host boosts left (0 for guests and
       // non-hosts) — private, only ever sent to the account itself.
       freeBoostsBalance: z.number(),
+      // The viewer's own listener profile when their account is a
+      // listener account (no artist profile rides along) — null
+      // for artist accounts and for accounts without one.
+      listener: listenerAccountOut.nullable(),
     })
     .nullable(),
   artists: z.array(artistOut),
@@ -1798,6 +1814,10 @@ const platformResponse = z.object({
   }),
   battleVoteGoal: z.number(),
   listenerProfiles: z.array(listenerChartOut),
+  // Every signed-up listener's public profile (name, photo, bio)
+  // — the registered listeners, distinct from the computed
+  // listenerProfiles above (earned-badge standings by name).
+  listenerAccounts: z.array(listenerAccountOut),
   hostPlan: z.object({
     name: z.string(),
     priceCents: z.number(),
@@ -2070,6 +2090,7 @@ async function referencedBlobKeys(ctx: Ctx): Promise<Set<string>> {
   const keys = new Set<string>();
   const add = (key: string | null | undefined) => { if (key) keys.add(key); };
   for (const a of await db.select().from(schema.artists)) { add(a.avatarBlobKey); add(a.bannerBlobKey); }
+  for (const l of await db.select().from(schema.listeners)) add(l.avatarBlobKey);
   for (const t of await db.select().from(schema.tracks)) { add(t.audioBlobKey); add(t.coverBlobKey); }
   for (const p of await db.select().from(schema.artistPhotos)) add(p.blobKey);
   for (const p of await db.select().from(schema.shopProducts)) add(p.imageBlobKey);
@@ -2140,6 +2161,13 @@ async function resolveListenerName(ctx: Ctx, supplied: string): Promise<string> 
   const userRows = await db.select().from(schema.users);
   if (userRows.some((u) => u.displayName.trim().toLowerCase() === lower)) {
     throw new Error("That name belongs to an account on the platform — use your own name.");
+  }
+  // A signed-up listener's profile name is reserved the same way
+  // (their account's display name already covers it above; this
+  // keeps the guard whole even if the two ever drift).
+  const listenerRows = await db.select().from(schema.listeners);
+  if (listenerRows.some((l) => l.name.trim().toLowerCase() === lower)) {
+    throw new Error("That name belongs to a listener on the platform — use your own name.");
   }
   return name;
 }
@@ -3694,6 +3722,27 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     }
   }
   const trackRows = await db.select().from(schema.tracks).orderBy(desc(schema.tracks.id));
+  // Listener profiles (White, 2027-01-01): every signed-up
+  // listener's public profile rides the payload, and the viewer's
+  // own profile is picked out of the same rows for the viewer
+  // object below.
+  const listenerAccountRows = await db.select().from(schema.listeners).orderBy(asc(schema.listeners.id));
+  const listenerAccounts: z.infer<typeof listenerAccountOut>[] = await Promise.all(
+    listenerAccountRows.map(async (l) => ({
+      id: l.id,
+      name: l.name,
+      avatarUrl: l.avatarBlobKey ? await ctx.blobs.getUrl(l.avatarBlobKey) : null,
+      bio: l.bio,
+    })),
+  );
+  const viewerUserId = ctx.user?.id ?? null;
+  const viewerListenerRow =
+    viewerUserId != null && ctx.user?.artistId == null
+      ? listenerAccountRows.find((l) => l.userId === viewerUserId) ?? null
+      : null;
+  const viewerListener: z.infer<typeof listenerAccountOut> | null = viewerListenerRow
+    ? listenerAccounts.find((l) => l.id === viewerListenerRow.id) ?? null
+    : null;
   // Each table is read once: the recent-N lists the response carries are
   // sliced out of the full load in memory, so a slow store is hit once per
   // table instead of twice (capped list + full load for totals/charts).
@@ -5043,6 +5092,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
         displayName: ctx.user.displayName,
         artistId: ctx.user.artistId,
         freeBoostsBalance: viewerArtistRow?.freeBoostsBalance ?? 0,
+        listener: viewerListener,
       }
     : null;
   for (const a of artists) {
@@ -5660,6 +5710,7 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
     weeklyCharts,
     battleVoteGoal: BATTLE_VOTE_GOAL,
     listenerProfiles,
+    listenerAccounts,
     hostPlan: {
       name: "Host",
       priceCents: HOST_PRICE_CENTS,
@@ -7043,11 +7094,29 @@ const HOUSE_POST_LIMIT = 20;
 const HOUSE_POST_COMMENT_LIMIT = 20;
 const HOUSE_POST_BODY_MAX_CHARS = 2000;
 
+// The signed-in listener's own profile row, when the session
+// belongs to a listener account (an account with no artist
+// profile and a listeners row). Everywhere a listener member
+// used to be found by a typed name, the session now carries the
+// identity instead — the name on the profile IS the membership
+// name, and resolveListenerName reserves it for everyone else.
+async function sessionListenerProfile(
+  db: Db,
+  ctx: Ctx,
+): Promise<typeof schema.listeners.$inferSelect | null> {
+  if (!ctx.user || ctx.user.artistId != null) return null;
+  const rows = await db.select().from(schema.listeners).where(eq(schema.listeners.userId, ctx.user.id)).limit(1);
+  return rows[0] ?? null;
+}
+
 // Who is looking at a house, resolved once for every house action:
 // the host themselves, the founder, a signed-in member (by artist
-// id), or a listener member (by the name they joined under — the
-// listenerName pattern; names belonging to artists are reserved by
-// resolveListenerName, so a name match can only be that listener).
+// id), a signed-in listener member (by their session — their
+// profile name is the membership name), or a guest listener member
+// (by the name they joined under — the listenerName pattern; names
+// belonging to artists are reserved by resolveListenerName, and a
+// registered listener's name resolves only for their own session,
+// so a name match can only be that listener).
 async function houseAccess(
   db: Db,
   ctx: Ctx,
@@ -7079,7 +7148,34 @@ async function houseAccess(
       .from(schema.houseMembers)
       .where(and(eq(schema.houseMembers.houseArtistId, houseArtistId), eq(schema.houseMembers.memberName, memberName.trim())))
       .limit(1);
-    memberRow = rows[0] ?? null;
+    const row = rows[0] ?? null;
+    if (row && row.memberArtistId == null) {
+      // A name-leg row only ever speaks for a GUEST member. If
+      // the name is a registered listener's profile name, the row
+      // is that account's membership — their session leg below is
+      // the only way in, and a typed copy of their name resolves
+      // nothing (the reserved-name guard's whole point).
+      const claimed = await db
+        .select()
+        .from(schema.listeners)
+        .where(eq(schema.listeners.name, row.memberName))
+        .limit(1);
+      if (claimed.length === 0) memberRow = row;
+    }
+  }
+  if (!memberRow && viewerArtistId == null) {
+    // A signed-in listener's membership lives under their profile
+    // name — the session carries it, so no typed name is needed
+    // (the client sends an empty memberName for signed-in viewers).
+    const listener = await sessionListenerProfile(db, ctx);
+    if (listener) {
+      const rows = await db
+        .select()
+        .from(schema.houseMembers)
+        .where(and(eq(schema.houseMembers.houseArtistId, houseArtistId), eq(schema.houseMembers.memberName, listener.name)))
+        .limit(1);
+      memberRow = rows[0] ?? null;
+    }
   }
   return { host, isHost, isFounder, isMember: memberRow != null, memberRow };
 }
@@ -7146,6 +7242,12 @@ export const Actions = {
       const user = requireAuth(ctx);
       if (user.artistId != null) {
         throw new Error("Your account already has an artist profile — edit that one from the Artists tab.");
+      }
+      // A listener account stays a listener account (White,
+      // 2027-01-01): it never creates an artist profile — joining
+      // as an artist means signing up as one.
+      if (await sessionListenerProfile(db, ctx)) {
+        throw new Error("This is a listener account — a listener profile can't become an artist profile. To join as an artist, sign up with a new account.");
       }
       // Artist names are unique on the platform — a second profile with an
       // existing artist's name would let someone post as that artist.
@@ -7267,6 +7369,46 @@ export const Actions = {
         args.avatar || args.removeAvatar ? current?.avatarBlobKey : null,
         args.banner || args.removeBanner ? current?.bannerBlobKey : null,
       ]);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  updateListenerProfile: defineAction({
+    description: "Edits the signed-in listener's own listener profile (White, 2027-01-01): the bio and the profile photo. The profile is found from the session, never from a supplied id — a listener can only ever edit their own. The name never changes here: names are identities, reserved platform-wide. Artist accounts have no listener profile and are refused.",
+    request: z.object({
+      bio: z.string().trim().max(600),
+      avatar: fileInput.optional(),
+      removeAvatar: z.boolean().optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireAuth(ctx);
+      const listener = await sessionListenerProfile(db, ctx);
+      if (!listener) {
+        throw new Error("Your account has no listener profile — listener profiles are made with the listener sign-up on the Home page.");
+      }
+      if (args.avatar) requireUploadFile(args.avatar, "image");
+      const patch: Partial<typeof schema.listeners.$inferInsert> = { bio: args.bio };
+      const newFiles: { key: string; file: { dataBase64: string; mimeType: string } }[] = [];
+      if (args.avatar) {
+        const key = `avatars/${crypto.randomUUID()}`;
+        newFiles.push({ key, file: args.avatar });
+        patch.avatarBlobKey = key;
+      } else if (args.removeAvatar) {
+        patch.avatarBlobKey = null;
+      }
+      await putBlobsOrRollback(ctx, newFiles);
+      try {
+        await db.update(schema.listeners).set(patch).where(eq(schema.listeners.id, listener.id));
+      } catch (err) {
+        await deleteBlobsQuietly(ctx, newFiles.map((f) => f.key));
+        throw err;
+      }
+      // A replaced or removed photo: delete the old file so it
+      // doesn't sit on the volume forever as an orphan.
+      await deleteBlobsQuietly(ctx, [args.avatar || args.removeAvatar ? listener.avatarBlobKey : null]);
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -8916,8 +9058,10 @@ export const Actions = {
       if (access.isMember) return { ok: true, alreadyMember: true };
       // Who is joining: a signed-in artist joins as themselves
       // (their artist name rides the row, like everywhere else);
-      // a listener joins under the name they typed, run through
-      // the same reserved-name guard as comments and submissions.
+      // a signed-in listener joins under their profile name,
+      // carried by the session; a guest listener joins under the
+      // name they typed, run through the same reserved-name guard
+      // as comments and submissions.
       let memberArtistId: number | null = null;
       let memberName = "";
       if (ctx.user?.artistId != null) {
@@ -8925,8 +9069,13 @@ export const Actions = {
         const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, memberArtistId)).limit(1);
         memberName = rows[0]?.name ?? ctx.user.displayName;
       } else {
-        memberName = await resolveListenerName(ctx, args.memberName);
-        if (memberName === "") throw new Error("Tell us your name first — your membership lives under it.");
+        const listener = await sessionListenerProfile(db, ctx);
+        if (listener) {
+          memberName = listener.name;
+        } else {
+          memberName = await resolveListenerName(ctx, args.memberName);
+          if (memberName === "") throw new Error("Tell us your name first — your membership lives under it.");
+        }
       }
       // One membership per person per house on either identity leg.
       const existing = await db.select().from(schema.houseMembers).where(eq(schema.houseMembers.houseArtistId, args.houseArtistId));

@@ -157,6 +157,51 @@ export async function signUpUser(
   return { ...toAuthUser(row), artistId };
 }
 
+// Listener signup (White, 2027-01-01): same email + password
+// machinery as artist signup, but the account owns a LISTENER
+// profile (a name, a photo set later from the profile card, and a
+// bio) and NO artist profile — users.artist_id stays null, so
+// every artist gate on the platform refuses this account by
+// construction. A listener name is an identity like an artist
+// name: it cannot be an artist's name (any artist, owned or not —
+// resolveListenerName reserves them all), another account's name,
+// or another listener's name.
+export async function signUpListener(
+  db: Db,
+  args: { email: string; password: string; displayName: string; bio: string },
+): Promise<AuthUser> {
+  const email = normalizeEmail(args.email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+  if (args.password.length < 8) throw new Error("Password needs at least 8 characters.");
+  const displayName = args.displayName.trim();
+  if (displayName.length < 1) throw new Error("Enter your listener name.");
+  if (displayName.length > 80) throw new Error("Listener name is too long.");
+  const bio = args.bio.trim();
+  if (bio.length > 600) throw new Error("Bio is too long.");
+  const existing = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
+  if (existing.length > 0) throw new Error("That email already has an account — log in instead.");
+  const nameKey = displayName.toLowerCase();
+  const allUsers = await db.select().from(schema.users);
+  if (allUsers.some((u) => u.displayName.trim().toLowerCase() === nameKey)) {
+    throw new Error("That name is already taken — pick another one.");
+  }
+  const artistRows = await db.select().from(schema.artists);
+  if (artistRows.some((a) => a.name.trim().toLowerCase() === nameKey)) {
+    throw new Error("That name belongs to an artist on the platform — pick another one.");
+  }
+  const listenerRows = await db.select().from(schema.listeners);
+  if (listenerRows.some((l) => l.name.trim().toLowerCase() === nameKey)) {
+    throw new Error("That listener name is already taken — pick another one.");
+  }
+  const [row] = await db
+    .insert(schema.users)
+    .values({ email, passwordHash: await hashPassword(args.password), displayName })
+    .returning();
+  if (!row) throw new Error("Couldn't create the account — try again.");
+  await db.insert(schema.listeners).values({ userId: row.id, name: displayName, bio });
+  return toAuthUser(row);
+}
+
 export async function logInUser(db: Db, args: { email: string; password: string }): Promise<AuthUser> {
   const email = normalizeEmail(args.email);
   const rows = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
@@ -243,6 +288,13 @@ export async function resetPassword(
 // owner yet and its name matches the account's artist name.
 export async function claimArtistProfile(db: Db, user: AuthUser, artistId: number): Promise<AuthUser> {
   if (user.artistId != null) throw new Error("Your account already has an artist profile.");
+  // A listener account stays a listener account (White, 2027-01-01):
+  // it never takes on an artist profile, by claim or by creation —
+  // joining as an artist means signing up as one.
+  const listenerRows = await db.select().from(schema.listeners).where(eq(schema.listeners.userId, user.id)).limit(1);
+  if (listenerRows.length > 0) {
+    throw new Error("This is a listener account — a listener profile can't become an artist profile. To join as an artist, sign up with a new account.");
+  }
   const artistRows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
   const artist = artistRows[0];
   if (!artist) throw new Error("That artist profile doesn't exist anymore.");
