@@ -2382,6 +2382,24 @@ async function artistHasHostPremium(db: Db, artistId: number): Promise<boolean> 
   return premiumKindsFromRows(premiumRows, artistId, grantRows).has("host_premium");
 }
 
+/** Uploads ride on a monthly premium (White, 2026-12-31): free and
+ *  unlimited with Artist Premium or Host Premium, and only then.
+ *  The SAME read the payload uses — premiumKindsFromRows over the
+ *  artist's paid rows plus live founder gifts, so the two-week trial
+ *  and the standing free passes count exactly like paid months.
+ *  The founder is exempt, like every other premium surface. */
+async function artistCanUpload(db: Db, artistId: number): Promise<boolean> {
+  const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, artistId)).limit(1);
+  if (rows[0]?.isFounder === 1) return true;
+  const premiumRows = await db
+    .select()
+    .from(schema.premiumSubscriptions)
+    .where(eq(schema.premiumSubscriptions.artistId, artistId));
+  const grantRows = await founderGrantsFor(db, artistId);
+  const kinds = premiumKindsFromRows(premiumRows, artistId, grantRows);
+  return kinds.has("artist_premium") || kinds.has("host_premium");
+}
+
 /**
  * Who may run a host's shows: the host themselves, or the co-host
  * they named — and the co-host's keys only turn while the host's
@@ -7156,6 +7174,12 @@ export const Actions = {
       requireOwnArtist(ctx, args.artistId);
       const artist = await db.select().from(schema.artists).where(eq(schema.artists.id, args.artistId)).limit(1);
       if (artist.length === 0) throw new Error("That artist profile doesn't exist anymore.");
+      // Upload gate (White, 2026-12-31): a NEW song needs a monthly
+      // premium behind it — checked before any bytes are stored, so a
+      // refused upload saves nothing. Existing tracks are untouched.
+      if (!(await artistCanUpload(db, args.artistId))) {
+        throw new Error("Uploads are free with a monthly premium — Artist Premium $10/month or Host Premium $20/month.");
+      }
       requireGenre(args.genre);
       requireUploadFile(args.audio, "audio");
       if (args.cover) requireUploadFile(args.cover, "image");

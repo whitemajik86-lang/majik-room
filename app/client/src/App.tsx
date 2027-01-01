@@ -6969,7 +6969,7 @@ function ProfileView({
       )}
 
       {activeTab === "studio" && isOwnProfile && (
-        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} onPlay={onPlay} currentId={currentId} playing={playing} onViewSongs={() => setActiveTab("songs")} initialEditingTrackId={studioEditTrackId} onEditConsumed={() => setStudioEditTrackId(null)} />
+        <UploadTrackForm artist={artist} tracks={ownTracks} battles={data.battles} onPlay={onPlay} currentId={currentId} playing={playing} onViewSongs={() => setActiveTab("songs")} initialEditingTrackId={studioEditTrackId} onEditConsumed={() => setStudioEditTrackId(null)} onGoPremium={() => openProfileTab("pimp")} />
       )}
 
       {activeTab === "editsongs" && isOwnProfile && (
@@ -7354,7 +7354,7 @@ function ShowResultsSection({ artist }: { artist: Artist }) {
 // These live on an artist's own profile (login + ownership gated):
 // uploads + track management, submit to host, shop, tips, host controls.
 
-function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, onViewSongs, initialEditingTrackId, onEditConsumed }: {
+function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, onViewSongs, initialEditingTrackId, onEditConsumed, onGoPremium }: {
   artist: Artist;
   tracks: Track[];
   battles: Battle[];
@@ -7364,6 +7364,7 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
   onViewSongs: () => void;
   initialEditingTrackId?: number | null;
   onEditConsumed?: () => void;
+  onGoPremium: () => void;
 }) {
   const queryClient = useQueryClient();
   const [formKey, setFormKey] = useState(0);
@@ -7477,6 +7478,14 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
     },
   });
 
+  // Upload gate (White, 2026-12-31): the form only opens while a
+  // monthly premium is live — the same flags the payload already
+  // carries (paid, trial, gift or free pass all fold into them).
+  // The server refuses the upload either way; this just shows the
+  // door instead of a form that can't go through. Managing and
+  // editing the songs already up is never gated.
+  const canUpload = artist.isFounder || artist.isArtistPremium || artist.isHostPremium;
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const errs: typeof fieldErrors = {};
@@ -7516,6 +7525,12 @@ function UploadTrackForm({ artist, tracks, battles, onPlay, currentId, playing, 
 
       {editingTrack ? (
         <p className="mt-2 text-sm text-[var(--dim)]">{tr("Editing below — close the editor to upload a new track.")}</p>
+      ) : !canUpload ? (
+        <div className="mt-4 p-4">
+          <h4 className="font-display text-base">{tr("Uploads are free with Premium")}</h4>
+          <p className="mt-1 text-sm text-[#cfcfd4]">{tr("Uploads are free and unlimited with Artist Premium ($10/month) or Host Premium ($20/month).")}</p>
+          <button type="button" onClick={onGoPremium} className="mt-2 inline-flex min-h-11 items-center px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("Get Premium — it lives in Pimp My Room")}</button>
+        </div>
       ) : (
       <form key={formKey} onSubmit={submit} className="mt-4 p-4">
         <div className="space-y-3">
