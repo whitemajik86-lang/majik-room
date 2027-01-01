@@ -44,7 +44,6 @@ Medal,
 Menu,
 MessageCircle,
 Mic2,
-MousePointerClick,
 Music2,
 Pause,
 Pencil,
@@ -2613,7 +2612,7 @@ export function App() {
           <div className="absolute inset-0 bg-gradient-to-r from-[#08050eb8] via-transparent to-[#08050e8c]" />
           <div className="hero-copy-shadow relative mx-auto flex max-w-5xl flex-col items-center justify-center px-4 py-6 text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[var(--gold)]">{tr("Majik Made Entertainment")}</p>
-            <h1 className="font-display fire-title mt-2 text-2xl leading-[0.95] min-[420px]:text-3xl sm:text-4xl">
+            <h1 className="font-display fire-title mt-2 text-xl leading-[0.95] min-[420px]:text-2xl sm:text-3xl">
               {tr("YOUR MUSIC.")} <br />
               <span className="fire-gradient-text">{tr("YOUR PLATFORM.")}</span>
             </h1>
@@ -2638,7 +2637,7 @@ export function App() {
 
       {!authView && tab === "listen" && (
         <div className="relative z-10 mx-auto max-w-5xl px-4 sm:px-6">
-          <p className="mt-6 text-center text-sm font-bold uppercase leading-relaxed tracking-wide">
+          <p className="mt-6 text-center text-xs font-bold uppercase leading-relaxed tracking-wide">
             {"THE PLATFORM DOESN'T MAKE YOUR MONEY. YOU PUT THE WORK IN. INVEST IN YOURSELF. BUILD YOUR EMPIRE. WE ARE THE HOUSE. WE ARE THE DOORWAY. WANT TO MAKE MONEY? MAKE YOUR OWN MAGIC."}
           </p>
         </div>
@@ -3730,7 +3729,11 @@ function FrontPageReelSection() {
   }, []);
   return (
     <section aria-label={tr("How The Majik Room works")} className="pt-6">
-      <div className="mx-auto max-w-sm">
+      {/* Featured size, not a full-screen takeover (White, 2026-12-31):
+          narrower width cap keeps the 9/16 reel near 60vh tall, and the
+          max-h cap holds that on short viewports — the video letterboxes
+          on black, never cropped. */}
+      <div className="mx-auto max-w-[15rem]">
         <video
           ref={videoRef}
           src="/how-it-works-reel-v3.mp4"
@@ -3738,7 +3741,7 @@ function FrontPageReelSection() {
           playsInline
           preload="metadata"
           onPlay={(e) => claimAudio(e.currentTarget)}
-          className="aspect-[9/16] w-full rounded-[var(--radius)] bg-black"
+          className="aspect-[9/16] max-h-[60vh] w-full rounded-[var(--radius)] bg-black"
         />
       </div>
     </section>
@@ -4893,7 +4896,7 @@ function ArtistsTab({
   return (
     <section aria-label={tr("Artists")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">{tr("THE ARTISTS")}</h2>{" "}
+        <h2 className="font-display text-lg">{tr("THE ARTISTS")}</h2>{" "}
         <span className="word-gaps  text-xs font-bold text-[var(--accent)]">{needle ? countLabel(results.length, "{a} ARTIST MATCH", "{a} ARTIST MATCHES") : countLabel(sorted.length, "{a} ARTIST IN THE ROOM", "{a} ARTISTS IN THE ROOM")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
@@ -5576,7 +5579,7 @@ function CommunityTab({
   return (
     <section aria-label={tr("Community")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">{tr("COMMUNITY")}</h2>
+        <h2 className="font-display text-lg">{tr("COMMUNITY")}</h2>
         <span className=" text-xs font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">{tr("COMMENTS · REACTIONS · FOLLOWS")}</span>
       </div>
       <HowItWorks lead={tr("Comment, react, and follow the artists you ride for.")}>
@@ -14713,11 +14716,9 @@ function BattlesTab({
   return (
     <section aria-label={tr("Battle of the Songs")} className="pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-xl">{tr("BATTLE OF THE SONGS")}</h2>{" "}
+        <h2 className="font-display text-lg">{tr("BATTLE OF THE SONGS")}</h2>{" "}
         <span className="word-gaps text-xs font-bold text-[var(--accent)]">{countLabel(voteGoal, "FIRST TO {a} VOTE WINS", "FIRST TO {a} VOTES WINS", { a: voteGoal.toLocaleString(currentLocale()) })}</span>
       </div>
-      <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
-        <MousePointerClick size={18} className="shrink-0" /> {tr("TAP TO VOTE under the song you ride for.")}</p>
       <BattleEnterDoor viewerArtistId={viewerArtistId} tracks={tracks} onGoSignup={onGoSignup} />
       <HowItWorks lead={tr("Want your song in a battle? Tap ENTER YOUR SONG IN BATTLES right above and pick your song.")}>
       <p className="max-w-2xl text-sm text-[#cfcfd4]">
