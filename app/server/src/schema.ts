@@ -67,6 +67,20 @@ export const artists = sqliteTable("artists", {
   // pays through the host's own pay link (payUrl) and confirms, the
   // same door model as tips, boosts and spotlights.
   submissionPriceCents: integer("submission_price_cents").notNull().default(0),
+  // My House (White, 2027-01-01): a host's own membership house on
+  // their profile. houseOpen is the door state — 0 until the host
+  // pays the one-time $3 door fee through the FOUNDER's pay link
+  // and confirms in the tab (door model: the site never touches the
+  // money, never verifies it). housePriceCents is what members pay
+  // to join, through the HOST's own pay link — the host keeps 100%,
+  // 0 = joining is free. housePitch is what members get, in the
+  // host's own words; houseWelcome is the line over the door;
+  // houseAccent dresses the house tab (a Pimp My Room swatch hex).
+  houseOpen: integer("house_open").notNull().default(0),
+  housePriceCents: integer("house_price_cents").notNull().default(0),
+  housePitch: text("house_pitch"),
+  houseWelcome: text("house_welcome"),
+  houseAccent: text("house_accent"),
   // The ONE co-host this host has named (Host Premium, 2026-12-21):
   // another artist who can go live and run the queue on the host's
   // stations while the host's Host Premium is live. Never money,
@@ -1252,3 +1266,58 @@ export const tapIns = sqliteTable(
   },
   (table) => [uniqueIndex("tap_ins_owner_day_unique").on(table.ownerKey, table.day)],
 );
+
+// My House members (White, 2027-01-01): one row per member of one
+// host's house. A signed-in member carries their artist id AND
+// their artist name; a listener member carries only the name they
+// joined under (the listenerName pattern — listeners have no
+// accounts). The unique indexes keep one membership per person per
+// house on each identity leg. Membership money never appears here
+// or anywhere on the site — it runs through the host's own link.
+export const houseMembers = sqliteTable(
+  "house_members",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    houseArtistId: integer("house_artist_id").notNull(),
+    memberArtistId: integer("member_artist_id"),
+    memberName: text("member_name").notNull().default(""),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("house_members_artist_unique").on(table.houseArtistId, table.memberArtistId),
+    uniqueIndex("house_members_name_unique").on(table.houseArtistId, table.memberName),
+  ],
+);
+
+// A house's own chatroom (White, 2027-01-01): only the host, the
+// house's members and the founder can read or post — enforced in
+// the getHouse / postHouseMessage actions; these rows never ride
+// the public platform payload. authorArtistId is null for listener
+// members, who post under their joined name.
+export const houseMessages = sqliteTable("house_messages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  houseArtistId: integer("house_artist_id").notNull(),
+  authorArtistId: integer("author_artist_id"),
+  authorName: text("author_name").notNull().default(""),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// The House Watchdog (White, 2027-01-01): any house-chat
+// participant can flag a message for disrespect; the flag lands
+// here and the founder reads them in the House Watchdog list in
+// his own My House tab. Flags only — a flag never hides a message
+// or punishes anyone on its own, same rule as the Battle Watchdog.
+export const houseReports = sqliteTable("house_reports", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  houseArtistId: integer("house_artist_id").notNull(),
+  messageId: integer("message_id").notNull(),
+  reporterName: text("reporter_name").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

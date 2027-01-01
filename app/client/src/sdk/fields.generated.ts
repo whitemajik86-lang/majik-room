@@ -847,6 +847,118 @@ export const FIELDS: ActionFields<typeof Actions> = {
       "max": 20000
     }
   },
+  "openMyHouse": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "setHousePrice": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 20000
+    }
+  },
+  "updateHouse": {
+    "hostArtistId": {
+      "name": "hostArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "pitch": {
+      "name": "pitch",
+      "maxLength": 600
+    },
+    "welcome": {
+      "name": "welcome",
+      "maxLength": 160
+    },
+    "accent": {
+      "name": "accent",
+      "maxLength": 20
+    }
+  },
+  "joinHouse": {
+    "houseArtistId": {
+      "name": "houseArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "memberName": {
+      "name": "memberName",
+      "maxLength": 60
+    }
+  },
+  "getHouse": {
+    "houseArtistId": {
+      "name": "houseArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "memberName": {
+      "name": "memberName",
+      "maxLength": 60
+    }
+  },
+  "postHouseMessage": {
+    "houseArtistId": {
+      "name": "houseArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
+    },
+    "memberName": {
+      "name": "memberName",
+      "maxLength": 60
+    }
+  },
+  "reportHouseMessage": {
+    "houseArtistId": {
+      "name": "houseArtistId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "messageId": {
+      "name": "messageId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "memberName": {
+      "name": "memberName",
+      "maxLength": 60
+    }
+  },
   "reportTrack": {
     "trackId": {
       "name": "trackId",

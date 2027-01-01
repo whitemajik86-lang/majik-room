@@ -32,6 +32,7 @@ Gift,
 Globe,
 Headphones,
 Heart,
+Home,
 ImagePlus,
 KeyRound,
 Library,
@@ -3307,6 +3308,11 @@ function PlatformRules() {
       ],
     },
     {
+      icon: <Home size={20} />,
+      title: tr("My House"),
+      body: tr("A host can open their own house with a one-time $3 door fee paid through White Majik's own link. Members join through the host's own link at the host's price — the host keeps 100%. Every house has its own chatroom for its members, and disrespect in a house gets reported to the founder."),
+    },
+    {
       icon: <ShieldAlert size={20} />,
       title: tr("No copyrighted music"),
       body: tr("Only upload music you own or have the rights to. You confirm your rights on every upload — that's the rule that keeps this platform clean."),
@@ -5805,7 +5811,7 @@ function ImagePicker({
 
 // One section at a time behind buttons on a profile — Songs open by
 // default, never a long stacked list.
-type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "custom" | "tips" | "stats" | "shelf" | "host" | "shows" | "studio" | "editsongs" | "review" | "pimp" | "printstore";
+type ProfileTab = "songs" | "shop" | "about" | "photos" | "trophies" | "charts" | "submit" | "printshop" | "custom" | "tips" | "stats" | "shelf" | "host" | "house" | "shows" | "studio" | "editsongs" | "review" | "pimp" | "printstore";
 
 // This artist's chart positions, from the public charts the platform
 // already computes — top 20 in each category, all-time. Nothing here is
@@ -6337,6 +6343,12 @@ function ProfileView({
   // Submit is always on the tab row — when no station is taking
   // submissions the tab says so plainly instead of disappearing.
   profileTabs.push({ id: "submit", label: tr("Submit"), icon: <ListPlus size={16} /> });
+  // My House (White, 2027-01-01): every host's profile carries the
+  // house tab — visitors need it to read the pitch and join, the
+  // host needs it to run the house. Non-hosts never grow the tab.
+  if (artist.isHost || artist.isFounder) {
+    profileTabs.push({ id: "house", label: tr("My House"), icon: <Home size={16} /> });
+  }
   // Custom Requests (White, 2026-12-22): the founder's standing
   // service door — a public section where visitors send the artist
   // a photo for custom merch and the artist reads the inbox of what
@@ -7022,6 +7034,17 @@ function ProfileView({
 
       {activeTab === "host" && isOwnProfile && (
         <HostSection data={data} artist={artist} onGoLive={onGoLive} viewerEmail={viewer?.email} />
+      )}
+
+      {activeTab === "house" && (artist.isHost || artist.isFounder) && (
+        <MyHouseSection
+          artist={artist}
+          artists={artists}
+          viewer={viewer}
+          listenerName={listenerName}
+          onListenerNameChange={onListenerNameChange}
+          founderName={founderName}
+        />
       )}
 
       {activeTab === "pimp" && isOwnProfile && (
@@ -9389,6 +9412,429 @@ function SubmissionSettingsSection({ artist, offlineSubmissions, sessions }: { a
           </ul>
           {pending.length > 0 && <p className="mt-2 text-xs text-[var(--dim)]">{pending.some((s) => s.live) ? tr("Live ones are in your queue now. Offline ones join the queue when you go live.") : tr("They join your live queue in order the next time you go live on the platform.")}</p>}
         </div>
+    </div>
+  );
+}
+
+// My House (White, 2027-01-01): a host's own membership house on
+// their profile. Locked until the host pays the one-time $3 door
+// fee through the founder's own pay link and confirms here — the
+// door model, the site never touches the money. Once open, members
+// join through the HOST's own pay link at the host's own price and
+// the host keeps 100%. The house detail (members, chat, watchdog)
+// comes from getHouse, never the platform payload — the server
+// only sends the chat to the host, members and the founder.
+type House = ApiResponse<typeof api, "getHouse">;
+
+function MyHouseSection({
+  artist,
+  artists,
+  viewer,
+  listenerName,
+  onListenerNameChange,
+  founderName,
+}: {
+  artist: Artist;
+  artists: Artist[];
+  viewer: Viewer | null;
+  listenerName: string;
+  onListenerNameChange: (n: string) => void;
+  founderName: string;
+}) {
+  const queryClient = useQueryClient();
+  const isOwner = viewer?.artistId === artist.id;
+  const viewerIsFounder =
+    viewer?.artistId != null && artists.some((a) => a.id === viewer.artistId && a.isFounder);
+  // A guest's membership lives under their typed name. The name
+  // only reaches the query when they leave the field or join, so
+  // typing doesn't refetch the house on every key.
+  const [guestName, setGuestName] = useState(listenerName);
+  const [nameCheck, setNameCheck] = useState(listenerName);
+  const memberNameArg = viewer ? "" : nameCheck;
+  const houseQuery = useQuery({
+    queryKey: ["house", artist.id, viewer?.artistId ?? null, memberNameArg],
+    queryFn: () => api.getHouse({ houseArtistId: artist.id, memberName: memberNameArg }),
+    refetchInterval: 5000,
+  });
+  const house: House | undefined = houseQuery.data;
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ["house", artist.id] });
+    void queryClient.invalidateQueries({ queryKey: ["platform"] });
+  };
+
+  const [doorPaid, setDoorPaid] = useState(false);
+  const [doorError, setDoorError] = useState("");
+  const openMut = useMutation({
+    mutationFn: () => api.openMyHouse({ hostArtistId: artist.id }),
+    onSuccess: () => { setDoorError(""); invalidate(); },
+    onError: (e) => setDoorError(e instanceof Error ? tr(e.message) : tr("Your house didn't open.")),
+  });
+
+  const [priceDollars, setPriceDollars] = useState("0.00");
+  const [priceError, setPriceError] = useState("");
+  const [priceSaved, setPriceSaved] = useState(false);
+  const priceMut = useMutation({
+    mutationFn: async () => {
+      const raw = priceDollars.trim();
+      const cents = raw === "" ? 0 : Math.round(Number(raw) * 100);
+      if (!Number.isFinite(cents) || cents < 0 || cents > 20000) throw new Error(tr("Membership price must be between $0 and $200."));
+      return api.setHousePrice({ hostArtistId: artist.id, priceCents: cents });
+    },
+    onSuccess: () => { setPriceError(""); setPriceSaved(true); invalidate(); },
+    onError: (e) => setPriceError(e instanceof Error ? tr(e.message) : tr("That price didn't save.")),
+  });
+
+  const [pitch, setPitch] = useState("");
+  const [welcome, setWelcome] = useState("");
+  const [accent, setAccent] = useState("");
+  const [dressError, setDressError] = useState("");
+  const [dressSaved, setDressSaved] = useState(false);
+  const seededFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!house || !house.open) return;
+    if (seededFor.current === artist.id) return;
+    seededFor.current = artist.id;
+    setPriceDollars(dollarsInput(house.priceCents));
+    setPitch(house.pitch);
+    setWelcome(house.welcome);
+    setAccent(house.accent ?? "");
+  }, [house, artist.id]);
+  const dressMut = useMutation({
+    mutationFn: () =>
+      api.updateHouse({
+        hostArtistId: artist.id,
+        pitch: pitch.trim(),
+        welcome: welcome.trim(),
+        accent: accent.trim() === "" ? null : accent.trim(),
+      }),
+    onSuccess: () => { setDressError(""); setDressSaved(true); invalidate(); },
+    onError: (e) => setDressError(e instanceof Error ? tr(e.message) : tr("Your house didn't save.")),
+  });
+
+  const [joinPaid, setJoinPaid] = useState(false);
+  const [joinError, setJoinError] = useState("");
+  const joinMut = useMutation({
+    mutationFn: () => api.joinHouse({ houseArtistId: artist.id, memberName: viewer ? "" : guestName.trim() }),
+    onSuccess: () => {
+      setJoinError("");
+      if (!viewer) { onListenerNameChange(guestName.trim()); setNameCheck(guestName.trim()); }
+      invalidate();
+    },
+    onError: (e) => setJoinError(e instanceof Error ? tr(e.message) : tr("That join didn't go through.")),
+  });
+
+  const [chatBody, setChatBody] = useState("");
+  const [chatError, setChatError] = useState("");
+  const postMut = useMutation({
+    mutationFn: () => api.postHouseMessage({ houseArtistId: artist.id, body: chatBody.trim(), memberName: viewer ? "" : guestName.trim() }),
+    onSuccess: () => { setChatBody(""); setChatError(""); invalidate(); },
+    onError: (e) => setChatError(e instanceof Error ? tr(e.message) : tr("That message didn't go through.")),
+  });
+  const [reportedIds, setReportedIds] = useState<Set<number>>(new Set());
+  const reportMut = useMutation({
+    mutationFn: (messageId: number) => api.reportHouseMessage({ houseArtistId: artist.id, messageId, memberName: viewer ? "" : guestName.trim() }),
+    onSuccess: (_data, messageId) => {
+      setReportedIds((prev) => new Set(prev).add(messageId));
+      setChatError("");
+      invalidate();
+    },
+    onError: (e) => setChatError(e instanceof Error ? tr(e.message) : tr("That report didn't go through.")),
+  });
+
+  const myName = viewer
+    ? artists.find((a) => a.id === viewer.artistId)?.name ?? viewer.displayName
+    : guestName.trim();
+  const houseStyle = (house?.accent
+    ? { "--accent": house.accent }
+    : undefined) as CSSProperties | undefined;
+
+  return (
+    <div className="mt-8" style={houseStyle}>
+      <h3 className="font-display text-lg">{tr("MY HOUSE")}</h3>
+      {houseQuery.isLoading || !house ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">{tr("Loading the house…")}</p>
+      ) : (
+        <>
+          {house.welcome.trim() !== "" && (
+            <p className="mt-1 max-w-2xl text-sm font-semibold text-[#cfcfd4]">{house.welcome}</p>
+          )}
+
+          {!house.open && isOwner && (
+            <div className="mt-3 max-w-2xl space-y-3">
+              <p className="text-sm text-[#cfcfd4]">
+                {tr("Your house is locked. A one-time {a} door fee through {b}'s own link opens it — after that the house is yours: your membership price, your members, your own chatroom, and you keep 100% of every membership. The site never touches the money.", { a: money(house.doorFeeCents), b: founderName })}
+              </p>
+              <PayDoor payUrl={house.founderPayUrl} label={<><BadgeDollarSign size={16} /> {tr("Pay the {a} door fee", { a: money(house.doorFeeCents) })}</>} className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" />
+              <label className="flex cursor-pointer items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={doorPaid}
+                  onChange={(e) => setDoorPaid(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                />
+                <span>{tr("I paid through {a}'s link — open my house", { a: founderName })}</span>
+              </label>
+              {doorError && <p role="alert" className="text-sm text-[var(--accent)]">{doorError}</p>}
+              <button
+                type="button"
+                onClick={() => openMut.mutate()}
+                disabled={!doorPaid || openMut.isPending}
+                className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+              >
+                <DoorOpen size={16} /> {openMut.isPending ? tr("Opening…") : tr("Open my house")}
+              </button>
+            </div>
+          )}
+
+          {!house.open && !isOwner && (
+            <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("{a}'s house isn't open yet.", { a: artist.name })}</p>
+          )}
+
+          {house.open && (
+            <>
+              <div className="mt-3 max-w-2xl">
+                <h4 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("What members get")}</h4>
+                {house.pitch.trim() !== "" ? (
+                  <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[#e8d9cf]">{house.pitch}</p>
+                ) : (
+                  <p className="mt-1 text-sm text-[var(--dim)]">{tr("The host hasn't written what members get yet — members get whatever the host offers, including one-on-one time in the house chatroom.")}</p>
+                )}
+                <p className="mt-2 text-sm">
+                  {house.priceCents === 0
+                    ? <span className="font-semibold text-[var(--accent)]">{tr("Joining is free.")}</span>
+                    : <span>{tr("Membership:")} <span className="font-semibold text-[var(--accent)]">{money(house.priceCents)}</span></span>}
+                  {" · "}
+                  {countLabel(house.memberCount, "{a} member", "{a} members")}
+                </p>
+              </div>
+
+              {isOwner && (
+                <div className="mt-6 max-w-2xl space-y-6">
+                  <div>
+                    <label htmlFor="house-price" className="text-sm font-medium">{tr("Membership price")}</label>
+                    <input
+                      id="house-price"
+                      type="text"
+                      inputMode="decimal"
+                      value={priceDollars}
+                      onChange={(e) => { setPriceDollars(e.target.value); setPriceSaved(false); }}
+                      onBlur={(e) => setPriceDollars(normalizePriceInput(e.target.value))}
+                      placeholder="0.00"
+                      className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                    />
+                    <p className="mt-1 text-xs text-[var(--dim)]">{tr("What members pay to join your house, through your own pay link. 0 = free. You keep 100% — the site never touches membership money.")}</p>
+                    {priceError && <p role="alert" className="mt-1 text-sm text-[var(--accent)]">{priceError}</p>}
+                    {priceSaved && <p className="mt-1 text-sm font-semibold text-[var(--accent)]">{tr("Saved — your membership price is live.")}</p>}
+                    <button
+                      type="button"
+                      onClick={() => priceMut.mutate()}
+                      disabled={priceMut.isPending}
+                      className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                    >
+                      <Check size={16} /> {priceMut.isPending ? tr("Saving…") : tr("Save membership price")}
+                    </button>
+                  </div>
+
+                  <div>
+                    <h4 className="font-display text-base">{tr("PIMP YOUR HOUSE")}</h4>
+                    <div className="mt-2">
+                      <label htmlFor="house-welcome" className="text-sm font-medium">{tr("Welcome line")}</label>
+                      <input
+                        id="house-welcome"
+                        {...FIELDS.updateHouse.welcome}
+                        value={welcome}
+                        onChange={(e) => { setWelcome(e.target.value); setDressSaved(false); }}
+                        placeholder={tr("The line over your door")}
+                        className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                      />
+                    </div>
+                    <div className="mt-3">
+                      <label htmlFor="house-pitch" className="text-sm font-medium">{tr("What members get")}</label>
+                      <textarea
+                        id="house-pitch"
+                        {...FIELDS.updateHouse.pitch}
+                        value={pitch}
+                        onChange={(e) => { setPitch(e.target.value); setDressSaved(false); }}
+                        placeholder={tr("Tell members what this house gives them — your words, your offer.")}
+                        rows={4}
+                        className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                      />
+                    </div>
+                    <PimpColorRow
+                      id="house-accent"
+                      label={tr("House accent color")}
+                      hint={tr("Paints the buttons and headings inside your house.")}
+                      value={accent}
+                      onChange={(next) => { setAccent(next); setDressSaved(false); }}
+                    />
+                    {dressError && <p role="alert" className="mt-1 text-sm text-[var(--accent)]">{dressError}</p>}
+                    {dressSaved && <p className="mt-1 text-sm font-semibold text-[var(--accent)]">{tr("Saved — your house is dressed.")}</p>}
+                    <button
+                      type="button"
+                      onClick={() => dressMut.mutate()}
+                      disabled={dressMut.isPending}
+                      className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                    >
+                      <Check size={16} /> {dressMut.isPending ? tr("Saving…") : tr("Save your house")}
+                    </button>
+                  </div>
+
+                  <div>
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-[var(--dim)]">{tr("Members")} ({house.members.length})</h4>
+                    {house.members.length === 0 ? (
+                      <p className="mt-1 text-sm text-[var(--dim)]">{tr("No members yet. When someone joins your house, they show up here.")}</p>
+                    ) : (
+                      <ul className="mt-2 space-y-1.5">
+                        {house.members.map((m) => (
+                          <li key={m.id} className="text-sm">
+                            <span className="font-semibold">{m.memberName}</span>{" "}
+                            <span className="text-xs text-[var(--dim)]">
+                              {tr("joined")} {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric", year: "numeric" })}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!isOwner && !house.isMember && !viewerIsFounder && (
+                <div className="mt-5 max-w-2xl space-y-3">
+                  {house.priceCents > 0 && (
+                    <>
+                      <p className="text-sm font-semibold">{tr("This host charges {a} to join the house.", { a: money(house.priceCents) })}</p>
+                      <PayDoor payUrl={house.hostPayUrl} label={<><BadgeDollarSign size={16} /> {tr("Pay the host")}</>} className="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2" />
+                      <label className="flex cursor-pointer items-start gap-3 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={joinPaid}
+                          onChange={(e) => setJoinPaid(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+                        />
+                        <span>{tr("I paid through the host's link — join the house")}</span>
+                      </label>
+                    </>
+                  )}
+                  {!viewer && (
+                    <div>
+                      <label htmlFor="house-join-name" className="text-sm font-medium">{tr("Your name")}</label>
+                      <input
+                        id="house-join-name"
+                        {...FIELDS.joinHouse.memberName}
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        onBlur={() => setNameCheck(guestName.trim())}
+                        placeholder={tr("Your name")}
+                        className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                      />
+                      <p className="mt-1 text-xs text-[var(--dim)]">{tr("Your membership and your words in the house chat live under this name.")}</p>
+                    </div>
+                  )}
+                  {joinError && <p role="alert" className="text-sm text-[var(--accent)]">{joinError}</p>}
+                  <button
+                    type="button"
+                    onClick={() => joinMut.mutate()}
+                    disabled={joinMut.isPending || (house.priceCents > 0 && !joinPaid) || (!viewer && guestName.trim() === "")}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                  >
+                    <Home size={16} /> {joinMut.isPending ? tr("Joining…") : tr("Join this house")}
+                  </button>
+                  <p className="text-xs text-[var(--dim)]">{tr("The host keeps 100% of the membership — the site never touches the money.")}</p>
+                </div>
+              )}
+
+              {!isOwner && house.isMember && (
+                <p className="mt-4 text-sm font-semibold text-[var(--accent)]">{tr("You're a member of this house.")}</p>
+              )}
+
+              {house.canChat ? (
+                <div className="mt-6 max-w-2xl">
+                  <h4 className="font-display text-base">{tr("HOUSE CHAT")}</h4>
+                  {house.messages.length === 0 ? (
+                    <p className="mt-2 text-sm text-[var(--dim)]">{tr("No messages yet — say the first word.")}</p>
+                  ) : (
+                    <ul className="mt-2 space-y-3">
+                      {house.messages.map((m) => (
+                        <li key={m.id}>
+                          <div className="flex items-baseline gap-2">
+                            <span className="min-w-0 break-words text-sm font-bold text-white">{m.authorName}</span>
+                            <span className="shrink-0 text-[11px] text-[#9a9aa2]">
+                              {new Date(m.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })} ·{" "}
+                              {new Date(m.createdAt).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" })}
+                            </span>
+                            {m.authorName !== myName &&
+                              (reportedIds.has(m.id) ? (
+                                <span className="ml-auto shrink-0 px-2 text-xs font-semibold text-[var(--dim)]">{tr("Reported")}</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={reportMut.isPending}
+                                  onClick={() => reportMut.mutate(m.id)}
+                                  className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 px-2 text-xs font-bold text-[var(--dim)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                                >
+                                  <Flag size={12} /> {tr("Report")}
+                                </button>
+                              ))}
+                          </div>
+                          <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#e8d9cf]">{m.body}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {chatError && <p role="alert" className="mt-2 text-sm text-[var(--accent)]">{chatError}</p>}
+                  <form
+                    className="mt-3 flex items-start gap-2"
+                    onSubmit={(e) => { e.preventDefault(); if (chatBody.trim() !== "") postMut.mutate(); }}
+                  >
+                    <input
+                      aria-label={tr("Message the house")}
+                      {...FIELDS.postHouseMessage.body}
+                      value={chatBody}
+                      onChange={(e) => setChatBody(e.target.value)}
+                      placeholder={tr("Message the house…")}
+                      className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm outline-none placeholder:text-[var(--dim)] focus:border-[var(--accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={postMut.isPending || chatBody.trim() === ""}
+                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2 disabled:opacity-50"
+                    >
+                      <Send size={15} /> {postMut.isPending ? tr("Sending…") : tr("Send")}
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <p className="mt-5 max-w-2xl text-sm text-[var(--dim)]">{tr("The house chatroom is for its members — join the house to step inside.")}</p>
+              )}
+
+              {isOwner && viewerIsFounder && (
+                <div className="mt-8 max-w-2xl">
+                  <h4 className="font-display text-base">{tr("HOUSE WATCHDOG")}</h4>
+                  <p className="mt-1 text-sm text-[var(--dim)]">{tr("Messages flagged for disrespect in any house land here. A flag is a heads-up only — nothing is punished on its own.")}</p>
+                  {house.reports.length === 0 ? (
+                    <p className="mt-2 text-sm text-[var(--dim)]">{tr("No flags yet.")}</p>
+                  ) : (
+                    <ul className="mt-2 space-y-3">
+                      {house.reports.map((r) => (
+                        <li key={r.id}>
+                          <p className="text-sm">
+                            <span className="font-bold">{r.houseName}</span>{" "}
+                            <span className="text-[var(--dim)]">· {tr("flagged by")} {r.reporterName} · {new Date(r.createdAt).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" })}</span>
+                          </p>
+                          <p className="mt-0.5 break-words text-sm text-[#e8d9cf]">
+                            <span className="font-semibold">{r.messageAuthorName}:</span> {r.messageBody}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }

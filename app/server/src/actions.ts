@@ -713,6 +713,16 @@ const artistOut = z.object({
   // payUrl — submitters need to see the price before they submit.
   // 0 = submissions to this host are free.
   submissionPriceCents: z.number(),
+  // My House (White, 2027-01-01): the host's membership house on
+  // their profile, served UNGATED like payUrl — visitors need the
+  // pitch, welcome, price and member count before they join. The
+  // chat itself never rides this payload (see getHouse).
+  houseOpen: z.boolean(),
+  housePriceCents: z.number(),
+  housePitch: z.string(),
+  houseWelcome: z.string(),
+  houseAccent: z.string().nullable(),
+  houseMemberCount: z.number(),
   followerCount: z.number(),
   followers: z.array(z.string()),
   trackCount: z.number(),
@@ -973,6 +983,66 @@ const battleWatchdogOut = z.object({
   round: z.number(),
   detail: z.string(),
   at: z.string(),
+});
+
+// My House (White, 2027-01-01): the house detail getHouse returns.
+// The public half (pitch, welcome, price, member count, the door
+// fee door) is for everyone; members, messages and the watchdog
+// only fill in for viewers allowed inside — the host, a member, or
+// the founder. canChat says whether THIS viewer may read/post in
+// the house chatroom; isMember whether they belong to the house.
+const houseMemberOut = z.object({
+  id: z.number(),
+  memberArtistId: z.number().nullable(),
+  memberName: z.string(),
+  createdAt: z.string(),
+});
+
+const houseMessageOut = z.object({
+  id: z.number(),
+  authorArtistId: z.number().nullable(),
+  authorName: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+});
+
+// One row on the founder's House Watchdog list: a house-chat
+// message a participant flagged for disrespect. Founder-only —
+// every other viewer gets an empty list. A flag is a heads-up,
+// never a punishment.
+const houseReportOut = z.object({
+  id: z.number(),
+  houseArtistId: z.number(),
+  houseName: z.string(),
+  messageId: z.number(),
+  messageBody: z.string(),
+  messageAuthorName: z.string(),
+  reporterName: z.string(),
+  createdAt: z.string(),
+});
+
+const houseOut = z.object({
+  houseArtistId: z.number(),
+  houseName: z.string(),
+  open: z.boolean(),
+  // The one-time door fee (cents) a host pays through the
+  // founder's link to open the house — HOUSE_DOOR_FEE_CENTS.
+  doorFeeCents: z.number(),
+  priceCents: z.number(),
+  pitch: z.string(),
+  welcome: z.string(),
+  accent: z.string().nullable(),
+  hostPayUrl: z.string().nullable(),
+  // The founder's pay link — the $3 door fee runs through it. Only
+  // the house's own host needs it (the unlock door); everyone else
+  // gets null.
+  founderPayUrl: z.string().nullable(),
+  memberCount: z.number(),
+  isMember: z.boolean(),
+  canChat: z.boolean(),
+  members: z.array(houseMemberOut),
+  messages: z.array(houseMessageOut),
+  reports: z.array(houseReportOut),
 });
 
 // Artist Spotlight: the founder's weekly front-page feature. Public
@@ -3714,6 +3784,14 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
   const allBoosts = (await db.select().from(schema.boosts)).filter((b) => b.paymentStatus !== "refunded");
   const hostTierRows = await db.select().from(schema.hostBoostTiers).orderBy(asc(schema.hostBoostTiers.sortOrder), asc(schema.hostBoostTiers.amountCents));
   const photoRows = await db.select().from(schema.artistPhotos).orderBy(asc(schema.artistPhotos.sortOrder), asc(schema.artistPhotos.id));
+  // My House member counts (White, 2027-01-01): one count per house
+  // on every artist payload — the membership rows themselves and
+  // the house chats never ride this payload (see getHouse).
+  const houseMemberRows = await db.select().from(schema.houseMembers);
+  const houseMemberCountByHouse = new Map<number, number>();
+  for (const m of houseMemberRows) {
+    houseMemberCountByHouse.set(m.houseArtistId, (houseMemberCountByHouse.get(m.houseArtistId) ?? 0) + 1);
+  }
   const allComments = await db.select().from(schema.comments);
   const reactionRows = await db.select().from(schema.trackReactions);
   const rawFollows = await db.select().from(schema.follows);
@@ -3929,6 +4007,12 @@ async function loadPlatform(ctx: Ctx, voterKey?: string): Promise<z.infer<typeof
       maxSubmissions: a.maxSubmissions ?? null,
       maxSubmissionsPerListenerPerDay: a.maxSubmissionsPerListenerPerDay ?? null,
       submissionPriceCents: a.submissionPriceCents ?? 0,
+      houseOpen: a.houseOpen === 1,
+      housePriceCents: a.housePriceCents ?? 0,
+      housePitch: a.housePitch ?? "",
+      houseWelcome: a.houseWelcome ?? "",
+      houseAccent: a.houseAccent ?? null,
+      houseMemberCount: houseMemberCountByHouse.get(a.id) ?? 0,
       followerCount: followerNames.length,
       followers: followerNames.slice(0, 50),
       trackCount: own.length,
@@ -6911,6 +6995,59 @@ export async function handleStripeEvent(ctx: Ctx, event: Record<string, unknown>
   }
 }
 
+// ---- My House (White, 2027-01-01) ----
+// A host's own membership house on their profile. The door fee and
+// the memberships both run on the door model: money moves through
+// pay links (the founder's for the $3 door fee, the host's own for
+// memberships), the site never touches it and never verifies it —
+// the payer confirms in the tab and the action records the state.
+// The host keeps 100% of membership money; no ledger rows exist
+// for it anywhere.
+const HOUSE_DOOR_FEE_CENTS = 300;
+const HOUSE_MAX_PRICE_CENTS = 20000;
+const HOUSE_MESSAGE_LIMIT = 50;
+
+// Who is looking at a house, resolved once for every house action:
+// the host themselves, the founder, a signed-in member (by artist
+// id), or a listener member (by the name they joined under — the
+// listenerName pattern; names belonging to artists are reserved by
+// resolveListenerName, so a name match can only be that listener).
+async function houseAccess(
+  db: Db,
+  ctx: Ctx,
+  houseArtistId: number,
+  memberName?: string,
+): Promise<{ host: typeof schema.artists.$inferSelect; isHost: boolean; isFounder: boolean; isMember: boolean; memberRow: typeof schema.houseMembers.$inferSelect | null }> {
+  const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, houseArtistId)).limit(1);
+  const host = hostRows[0];
+  if (!host) throw new Error("That house doesn't exist anymore.");
+  const viewerArtistId = ctx.user?.artistId ?? null;
+  const isHost = viewerArtistId != null && viewerArtistId === houseArtistId;
+  let isFounder = false;
+  if (viewerArtistId != null && !isHost) {
+    const viewerRows = await db.select().from(schema.artists).where(eq(schema.artists.id, viewerArtistId)).limit(1);
+    isFounder = viewerRows[0]?.isFounder === 1;
+  }
+  let memberRow: typeof schema.houseMembers.$inferSelect | null = null;
+  if (viewerArtistId != null) {
+    const rows = await db
+      .select()
+      .from(schema.houseMembers)
+      .where(and(eq(schema.houseMembers.houseArtistId, houseArtistId), eq(schema.houseMembers.memberArtistId, viewerArtistId)))
+      .limit(1);
+    memberRow = rows[0] ?? null;
+  }
+  if (!memberRow && memberName && memberName.trim() !== "") {
+    const rows = await db
+      .select()
+      .from(schema.houseMembers)
+      .where(and(eq(schema.houseMembers.houseArtistId, houseArtistId), eq(schema.houseMembers.memberName, memberName.trim())))
+      .limit(1);
+    memberRow = rows[0] ?? null;
+  }
+  return { host, isHost, isFounder, isMember: memberRow != null, memberRow };
+}
+
 export const Actions = {
   getPlatform: defineAction({
     description: "Returns the whole platform: artist profiles with badges, crowns and trophies earned from real platform activity (battle champions hold a crown on their profile, hosts earn station trophies, top listeners earn badges — all computed from the platform's own rows, plus a listenerProfiles list carrying every listener's earned badges), tracks with playable audio URLs, recent tips, totals, charts — top tracks by plays/likes/reactions/comments/boosts, top artists and top hosts in different categories, top listeners, and genre charts, all computed from real platform rows — plus the Battle of the Songs: one king-of-the-hill matchup per genre with the current champion, challenger, live vote counts, and recent battle results. Live sessions carry their Auto DJ state — a host can hand the station to Auto DJ, which keeps it playing on its own (boosted tracks first, then submissions, then the queue) until the host takes over.",
@@ -8649,6 +8786,316 @@ export const Actions = {
         .where(eq(schema.artists.id, args.hostArtistId));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  openMyHouse: defineAction({
+    description: "Opens the host's own My House after they pay the one-time $3 door fee through the founder's pay link and confirm in the tab (White, 2027-01-01). Door model: the site never touches the money and never verifies the payment — the host's confirm is the record, same as paid submissions.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts can open a house — become a host first.");
+      if (host.houseOpen === 1) return { ok: true };
+      await db
+        .update(schema.artists)
+        .set({ houseOpen: 1 })
+        .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  setHousePrice: defineAction({
+    description: "Lets a host set their My House membership price in cents ($0–$200); 0 keeps joining free (White, 2027-01-01). The money never runs through the site — members pay through the host's own pay link and confirm in the house tab, and the host keeps 100%.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      priceCents: z.number().int().min(0).max(HOUSE_MAX_PRICE_CENTS),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts can set a house price — become a host first.");
+      if (host.houseOpen !== 1) throw new Error("Open your house first — the price lives behind the door.");
+      await db
+        .update(schema.artists)
+        .set({ housePriceCents: args.priceCents })
+        .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  updateHouse: defineAction({
+    description: "Lets a host dress their My House: the pitch (what members get), the welcome line over the door, and the house accent color (White, 2027-01-01). Owner-only, and the house must be open first.",
+    request: z.object({
+      hostArtistId: z.number().int().positive(),
+      pitch: z.string().trim().max(600),
+      welcome: z.string().trim().max(160),
+      accent: z.string().trim().max(20).nullable(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean }> {
+      const db = ctx.db<typeof schema>();
+      requireOwnArtist(ctx, args.hostArtistId);
+      const hostRows = await db.select().from(schema.artists).where(eq(schema.artists.id, args.hostArtistId)).limit(1);
+      const host = hostRows[0];
+      if (!host) throw new Error("That host doesn't exist anymore.");
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("Only hosts have a house to dress — become a host first.");
+      if (host.houseOpen !== 1) throw new Error("Open your house first — then dress it.");
+      const accent = args.accent && /^#[0-9a-fA-F]{6}$/.test(args.accent) ? args.accent : null;
+      await db
+        .update(schema.artists)
+        .set({ housePitch: args.pitch, houseWelcome: args.welcome, houseAccent: accent })
+        .where(eq(schema.artists.id, args.hostArtistId));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  joinHouse: defineAction({
+    description: "Joins a host's My House (White, 2027-01-01). Signed-in artists join under their artist profile; listeners join under their name, same as submissions. When the house charges, the client gates the join behind the host's own pay door and the payer's confirm — the site never touches the money and the host keeps 100%. Joining twice is a no-op.",
+    request: z.object({
+      houseArtistId: z.number().int().positive(),
+      memberName: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ ok: z.boolean(), alreadyMember: z.boolean() }),
+    async handler(ctx, args): Promise<{ ok: boolean; alreadyMember: boolean }> {
+      const db = ctx.db<typeof schema>();
+      const access = await houseAccess(db, ctx, args.houseArtistId, args.memberName);
+      const host = access.host;
+      if (host.isHost !== 1 && host.isFounder !== 1) throw new Error("That house doesn't exist anymore.");
+      if (host.houseOpen !== 1) throw new Error("That house isn't open yet.");
+      if (access.isHost) throw new Error("This is your own house — you're already home.");
+      if (access.isMember) return { ok: true, alreadyMember: true };
+      // Who is joining: a signed-in artist joins as themselves
+      // (their artist name rides the row, like everywhere else);
+      // a listener joins under the name they typed, run through
+      // the same reserved-name guard as comments and submissions.
+      let memberArtistId: number | null = null;
+      let memberName = "";
+      if (ctx.user?.artistId != null) {
+        memberArtistId = ctx.user.artistId;
+        const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, memberArtistId)).limit(1);
+        memberName = rows[0]?.name ?? ctx.user.displayName;
+      } else {
+        memberName = await resolveListenerName(ctx, args.memberName);
+        if (memberName === "") throw new Error("Tell us your name first — your membership lives under it.");
+      }
+      // One membership per person per house on either identity leg.
+      const existing = await db.select().from(schema.houseMembers).where(eq(schema.houseMembers.houseArtistId, args.houseArtistId));
+      const dupe = existing.some(
+        (m) =>
+          (memberArtistId != null && m.memberArtistId === memberArtistId) ||
+          m.memberName.trim().toLowerCase() === memberName.trim().toLowerCase(),
+      );
+      if (dupe) return { ok: true, alreadyMember: true };
+      await db.insert(schema.houseMembers).values({
+        houseArtistId: args.houseArtistId,
+        memberArtistId,
+        memberName,
+      });
+      ctx.invalidateQueries();
+      return { ok: true, alreadyMember: false };
+    },
+  }),
+
+  getHouse: defineAction({
+    description: "Returns one host's My House detail (White, 2027-01-01). Everyone sees the public half — pitch, welcome, price, member count, the doors. The member list and the chatroom (latest 50 messages) come back only for the host, a member, or the founder; the House Watchdog reports ride along for the founder alone.",
+    request: z.object({
+      houseArtistId: z.number().int().positive(),
+      memberName: z.string().trim().max(60).default(""),
+    }),
+    response: houseOut,
+    async handler(ctx, args): Promise<z.infer<typeof houseOut>> {
+      const db = ctx.db<typeof schema>();
+      const access = await houseAccess(db, ctx, args.houseArtistId, args.memberName);
+      const host = access.host;
+      const memberRows = await db
+        .select()
+        .from(schema.houseMembers)
+        .where(eq(schema.houseMembers.houseArtistId, args.houseArtistId))
+        .orderBy(asc(schema.houseMembers.id));
+      const canChat = access.isHost || access.isFounder || access.isMember;
+      let messages: z.infer<typeof houseMessageOut>[] = [];
+      if (canChat && host.houseOpen === 1) {
+        const rows = await db
+          .select()
+          .from(schema.houseMessages)
+          .where(eq(schema.houseMessages.houseArtistId, args.houseArtistId))
+          .orderBy(desc(schema.houseMessages.id))
+          .limit(HOUSE_MESSAGE_LIMIT);
+        messages = rows.reverse().map((m) => ({
+          id: m.id,
+          authorArtistId: m.authorArtistId ?? null,
+          authorName: m.authorName,
+          body: m.body,
+          createdAt: m.createdAt.toISOString(),
+        }));
+      }
+      let reports: z.infer<typeof houseReportOut>[] = [];
+      if (access.isFounder) {
+        // The House Watchdog covers EVERY house, not just the one
+        // on screen — the founder reads all flags in one list in
+        // his own My House tab, each row naming its house.
+        const reportRows = await db
+          .select()
+          .from(schema.houseReports)
+          .orderBy(desc(schema.houseReports.id))
+          .limit(50);
+        const messageIds = [...new Set(reportRows.map((r) => r.messageId))];
+        const messageRows = messageIds.length
+          ? await db.select().from(schema.houseMessages).where(inArray(schema.houseMessages.id, messageIds))
+          : [];
+        const messageById = new Map(messageRows.map((m) => [m.id, m]));
+        const houseIds = [...new Set(reportRows.map((r) => r.houseArtistId))];
+        const houseRows = houseIds.length
+          ? await db.select().from(schema.artists).where(inArray(schema.artists.id, houseIds))
+          : [];
+        const houseNameById = new Map(houseRows.map((a) => [a.id, a.name]));
+        reports = reportRows.map((r) => ({
+          id: r.id,
+          houseArtistId: r.houseArtistId,
+          houseName: houseNameById.get(r.houseArtistId) ?? host.name,
+          messageId: r.messageId,
+          messageBody: messageById.get(r.messageId)?.body ?? "",
+          messageAuthorName: messageById.get(r.messageId)?.authorName ?? "",
+          reporterName: r.reporterName,
+          createdAt: r.createdAt.toISOString(),
+        }));
+      }
+      // The founder's pay link rides along only for the house's own
+      // host — their unlock door runs through it.
+      let founderPayUrl: string | null = null;
+      if (access.isHost) {
+        const founderRows = await db.select().from(schema.artists).where(eq(schema.artists.isFounder, 1)).limit(1);
+        founderPayUrl = founderRows[0]?.payUrl ?? null;
+      }
+      return {
+        houseArtistId: host.id,
+        houseName: host.name,
+        open: host.houseOpen === 1,
+        doorFeeCents: HOUSE_DOOR_FEE_CENTS,
+        priceCents: host.housePriceCents ?? 0,
+        pitch: host.housePitch ?? "",
+        welcome: host.houseWelcome ?? "",
+        accent: host.houseAccent ?? null,
+        hostPayUrl: host.payUrl ?? null,
+        founderPayUrl,
+        memberCount: memberRows.length,
+        isMember: access.isMember,
+        canChat,
+        members: canChat
+          ? memberRows.map((m) => ({
+              id: m.id,
+              memberArtistId: m.memberArtistId ?? null,
+              memberName: m.memberName,
+              createdAt: m.createdAt.toISOString(),
+            }))
+          : [],
+        messages,
+        reports,
+      };
+    },
+  }),
+
+  postHouseMessage: defineAction({
+    description: "Posts one message in a house's own chatroom (White, 2027-01-01). Only the host, the house's members and the founder can post — everyone else is refused server-side. Same pacing as the Community Room.",
+    request: z.object({
+      houseArtistId: z.number().int().positive(),
+      body: z.string().trim().min(1).max(COMMUNITY_MAX_BODY_CHARS),
+      memberName: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args): Promise<{ id: number }> {
+      const db = ctx.db<typeof schema>();
+      const access = await houseAccess(db, ctx, args.houseArtistId, args.memberName);
+      if (access.host.houseOpen !== 1) throw new Error("That house isn't open yet.");
+      const canChat = access.isHost || access.isFounder || access.isMember;
+      if (!canChat) throw new Error("That chatroom is for the house's members — join the house to step inside.");
+      // The name on the message: the host and signed-in members post
+      // under their artist name; a listener member posts under the
+      // name they joined with.
+      let authorArtistId: number | null = null;
+      let authorName = "";
+      if (ctx.user?.artistId != null) {
+        authorArtistId = ctx.user.artistId;
+        const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, authorArtistId)).limit(1);
+        authorName = rows[0]?.name ?? ctx.user.displayName;
+      } else {
+        authorName = access.memberRow?.memberName ?? "";
+        if (authorName === "") throw new Error("Tell us your name first — house chat carries a name.");
+      }
+      // Same pacing as the Community Room, per author per house.
+      const now = Date.now();
+      const recent = await db
+        .select()
+        .from(schema.houseMessages)
+        .where(
+          and(
+            eq(schema.houseMessages.houseArtistId, args.houseArtistId),
+            eq(schema.houseMessages.authorName, authorName),
+            gte(schema.houseMessages.createdAt, new Date(now - COMMUNITY_RATE_WINDOW_MS)),
+          ),
+        )
+        .orderBy(desc(schema.houseMessages.id));
+      const last = recent[0];
+      if (last && now - last.createdAt.getTime() < COMMUNITY_MIN_GAP_MS) {
+        throw new Error("Easy — give the room a breath between messages.");
+      }
+      if (recent.length >= COMMUNITY_RATE_LIMIT) {
+        throw new Error("That's a lot of messages in a minute — give the room a breath.");
+      }
+      const [row] = await db
+        .insert(schema.houseMessages)
+        .values({ houseArtistId: args.houseArtistId, authorArtistId, authorName, body: args.body })
+        .returning();
+      if (!row) throw new Error("postHouseMessage: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  reportHouseMessage: defineAction({
+    description: "Flags one house-chat message for disrespect into the House Watchdog (White, 2027-01-01). Only chat participants (host, members, founder) can flag. A flag never hides or punishes anything on its own — the founder reads the flags in his own My House tab and decides.",
+    request: z.object({
+      houseArtistId: z.number().int().positive(),
+      messageId: z.number().int().positive(),
+      memberName: z.string().trim().max(60).default(""),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args): Promise<{ id: number }> {
+      const db = ctx.db<typeof schema>();
+      const access = await houseAccess(db, ctx, args.houseArtistId, args.memberName);
+      const canChat = access.isHost || access.isFounder || access.isMember;
+      if (!canChat) throw new Error("Only the house's own people can flag a message in its chatroom.");
+      const messageRows = await db.select().from(schema.houseMessages).where(eq(schema.houseMessages.id, args.messageId)).limit(1);
+      const message = messageRows[0];
+      if (!message || message.houseArtistId !== args.houseArtistId) throw new Error("That message doesn't exist anymore.");
+      let reporterName = "";
+      if (ctx.user?.artistId != null) {
+        const rows = await db.select().from(schema.artists).where(eq(schema.artists.id, ctx.user.artistId)).limit(1);
+        reporterName = rows[0]?.name ?? ctx.user.displayName;
+      } else {
+        reporterName = access.memberRow?.memberName ?? "";
+      }
+      const [row] = await db
+        .insert(schema.houseReports)
+        .values({ houseArtistId: args.houseArtistId, messageId: args.messageId, reporterName })
+        .returning();
+      if (!row) throw new Error("reportHouseMessage: insert returned no rows");
+      ctx.invalidateQueries();
+      return { id: row.id };
     },
   }),
 
