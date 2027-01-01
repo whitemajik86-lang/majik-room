@@ -3259,7 +3259,7 @@ function PlatformRules() {
     {
       icon: <Headphones size={20} />,
       title: tr("Everyone can listen — free"),
-      body: tr("Anyone can listen, browse, vote, rate songs and check the charts. No account needed. Artists and hosts log in with email."),
+      body: tr("Anyone can listen, browse, vote, rate songs and check the charts. No account needed. Listeners and visitors can also tip any artist, submit a song to a station, and buy a submission. Artists and hosts log in with email."),
     },
     {
       icon: <Upload size={20} />,
