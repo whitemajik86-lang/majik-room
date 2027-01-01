@@ -3277,8 +3277,8 @@ function PlatformRules() {
       // added or dropped; each line renders as its own line below.
       body: [
         tr("Uploads are free and unlimited."),
-        tr("Artist Premium — $10/month."),
-        tr("Host Premium — $20/month: hosting runs through Host Premium — your own station, go live, take submissions, plus the extras: a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
+        tr("Artist Premium — $10/month: unlimited song uploads."),
+        tr("Host Premium — $20/month: unlimited song uploads — hosting runs through Host Premium — your own station, go live, take submissions, plus the extras: a verified badge by your name, 5 free boosts and a 24-hour front-page reel spot every month, and Pimp My Room, your own uploaded look (your profile on Artist Premium; your station and live room on Host Premium, with top billing in Host Stations)."),
         tr("Host Premium also brings your own station link — themajikroom.com/live/your-name, opening the site right at your station — a second station under your name with its own shows and queue, and one co-host who can go live and run your queues on both stations but never touches your money, your station names or links, or your settings."),
         tr("If Host Premium lapses, the link, the second station and your co-host's keys pause — everything stays saved and comes back when you resubscribe."),
         tr("Access to go live is granted upon successful payment of the host subscription."),
