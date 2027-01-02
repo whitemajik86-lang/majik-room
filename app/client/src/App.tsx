@@ -1262,6 +1262,104 @@ function wasBusPaused(el: HTMLMediaElement) {
   return busPausedEls.has(el);
 }
 
+// Media Session (locked-screen playback): Android Chrome throttles a
+// hidden/locked tab hard, and an <audio> element the OS doesn't know
+// is a media player can be paused or left behind when a track ends.
+// Registering the playing element with the Media Session API tells the
+// OS this tab is a music player: the song keeps rolling with the
+// screen off, the lock screen shows the track and offers play/pause
+// (and, for the sticky player, next/previous), and the browser keeps
+// delivering the element's events in the background. Two players share
+// the one session, so ownership is claimed by whichever player
+// currently has a track: it installs its handlers and metadata, and
+// only the owner clears them again. Everything is guarded — browsers
+// without the API simply skip it.
+type MediaSessionInfo = { title: string; artist: string; coverUrl?: string | null } | null;
+type MediaSessionHandlers = {
+  onPlay: () => void;
+  onPause: () => void;
+  onNext?: () => void;
+  onPrev?: () => void;
+};
+let mediaSessionOwner: object | null = null;
+function useMediaSession(
+  audioRef: RefObject<HTMLAudioElement | null>,
+  info: MediaSessionInfo,
+  handlers: MediaSessionHandlers,
+) {
+  const tokenRef = useRef<object | null>(null);
+  if (tokenRef.current === null) tokenRef.current = {};
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const infoRef = useRef(info);
+  infoRef.current = info;
+  const hasInfo = info != null;
+  const infoKey = info ? `${info.title}\0${info.artist}\0${info.coverUrl ?? ""}` : "";
+
+  // Claim the session (handlers + playback state) while this player
+  // has a track; release it on unmount if we still own it.
+  useEffect(() => {
+    if (!hasInfo) return;
+    if (!("mediaSession" in navigator)) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+    const token = tokenRef.current!;
+    mediaSessionOwner = token;
+    const ms = navigator.mediaSession;
+    const setHandler = (action: MediaSessionAction, fn: MediaSessionActionHandler | null) => {
+      try { ms.setActionHandler(action, fn); } catch { /* unsupported action */ }
+    };
+    setHandler("play", () => handlersRef.current.onPlay());
+    setHandler("pause", () => handlersRef.current.onPause());
+    setHandler("nexttrack", handlersRef.current.onNext ? () => handlersRef.current.onNext!() : null);
+    setHandler("previoustrack", handlersRef.current.onPrev ? () => handlersRef.current.onPrev!() : null);
+    const onPlay = () => { try { ms.playbackState = "playing"; } catch { /* no-op */ } };
+    const onPause = () => { try { ms.playbackState = "paused"; } catch { /* no-op */ } };
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("ended", onPause);
+    try { ms.playbackState = audio.paused ? "paused" : "playing"; } catch { /* no-op */ }
+    return () => {
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onPause);
+      if (mediaSessionOwner === token) {
+        mediaSessionOwner = null;
+        setHandler("play", null);
+        setHandler("pause", null);
+        setHandler("nexttrack", null);
+        setHandler("previoustrack", null);
+        try { ms.metadata = null; ms.playbackState = "none"; } catch { /* no-op */ }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasInfo]);
+
+  // Metadata follows the current track, but only the owner's writes
+  // land — a player with no track never wipes the other's lock screen.
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const token = tokenRef.current!;
+    if (!infoRef.current) {
+      if (mediaSessionOwner === token) {
+        try { navigator.mediaSession.metadata = null; } catch { /* no-op */ }
+      }
+      return;
+    }
+    mediaSessionOwner = token;
+    const infoNow = infoRef.current;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: infoNow.title,
+        artist: infoNow.artist,
+        album: "The Majik Room",
+        artwork: infoNow.coverUrl ? [{ src: infoNow.coverUrl }] : [],
+      });
+    } catch { /* no-op */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [infoKey]);
+}
+
 // The media viewer (White, 2026-12-21): ONE tap-to-expand viewer for
 // every uploaded photo and reel on the site — "tap them and they
 // expand to actually see the photos and watch the reels." Any surface
@@ -2425,6 +2523,20 @@ export function App() {
     return () => unregisterAudio(audio);
   }, []);
 
+  // Lock-screen controls for the sticky player: the OS media session
+  // follows the current track, and next/previous ride the same step()
+  // the player's own buttons use.
+  useMediaSession(
+    audioRef,
+    currentTrack ? { title: currentTrack.title, artist: currentTrack.artistName, coverUrl: currentTrack.coverUrl } : null,
+    {
+      onPlay: () => { void audioRef.current?.play().catch(() => {}); },
+      onPause: () => { audioRef.current?.pause(); },
+      onNext: () => step(1),
+      onPrev: () => step(-1),
+    },
+  );
+
   // Tuned into a live room: empty the sticky player at the source and
   // clear its state, so a profile song can never sound over (or under)
   // a broadcast — live music exists only inside the room. The element
@@ -2483,7 +2595,7 @@ export function App() {
   return (
     <div className="min-h-screen font-[family-name:var(--font-body)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      <audio ref={audioRef} preload="metadata" className="hidden" />
+      <audio ref={audioRef} preload="metadata" className="absolute h-px w-px opacity-0 pointer-events-none" />
 
       {/* Burning skyline — the living background behind the whole room:
           night sky, horizon fire glow, two skyline silhouettes, rising
@@ -12248,6 +12360,12 @@ function useAutoDjAdvance(
     };
     const onEndedOrError = () => {
       if (srcMatches()) setOverKey(currentKey);
+      // Locked-screen resilience: the room's 5s freshness poll is
+      // throttled to near-nothing in a locked/hidden tab, so the end
+      // of a track must pull the platform state itself — the server
+      // advances Auto DJ on its own timer, and this fetch is how the
+      // room learns the next track and starts it without an unlock.
+      void queryClient.refetchQueries({ queryKey: ["platform"] });
     };
     audio?.addEventListener("ended", onEndedOrError);
     audio?.addEventListener("error", onEndedOrError);
@@ -12927,6 +13045,23 @@ function LiveRoom({
     }
   };
 
+  // Lock-screen controls for the room: play/pause ride toggleLocal, so
+  // resuming from the lock screen rejoins at the live position exactly
+  // like the room's own button. No next/previous — the station owns
+  // the queue.
+  useMediaSession(
+    audioRef,
+    currentTrack
+      ? { title: currentTrack.title, artist: currentTrack.artistName, coverUrl: currentTrack.coverUrl }
+      : current
+        ? { title: current.trackTitle ?? "Untitled track", artist: current.trackArtistName ?? "", coverUrl: current.coverUrl }
+        : null,
+    {
+      onPlay: () => toggleLocal(),
+      onPause: () => toggleLocal(),
+    },
+  );
+
   return (
     <div
       className="mt-4 p-4"
@@ -12946,7 +13081,7 @@ function LiveRoom({
         ...(pimp?.stageFrameUrl ? { borderStyle: "solid", borderWidth: "40px 24px 48px 24px", borderImageSource: `url(${JSON.stringify(pimp.stageFrameUrl)})`, borderImageSlice: "15% 7% 18% 7%", borderImageRepeat: "stretch" } : {}),
       }}
     >
-      <audio ref={audioRef} preload="auto" className="hidden" />
+      <audio ref={audioRef} preload="auto" className="absolute h-px w-px opacity-0 pointer-events-none" />
       {alertVisible && pimp?.alertGraphicUrl && (
         <div className="pointer-events-none fixed inset-x-0 top-24 z-40 flex justify-center" role="status" aria-label={tr("A tip or boost just landed in this room")}>
           <img src={pimp.alertGraphicUrl} alt="" className="max-h-40 w-auto max-w-[80vw] object-contain" />
