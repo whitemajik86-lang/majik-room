@@ -2885,7 +2885,7 @@ export function App() {
         {!authView && tab === "listen" && <PlatformRules />}
 
         {!authView && data && tab === "artists" && (
-          <ArtistsTab artists={data.artists} tracks={tracks} shopProducts={data.shopProducts} viewerArtistId={viewer?.artistId ?? null} voterKey={voterKey} onBuy={(p) => setBuyTarget(p)} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} currentId={currentId} playing={playing} />
+          <ArtistsTab artists={data.artists} tracks={tracks} viewerArtistId={viewer?.artistId ?? null} onSeeArtist={(artistId) => openProfile(artistId)} onOpenTrack={openTrack} onPlay={playTrack} currentId={currentId} playing={playing} />
         )}
 
         {!authView && data && tab === "profile" && (
@@ -4993,10 +4993,7 @@ function ListenerBadgeShelf({ badges, emptyText }: { badges: Badge[]; emptyText?
 function ArtistsTab({
   artists,
   tracks,
-  shopProducts,
   viewerArtistId,
-  voterKey,
-  onBuy,
   onSeeArtist,
   onOpenTrack,
   onPlay,
@@ -5005,10 +5002,7 @@ function ArtistsTab({
 }: {
   artists: Artist[];
   tracks: Track[];
-  shopProducts: ShopProduct[];
   viewerArtistId: number | null;
-  voterKey: string;
-  onBuy: (p: ShopProduct) => void;
   onSeeArtist: (artistId: number) => void;
   onOpenTrack: (trackId: number) => void;
   onPlay: (t: Track) => void;
@@ -5054,12 +5048,6 @@ function ArtistsTab({
         <span className="word-gaps  text-xs font-bold text-[var(--accent)]">{needle ? countLabel(results.length, "{a} ARTIST MATCH", "{a} ARTIST MATCHES") : countLabel(sorted.length, "{a} ARTIST IN THE ROOM", "{a} ARTISTS IN THE ROOM")}</span>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[#cfcfd4]">{tr("Every artist on the platform — tap a name to open their profile, hear their songs, and send them a message.")}</p>
-      <p className="mt-1">
-        <button type="button" onClick={() => document.getElementById("artists-shop")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--accent)] underline underline-offset-4 decoration-2">
-          <ShoppingBag size={15} /> {tr("Shop")}
-        </button>
-      </p>
-
       <div className="relative mt-3 max-w-md">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
         <input
@@ -5171,24 +5159,6 @@ function ArtistsTab({
         })}
       </ul>
 
-      <h3 id="artists-shop" className="font-display mt-10 flex scroll-mt-[calc(var(--app-header-h,8.625rem)+1rem)] scroll-mb-[calc(var(--player-h,0px)+1rem)] items-center gap-2 text-base"><ShoppingBag size={18} className="text-[var(--accent)]" /> {tr("SHOP")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{tr("Music downloads and merch from every artist — each item carries the artist's own price. Checkout runs through Stripe — your card is charged when you confirm there.")}</p>
-      {shopProducts.filter((p) => p.active).length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--dim)]">{tr("Nothing in the shop yet.")}</p>
-      ) : (
-        <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-          {shopProducts.filter((p) => p.active).map((p) => (
-            <ShopProductCard
-              key={p.id}
-              product={p}
-              voterKey={voterKey}
-              isOwner={viewerArtistId != null && p.artistId === viewerArtistId}
-              onBuy={() => onBuy(p)}
-              onPlayTrack={(trackId) => { const t = tracks.find((x) => x.id === trackId); if (t) onPlay(t); }}
-            />
-          ))}
-        </ul>
-      )}
       <PlayerClearance />
     </section>
   );
@@ -15163,7 +15133,7 @@ function BattleSideCard({
         {isChamp && streak === 1 && <span className="text-[11px] font-semibold text-[var(--dim)]">{tr("Won the last battle")}</span>}
         {myVote && <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-white"><Check size={11} /> {tr("YOUR VOTE")}</span>}
       </div>
-      <div className="relative mt-3">
+      <div className="relative mt-2">
         <img src={side.coverUrl ?? defaultCover} alt={tr("Cover art for {a}", { a: side.trackTitle })} className="aspect-square w-full rounded-[var(--radius)] object-cover" />
         <button
           type="button"
@@ -15174,13 +15144,13 @@ function BattleSideCard({
           {isCurrent && isPlaying ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />} {isCurrent && isPlaying ? tr("Pause") : tr("Play")}
         </button>
       </div>
-      <p className="mt-3 break-words font-display text-base leading-tight">{side.trackTitle}</p>
+      <p className="mt-2 break-words text-sm font-semibold leading-tight">{side.trackTitle}</p>
       <p className="break-words text-sm text-[var(--dim)]">{side.trackArtistName}<VerifiedMark artist={{ isVerified: side.artistVerified }} size={14} /> · {side.plays.toLocaleString(currentLocale())} {pluralNoun(side.plays, "play", "plays")}</p>
-      <div className="mt-3 flex items-baseline gap-2">
-        <span className="font-display text-3xl leading-none">{side.votes.toLocaleString(currentLocale())}</span>
+      <div className="mt-2 flex items-baseline gap-2">
+        <span className="font-display text-xl leading-none">{side.votes.toLocaleString(currentLocale())}</span>
         <span className="word-gaps text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">{countLabel(side.votes, "{a} vote · {b} to go", "{a} votes · {b} to go", { a: side.votes.toLocaleString(currentLocale()), b: toGo.toLocaleString(currentLocale()) })}</span>
       </div>
-      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={side.votes} aria-valuemin={0} aria-valuemax={voteGoal} aria-label={countLabel(voteGoal, "{a} has {b} of {c} vote needed to win", "{a} has {b} of {c} votes needed to win", { a: side.trackTitle, b: side.votes, c: voteGoal })}>
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={side.votes} aria-valuemin={0} aria-valuemax={voteGoal} aria-label={countLabel(voteGoal, "{a} has {b} of {c} vote needed to win", "{a} has {b} of {c} votes needed to win", { a: side.trackTitle, b: side.votes, c: voteGoal })}>
         <div className="h-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
       </div>
       <button
@@ -15338,7 +15308,7 @@ function BattleMatchup({
             {tr("I'm human")}
           </label>
         )}
-        <div className="mt-4 grid items-stretch gap-3 sm:grid-cols-[1fr_auto_1fr]">
+        <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-stretch gap-3">
           <BattleSideCard
             side={champ}
             role="champion"
@@ -15379,7 +15349,7 @@ function BattleMatchup({
         </div>
         </>
       ) : champ ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[1fr_1fr] gap-3">
           <BattleSideCard
             side={champ}
             role="champion"

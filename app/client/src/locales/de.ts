@@ -1740,7 +1740,6 @@ const dict: Record<string, string> = {
  "Listen": "Anhören",
  "Merch is ledger-only for now: no card is charged and nothing ships yet. Put a name {a} can reach you by — when payments go live, the artist sorts delivery with you directly.": "Merch ist vorerst nur im Hauptbuch: Keine Karte wird belastet und noch wird nichts versendet. Gib einen Namen an, unter dem {a} dich erreichen kann — sobald Zahlungen aktiv sind, regelt der Künstler die Lieferung direkt mit dir.",
  "Message an artist": "Einem Künstler schreiben",
- "Music downloads and merch from every artist — each item carries the artist's own price. Checkout runs through Stripe — your card is charged when you confirm there.": "Musik-Downloads und Merch von jedem Künstler — jeder Artikel trägt den eigenen Preis des Künstlers. Die Kaufabwicklung läuft über Stripe — deine Karte wird belastet, wenn du dort bestätigst.",
  "New Message": "Neue Nachricht",
  "No card is charged today — recorded in the ledger until Stripe is connected": "Heute wird keine Karte belastet — im Hauptbuch erfasst, bis Stripe verbunden ist",
  "No other artists yet — when another artist joins, you can message them here.": "Noch keine anderen Künstler — sobald ein weiterer Künstler dazukommt, kannst du ihm hier schreiben.",
